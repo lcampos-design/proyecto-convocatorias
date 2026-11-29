@@ -85,6 +85,13 @@ textarea.in{resize:vertical;min-height:72px;font-family:inherit;line-height:1.45
 .solic{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #efefef}
 .solic:first-child{border-top:0;padding-top:0}
 .solic .t{flex:1;min-width:0}.solic .t b{display:block;font-size:14px}.solic .t small{display:block;font-size:12px;color:#6b6b6b}
+details.grupo{border-top:1px solid #efefef;padding-top:4px}details.grupo:first-of-type{border-top:0}
+details.grupo summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;padding:10px 0}
+details.grupo summary::-webkit-details-marker{display:none}
+details.grupo summary span{margin-left:auto;font-weight:500;color:#6b6b6b;font-size:12.5px}
+details.grupo summary::after{content:"";width:7px;height:7px;border-right:2px solid #6b6b6b;border-bottom:2px solid #6b6b6b;transform:rotate(-45deg);margin:0 2px 0 4px}
+details.grupo[open] summary::after{transform:rotate(45deg)}
+details.grupo .solic:first-of-type{border-top:1px solid #efefef;padding-top:12px}
 .btn.mini{display:inline-block;width:auto;min-height:40px;margin:0;padding:0 14px;font-size:13px;white-space:nowrap;flex-shrink:0}
 .estado{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:600;background:#f0f0f0;color:#2b2b2b;white-space:nowrap}
 .estado.aprobada{background:#1a1a1a;color:#fff}.estado.rechazada{background:#fdecea;color:#8e1b12}.estado.cancelada{background:#fff;color:#8a8a8a;border:1px solid #d9d9d9}
@@ -234,7 +241,7 @@ async function entrar() {
   const { data, error } = await sb.rpc('vacaciones_entrar', { p_email: pantallaEntrar.mail, p_codigo: cod });
   $('btnEntrar').disabled = false;
   if (error || !data || !data.ok) { msg('mEntrar', (data && data.error) || 'No pudimos verificar el código. Probá de nuevo.'); return; }
-  guardarSes({ sesion: data.sesion, email: data.email }); misSolicitudes(data.mias, data.para_firmar);
+  guardarSes({ sesion: data.sesion, email: data.email }); misSolicitudes(data.mias, data.para_firmar, data.todas);
 }
 
 // ── MIS SOLICITUDES ─────────────────────────────────────────────
@@ -242,18 +249,32 @@ async function entrar() {
 // como RR. HH. o, si es socio, las de quien firma por RR. HH. Se firman acá, sin buscar el mail; el link del mail sigue andando.
 const fechasCortas = s => (s.datos.tramos || []).map(t => fechaDMA(t.desde) + ' al ' + fechaDMA(t.hasta)).join(' · ');
 const papelTxt = s => s.rol === 'jefe' ? 'Como jefe directo' : s.socios ? 'Como socio' : s.jefe_firmo ? 'Como RR. HH. · su jefe ya la aprobó' : 'Como RR. HH.';
-async function misSolicitudes(mias, para) {
+// Los socios (29-nov, Mercedes: "que puedan ver el estado de las licencias"): todas, por estado, sólo para mirar.
+const ORDEN_TODAS = ['Esperando a los socios', 'Esperando a RR. HH.', 'Esperando al jefe directo', 'Esperando que RR. HH. la derive', 'Aprobada', 'No aprobada', 'Cancelada'];
+function todasHTML(todas) {
+  if (!Array.isArray(todas)) return '';
+  const grupos = new Map(); todas.forEach(s => { const k = estadoTxt(s.estado, s.socios); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(s); });
+  const claves = [...grupos.keys()].sort((a, b) => (ORDEN_TODAS.indexOf(a) + 99) % 99 - (ORDEN_TODAS.indexOf(b) + 99) % 99);
+  const rotulo = (k, n) => ({ Aprobada: n === 1 ? 'aprobada' : 'aprobadas', 'No aprobada': n === 1 ? 'no aprobada' : 'no aprobadas', Cancelada: n === 1 ? 'cancelada' : 'canceladas' })[k] || k.charAt(0).toLowerCase() + k.slice(1);
+  const resumen = claves.map(k => grupos.get(k).length + ' ' + rotulo(k, grupos.get(k).length)).join(' · ');
+  return `<div class="card"><div class="card-t">Todas las solicitudes<small>${todas.length === 1 ? '1 en total' : todas.length + ' en total'}</small></div>
+    ${todas.length ? `<div class="meta" style="margin:-6px 0 6px">${esc(resumen)}</div>` + claves.map(k => `<details class="grupo"${/^Esperando/.test(k) ? ' open' : ''}><summary>${esc(({ Aprobada: 'Aprobadas', 'No aprobada': 'No aprobadas', Cancelada: 'Canceladas' })[k] || k)}<span>${grupos.get(k).length}</span></summary>
+      ${grupos.get(k).map(s => `<div class="solic"><div class="t"><b>${esc(s.nombre)}</b><small>${esc(s.area)} · ${fechasCortas(s)} · ${nDias(s.datos.total)}${sinGoce(s.datos.total) ? ' (' + sinGoce(s.datos.total) + ' sin goce)' : ''}</small><small>Pedida el ${fechaDMA(s.creada)}${s.estado === 'rrhh' && s.jefe_firmo ? ' · su jefe ya la aprobó' : ''}</small></div>
+        <button class="lnk" onclick="verParaFirmar('${s.id}')">Ver</button></div>`).join('')}</details>`).join('') : '<div class="txt">Todavía nadie mandó su solicitud.</div>'}</div>`;
+}
+async function misSolicitudes(mias, para, todas) {
   if (!mias) {
     const { data } = await sb.rpc('vacaciones_mias', { p_sesion: ses.sesion });
     if (!data || !data.ok) { guardarSes(null); pantallaEntrar(); return; }
-    mias = data.mias; para = data.para_firmar;
+    mias = data.mias; para = data.para_firmar; todas = data.todas;
   }
   para = para || [];
-  if (!mias.length && !para.length) { nuevaSolicitud(); return; }
+  if (!mias.length && !para.length && !Array.isArray(todas)) { nuevaSolicitud(); return; }
   pasos(''); $('sub').textContent = 'Temporada 2026/2027';
   vista(`${para.length ? `<div class="card"><div class="card-t">Para firmar<small>${para.length === 1 ? '1 solicitud' : para.length + ' solicitudes'}</small></div>
       ${para.map(s => `<div class="solic"><div class="t"><b>${esc(s.nombre)}</b><small>${esc(s.area)} · ${fechasCortas(s)} · ${nDias(s.datos.total)}${sinGoce(s.datos.total) ? ' (' + sinGoce(s.datos.total) + ' sin goce)' : ''}</small><small>${papelTxt(s)}</small></div>
         <button class="btn mini" onclick="verParaFirmar('${s.id}')">Ver y firmar</button></div>`).join('')}</div>` : ''}
+    ${todasHTML(todas)}
     <div class="card"><div class="card-t">Tus solicitudes<small>${esc(ses.email)}</small></div>
     ${mias.length ? mias.map(s => `<div class="solic"><div class="t"><b>${fechasCortas(s)}</b><small>${s.datos.total} días corridos${sinGoce(s.datos.total) ? ' (' + sinGoce(s.datos.total) + ' sin goce)' : ''} · pedida el ${fechaDMA(s.creada)}</small></div>
       <span class="estado ${s.estado}">${estadoTxt(s.estado, s.socios)}</span><button class="lnk" onclick="verMia('${s.id}')">Ver</button></div>`).join('') : '<div class="txt">Todavía no pediste vacaciones.</div>'}

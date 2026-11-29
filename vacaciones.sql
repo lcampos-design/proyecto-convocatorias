@@ -269,6 +269,17 @@ language sql stable security definer set search_path = public as $$
    where r.estado in ('jefe', 'rrhh') and public.vac_rol_de(r, v_mail) is not null
 $$;
 revoke execute on function public.vac_para_firmar(text) from public, anon, authenticated;
+-- Los socios ven todas (29-nov, Mercedes: "mandales un acceso a los socios para que puedan ver el estado de las licencias;
+-- ya Rich y Pablo me preguntaron quiénes habían mandado, cuántas"). Entrando con su mail y el código, quien es socio
+-- (config 'socios') ve todas las solicitudes con su estado, sólo para mirar: cada una la firma quien le toca. null si no es socio.
+create or replace function public.vac_todas(v_mail text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when v_mail = any(public.vac_socios()) then coalesce((
+    select jsonb_agg(jsonb_build_object('id', r.id, 'creada', r.created_at, 'estado', r.estado, 'nombre', r.nombre, 'area', r.area, 'datos', r.datos,
+             'socios', r.aprueban_socios, 'con_jefe', r.aprueba_jefe is not null, 'jefe_firmo', r.firmas ? 'jefe') order by r.created_at desc)
+      from public.vacaciones r), '[]'::jsonb) end
+$$;
+revoke execute on function public.vac_todas(text) from public, anon, authenticated;
 
 -- ── Entrar con el código: abre una sesión de 3 horas y devuelve sus solicitudes ──
 create or replace function public.vacaciones_entrar(p_email text, p_codigo text)
@@ -286,7 +297,7 @@ begin
   v_ses := public.vac_token();
   insert into public.vacaciones_sesiones (token_hash, email, vence) values (public.vac_huella(v_ses), v_mail, now() + interval '3 hours');
   delete from public.vacaciones_sesiones where vence < now() - interval '1 day';
-  return jsonb_build_object('ok', true, 'sesion', v_ses, 'email', v_mail, 'mias', public.vac_mias(v_mail), 'para_firmar', public.vac_para_firmar(v_mail));
+  return jsonb_build_object('ok', true, 'sesion', v_ses, 'email', v_mail, 'mias', public.vac_mias(v_mail), 'para_firmar', public.vac_para_firmar(v_mail), 'todas', public.vac_todas(v_mail));
 end;
 $$;
 
@@ -295,7 +306,7 @@ returns jsonb language plpgsql stable security definer set search_path = public 
 declare v_mail text := public.vac_quien(p_sesion);
 begin
   if v_mail is null then return jsonb_build_object('ok', false, 'error', 'Tu sesión venció. Entrá de nuevo con tu mail.'); end if;
-  return jsonb_build_object('ok', true, 'email', v_mail, 'mias', public.vac_mias(v_mail), 'para_firmar', public.vac_para_firmar(v_mail));
+  return jsonb_build_object('ok', true, 'email', v_mail, 'mias', public.vac_mias(v_mail), 'para_firmar', public.vac_para_firmar(v_mail), 'todas', public.vac_todas(v_mail));
 end;
 $$;
 
@@ -526,6 +537,8 @@ begin
     if lower(r.email) = v_mail then return public.vac_ficha(r, 'ver'); end if;
     -- Una que le toca firmar (26-nov): como con el link, queda que la abrió (una vez cada 10 minutos), con su mail.
     v_rol := public.vac_rol_de(r, v_mail);
+    -- Un socio que no la tiene para firmar: la ve, sin firmar (29-nov).
+    if v_rol is null and v_mail = any(public.vac_socios()) then return public.vac_ficha(r, 'ver'); end if;
     if v_rol is null then return jsonb_build_object('ok', false, 'error', 'Esa solicitud ya no está para que la firmes.'); end if;
     if not exists (select 1 from public.vacaciones_eventos e where e.vacacion_id = r.id and e.tipo = 'abierta' and e.quien = v_mail and e.fecha > now() - interval '10 minutes') then
       perform public.vac_evento(r.id, 'abierta', v_mail, 'Abrió la solicitud para aprobar y firmar (' || case when v_rol = 'jefe' then 'jefe directo' when r.aprueban_socios then 'socios' else 'RR. HH.' end
