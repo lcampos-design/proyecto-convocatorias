@@ -19,6 +19,10 @@ const SB_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS
 const ROLES_PERMITIDOS = ['admin', 'admin_movistar', 'admin_externos'];
 // Las cuentas que se pueden crear y borrar por acá.
 const ROLES_CUENTA = ['supervisor', 'gerencia'];
+// Y las del panel (30-nov, Mercedes: "hagámosle un usuario a Martu en la plataforma de convocatorias"): todo el
+// panel, sólo Externos o sólo el Arena. Las crea, les cambia la contraseña y las quita sólo un admin de todo el panel.
+// Llevan ficha: sin ficha, el panel las trata como admin pero el servidor no les deja mandar mails ni contratos.
+const ROLES_PANEL = ['admin', 'admin_externos', 'admin_movistar'];
 // Las cuentas de zona (cuentas-zona.sql): una por zona, compartida por quien supervisa
 // esa zona ese día. El usuario es corto ("plateabaja") y la app le agrega el dominio.
 const ZONAS = { calle: 'Calle', cortatickets: 'Cortatickets', anillo: 'Anillo', bowl: 'Bowl', platea_baja: 'Platea baja', platea_alta: 'Platea alta', vip: 'VIP', coordinador: 'Coordinador', corporativo: 'Corporativo' };
@@ -130,7 +134,9 @@ export default async function handler(req, res) {
     const email = zona ? usuarioDeZona(zona) + '@' + DOMINIO_ZONAS : String(cuerpo.email || '').trim().toLowerCase();
     const nombre = zona ? (SIN_SECTOR.includes(zona) ? ZONAS[zona] : 'Supervisor ' + ZONAS[zona]) : String(cuerpo.nombre || '').trim();
     const rolNuevo = zona ? 'supervisor' : cuerpo.rol == null || cuerpo.rol === '' ? 'supervisor' : String(cuerpo.rol);
-    if (!ROLES_CUENTA.includes(rolNuevo)) return res.status(400).json({ error: 'Ese tipo de cuenta no se puede crear por acá' });
+    const esPanel = !zona && ROLES_PANEL.includes(rolNuevo);
+    if (!ROLES_CUENTA.includes(rolNuevo) && !esPanel) return res.status(400).json({ error: 'Ese tipo de cuenta no se puede crear por acá' });
+    if (esPanel && auth.rol !== 'admin') return res.status(403).json({ error: 'Sólo un admin de todo el panel puede crear usuarios del panel' });
     // Una cuenta de gerencia sólo deja de ser admin con la regla de centro-control.sql.
     // Sin esa regla, vería el panel entero: no se crea.
     if (rolNuevo === 'gerencia') {
@@ -191,7 +197,10 @@ export default async function handler(req, res) {
     const fichaRes = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${id}&select=rol,email,zona`, { headers: conServicio(servicio) });
     let ficha = (await fichaRes.json().catch(() => []))[0];
     if (!fichaRes.ok) ficha = (await (await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${id}&select=rol,email`, { headers: conServicio(servicio) })).json().catch(() => []))[0];
-    if (!ficha || !ROLES_CUENTA.includes(ficha.rol)) return res.status(400).json({ error: 'Por acá sólo se les cambia la contraseña a los supervisores y a la gerencia' });
+    const fichaPanel = !!ficha && ROLES_PANEL.includes(ficha.rol);
+    if (!ficha || (!ROLES_CUENTA.includes(ficha.rol) && !fichaPanel)) return res.status(400).json({ error: 'Por acá sólo se les cambia la contraseña a los supervisores, la gerencia y los usuarios del panel' });
+    if (fichaPanel && auth.rol !== 'admin') return res.status(403).json({ error: 'Sólo un admin de todo el panel puede cambiarle la contraseña a un usuario del panel' });
+    if (fichaPanel && id === auth.user.id) return res.status(400).json({ error: 'La tuya se cambia con la llave de arriba' });
     // A la de una zona se le puede poner una a mano (genérica); si no, se genera.
     const elegida = ficha.zona ? claveElegida(cuerpo.password) : { ok: true, clave: null };
     if (!elegida.ok) return res.status(400).json({ error: elegida.error });
@@ -217,9 +226,11 @@ export default async function handler(req, res) {
   const esSup = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${id}&select=rol`, { headers: conServicio(servicio) });
   const filas = await esSup.json().catch(() => []);
   const rol = Array.isArray(filas) && filas[0] ? filas[0].rol : null;
-  if (!ROLES_CUENTA.includes(rol)) {
-    return res.status(400).json({ error: 'Esa cuenta no es de un supervisor ni de la gerencia. Por acá sólo se dan de baja esas.' });
+  const bajaPanel = ROLES_PANEL.includes(rol);
+  if (!ROLES_CUENTA.includes(rol) && !bajaPanel) {
+    return res.status(400).json({ error: 'Esa cuenta no es de un supervisor, de la gerencia ni del panel. Por acá sólo se dan de baja esas.' });
   }
+  if (bajaPanel && auth.rol !== 'admin') return res.status(403).json({ error: 'Sólo un admin de todo el panel puede quitarle el acceso a un usuario del panel' });
 
   await fetch(`${SB_URL}/rest/v1/supervisor_convocatorias?supervisor_id=eq.${id}`, { method: 'DELETE', headers: conServicio(servicio) }).catch(() => {});
   await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${id}`, { method: 'DELETE', headers: conServicio(servicio) }).catch(() => {});

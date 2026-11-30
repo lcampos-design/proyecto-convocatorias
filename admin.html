@@ -1685,7 +1685,7 @@ tr:hover td{background:#f9f9fb}
 
 <!-- SUPERVISORES -->
 <div id="sec-supervisores" class="sec">
-  <div class="sec-cab"><div class="sec-cab-t"><b>Supervisores</b><span>Las cuentas de cada zona (para el Centro de Control) y las de cada supervisor, con sus convocatorias</span></div><div class="sec-cab-acc"><button class="btn btn-primary" onclick="openAddSup()">+ Agregar supervisor</button></div></div>
+  <div class="sec-cab"><div class="sec-cab-t"><b>Supervisores</b><span>Las cuentas de cada zona (para el Centro de Control) y las de cada supervisor, con sus convocatorias</span></div><div class="sec-cab-acc"><button class="btn btn-sec" onclick="openUsuariosPanel()" title="Los usuarios que entran a este panel (RR. HH.): crear uno, cambiarle la contraseña o quitarle el acceso">Usuarios del panel</button><button class="btn btn-primary" onclick="openAddSup()">+ Agregar supervisor</button></div></div>
   <div style="padding:20px 24px 0" id="zonasCuentas"></div>
   <div style="padding:0 24px 20px" id="supList"><div class="empty">Cargando...</div></div>
 </div>
@@ -2434,6 +2434,25 @@ tr:hover td{background:#f9f9fb}
 </div>
 
 <!-- Modal: Supervisor creado (la contraseña se muestra una sola vez) -->
+<!-- Modal: los usuarios del panel (30-nov, Mercedes: "hagámosle un usuario a Martu") -->
+<div class="modal-bg" id="mUsuarios" style="display:none" onclick="bgClose('mUsuarios',event)">
+  <div class="modal" style="max-width:620px">
+    <div class="modal-title"><span>Usuarios del panel</span><button class="mclose" onclick="closeM('mUsuarios')">✕</button></div>
+    <div style="font-size:12.5px;color:var(--r-ink2);margin-bottom:12px">Los que entran a este panel. Cada uno con su mail y su contraseña; con «Sólo Externos» o «Sólo Movistar Arena» ve nada más lo de esa área.</div>
+    <div id="usuLista"></div>
+    <div style="border-top:1px solid var(--r-line);margin-top:14px;padding-top:14px">
+      <div style="font-size:13px;font-weight:600;color:var(--r-ink);margin-bottom:8px">Usuario nuevo</div>
+      <div class="frow">
+        <div class="fg"><label>Nombre y apellido *</label><input type="text" class="fi" id="usuNombre" placeholder="Ej: Martina Pérez"></div>
+        <div class="fg"><label>Mail *</label><input type="email" class="fi" id="usuEmail" placeholder="nombre@show-bs.com"></div>
+      </div>
+      <div class="fg"><label>Qué ve</label><select class="fi" id="usuRol"><option value="admin_externos">Sólo Externos</option><option value="admin_movistar">Sólo Movistar Arena</option><option value="admin">Todo el panel</option></select></div>
+      <div style="font-size:12px;color:var(--r-muted);margin-top:-4px">Al crearlo vas a ver la contraseña una sola vez, para mandársela.</div>
+    </div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mUsuarios')">Cerrar</button><button class="btn btn-primary" id="usuCrearBtn" onclick="crearUsuarioPanel()">Crear usuario</button></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="mSupClave" style="display:none" onclick="bgClose('mSupClave',event)">
   <div class="modal" style="max-width:460px">
     <div class="modal-title"><span id="supClaveTitulo">Supervisor creado</span><button class="mclose" onclick="closeM('mSupClave')">✕</button></div>
@@ -17482,15 +17501,71 @@ async function saveSupProfile() {
 }
 
 // La contraseña no se guarda en ningún lado: se muestra una vez y listo.
-function mostrarAccesoSup(email, password, tipo) {
-  const ger = tipo === 'gerencia';
-  const url = location.origin + (ger ? '/centro-control' : '/supervisor-mobile');
-  document.getElementById('supClaveTitulo').textContent = ger ? 'Acceso de la gerencia creado' : 'Supervisor creado';
+function mostrarAccesoSup(email, password, tipo, titulo) {
+  const ger = tipo === 'gerencia', panel = tipo === 'panel';
+  const url = location.origin + (panel ? '/admin' : ger ? '/centro-control' : '/supervisor-mobile');
+  document.getElementById('supClaveTitulo').textContent = titulo || (panel ? 'Usuario del panel creado' : ger ? 'Acceso de la gerencia creado' : 'Supervisor creado');
   document.getElementById('supClaveUrl').value = url;
   document.getElementById('supClaveMail').value = email;
   document.getElementById('supClavePass').value = password;
-  supAccesoTexto = (ger ? 'Centro de Control del Movistar Arena (incidencias en vivo):\n' : 'Para cargar los feedbacks y las incidencias:\n') + url + '\n\nUsuario: ' + email + '\nContraseña: ' + password;
+  supAccesoTexto = (panel ? 'El panel de Convocatorias (después de entrar, cambiá la contraseña con la llave de arriba):\n' : ger ? 'Centro de Control del Movistar Arena (incidencias en vivo):\n' : 'Para cargar los feedbacks y las incidencias:\n') + url + '\n\nUsuario: ' + email + '\nContraseña: ' + password;
   showM('mSupClave');
+}
+// ── Los usuarios del panel (30-nov) ──
+// Se crean por /api/supervisor con su ficha (admin, admin_externos o admin_movistar): sin ficha, el servidor no les
+// deja mandar mails ni contratos. Los que entraron siempre sin ficha (los primeros) también son del panel: se listan
+// sólo los que tienen ficha.
+const USU_ROLES = { admin: 'Todo el panel', admin_externos: 'Sólo Externos', admin_movistar: 'Sólo Movistar Arena' };
+function openUsuariosPanel() {
+  ['usuNombre', 'usuEmail'].forEach(k => { document.getElementById(k).value = ''; });
+  document.getElementById('usuRol').value = 'admin_externos';
+  renderUsuariosPanel(); showM('mUsuarios');
+}
+function renderUsuariosPanel() {
+  const cont = document.getElementById('usuLista'); if (!cont) return;
+  const us = userProfiles.filter(p => USU_ROLES[p.rol]).sort((a, b) => String(a.nombre || a.email || '').localeCompare(String(b.nombre || b.email || ''), 'es'));
+  cont.innerHTML = us.length ? us.map(u => {
+    const yo = u.id === currentUserId;
+    return '<div class="sup-card"><div class="sup-card-head"><div><div class="sup-name">' + e(u.nombre || '—') + (yo ? ' <span style="font-weight:400;color:var(--r-muted)">(vos)</span>' : '') + '</div><div class="sup-email">' + e([u.email, USU_ROLES[u.rol]].filter(Boolean).join(' · ')) + '</div></div>'
+      + (yo ? '' : '<div style="display:flex;gap:6px"><button class="btn btn-sec btn-xs" onclick="claveUsuarioPanel(\'' + u.id + '\')">Contraseña nueva</button><button class="btn btn-danger btn-xs" onclick="quitarUsuarioPanel(\'' + u.id + '\')">Quitar acceso</button></div>') + '</div></div>';
+  }).join('') : '<div class="empty" style="padding:14px 0">Todavía no hay usuarios creados desde acá.</div>';
+}
+async function crearUsuarioPanel() {
+  const nombre = document.getElementById('usuNombre').value.trim(), email = document.getElementById('usuEmail').value.trim().toLowerCase(), rol = document.getElementById('usuRol').value;
+  if (!nombre || !email) { toast('Poné el nombre y el mail'); return; }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Ese mail no parece válido'); return; }
+  if (!confirm('¿Crear el usuario de ' + nombre + ' (' + USU_ROLES[rol] + ')?')) return;
+  const btn = document.getElementById('usuCrearBtn'); btn.disabled = true; btn.textContent = 'Creando…';
+  try {
+    const res = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ email, nombre, rol }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast(data.error || 'No se pudo crear el usuario'); return; }
+    userProfiles.push({ id: data.id, nombre, rol, email: data.email });
+    renderUsuariosPanel(); closeM('mUsuarios');
+    mostrarAccesoSup(data.email, data.password, 'panel');
+  } catch (err) { toast('Error creando el usuario: ' + err.message); }
+  finally { btn.disabled = false; btn.textContent = 'Crear usuario'; }
+}
+async function claveUsuarioPanel(id) {
+  const u = userProfiles.find(p => p.id === id); if (!u) return;
+  if (!confirm('¿Generarle una contraseña nueva a ' + (u.nombre || u.email) + '? La de ahora deja de andar.')) return;
+  try {
+    const res = await fetch('/api/supervisor', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ id }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast(data.error || 'No se pudo cambiar'); return; }
+    closeM('mUsuarios'); mostrarAccesoSup(data.email || u.email, data.password, 'panel', 'Contraseña nueva');
+  } catch (err) { toast('Error: ' + err.message); }
+}
+async function quitarUsuarioPanel(id) {
+  const u = userProfiles.find(p => p.id === id); if (!u) return;
+  if (!confirm('¿Quitarle el acceso a ' + (u.nombre || u.email) + '? Se le borra el usuario y no va a poder entrar más al panel.')) return;
+  try {
+    const res = await fetch('/api/supervisor', { method: 'DELETE', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ id }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast(data.error || 'No se pudo quitar'); return; }
+    userProfiles = userProfiles.filter(p => p.id !== id);
+    renderUsuariosPanel(); toast('Acceso quitado');
+  } catch (err) { toast('Error: ' + err.message); }
 }
 async function copiarAccesoSup() {
   const ok = await copiarAlPortapapeles(supAccesoTexto);
