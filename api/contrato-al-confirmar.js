@@ -148,11 +148,14 @@ async function contratoTurno(req, res, cuerpo, servicio, resend) {
     const [rper, rpu, rcfg] = await Promise.all([
       post.persona_id ? sbJson(servicio, `personas?select=id,nombre,cuit,email&id=eq.${post.persona_id}`) : Promise.resolve({ ok: true, data: [] }),
       sbJson(servicio, `puestos?select=nombre&id=eq.${UUID.test(String(turno.puestoId || '')) ? turno.puestoId : post.puesto_id}`),
-      sbJson(servicio, 'config?select=value&key=eq.contrato_plantilla')
+      sbJson(servicio, 'config?select=key,value&key=in.(contrato_plantilla,contrato_empresas)')
     ]);
     const persona = (rper.ok && Array.isArray(rper.data) && rper.data[0]) || {};
-    const plantilla = String(((rcfg.ok && rcfg.data && rcfg.data[0] && rcfg.data[0].value) || {}).ar || '').trim();
-    if (!plantilla) return res.status(200).json({ ok: false, error: 'sin_plantilla' });
+    // El modelo: el de LEG si el evento sale por LEG (30-nov, config.contrato_empresas); si no, el de SBS.
+    const cfgs = Object.fromEntries(((rcfg.ok && Array.isArray(rcfg.data)) ? rcfg.data : []).map(x => [x.key, x.value]));
+    const leg = (cfgs.contrato_empresas || {})[conv.id] === 'leg';
+    const plantilla = String(((cfgs.contrato_plantilla || {})[leg ? 'leg' : 'ar']) || '').trim();
+    if (!plantilla) return res.status(200).json({ ok: false, error: leg ? 'sin_plantilla_leg' : 'sin_plantilla' });
     const email = String(persona.email || '').trim();
     if (!email.includes('@')) return res.status(200).json({ ok: false, error: 'sin_mail' });
     const cuil = String(persona.cuit || post.cuit || '').replace(/\D/g, ''), dia = fechaLarga(turno.fecha);

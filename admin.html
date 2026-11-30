@@ -2087,6 +2087,7 @@ tr:hover td{background:#f9f9fb}
     </div>
     <div class="fg"><label>Link de WhatsApp</label><input type="text" class="fi" id="cWhatsapp" placeholder="https://chat.whatsapp.com/..."></div>
     <label style="display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-size:13px;color:#374151;cursor:pointer"><input type="checkbox" id="cContratosHab" style="width:16px;height:16px"> Contratos <span style="font-weight:400;color:#9ca3af">— la confirmación va con el contrato para firmar</span></label>
+    <div id="cEmpresaFila" style="display:flex;align-items:center;gap:8px;margin:0 0 10px 24px;font-size:13px;color:#374151">Contratos por <select class="fi" id="cEmpresa" style="width:auto;padding:5px 10px;font-size:13px"><option value="sbs">SBS (Show Business Solutions)</option><option value="leg">LEG (Live Entertainment Group)</option></select></div>
     <label style="display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13px;color:#374151;cursor:pointer"><input type="checkbox" id="cDispGeneral" style="width:16px;height:16px"> Disponibilidad general <span style="font-weight:400;color:#9ca3af">— para varias jornadas o eventos a la vez: la gente marca qué días puede y después se la suma a la convocatoria de cada jornada</span></label>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mConv')">Cancelar</button><button class="btn btn-primary" onclick="saveConv()">Guardar</button></div>
   </div>
@@ -2495,8 +2496,12 @@ tr:hover td{background:#f9f9fb}
       Esto es el texto legal del contrato que firma cada persona. Lo que cambies acá vale para los contratos que se generen de ahora en más; los ya firmados quedan con el texto que tenían.
     </div>
     <div style="display:flex;gap:8px;margin-bottom:12px">
-      <button class="btn btn-sec btn-sm" id="plTabAr" onclick="setPlantillaPais('ar')">Argentina</button>
+      <button class="btn btn-sec btn-sm" id="plTabAr" onclick="setPlantillaPais('ar')">Argentina · SBS</button>
+      <button class="btn btn-sec btn-sm" id="plTabLeg" onclick="setPlantillaPais('leg')" title="Para los eventos que salen por LEG (Live Entertainment Group): se elige en cada evento">Argentina · LEG</button>
       <button class="btn btn-sec btn-sm" id="plTabEs" onclick="setPlantillaPais('espana')">España</button>
+    </div>
+    <div id="plAvisoLeg" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:6px;padding:10px 14px;font-size:12px;color:#0369a1;margin-bottom:12px">
+      El de LEG (Live Entertainment Group) va en los eventos que salen por LEG: se elige en cada evento (Editar → Contratos por) o en Turnos → Presentismo. Todavía no está guardado: revisalo y tocá Guardar.
     </div>
     <div id="plAvisoEs" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:6px;padding:10px 14px;font-size:12px;color:#0369a1;margin-bottom:12px">
       Todavía no hay modelo cargado para España. Hasta que lo haya, no se pueden generar contratos para convocatorias de ese país. Pegá acá el texto que redacte quien corresponda.
@@ -3588,6 +3593,8 @@ async function loadAll() {
   tgLiqPara = String(((((cfgData || []).find(c => c.key === 'liquidaciones_para') || {}).value) || {}).mail || '');
   const plCfg = (cfgData || []).find(c => c.key === 'contrato_plantilla');
   if (plCfg && plCfg.value && typeof plCfg.value === 'object') contratoPlantillas = plCfg.value;
+  const empCfg = (cfgData || []).find(c => c.key === 'contrato_empresas');
+  contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
   const docsCfg = (cfgData || []).find(c => c.key === 'documentos_firma');
   documentosFirma = Array.isArray(docsCfg && docsCfg.value) ? docsCfg.value : [];
   cargarAnexosContratos();
@@ -10288,7 +10295,9 @@ function renderDetStats() {
     // Lo que contestaron desde los botones del mail (CONFIRMO / NO CONFIRMO).
     `<span class="dstat dstat-link" onclick="openConfirmaciones('si')" title="Ver quiénes confirmaron, quiénes no y quiénes no contestaron">Confirmaron: <strong style="color:#065f46">${conf('si')}</strong></span>` +
     (conf('no') ? `<span class="dstat dstat-link" onclick="openConfirmaciones('no')" title="Ver quiénes avisaron que no vienen">No vienen: <strong style="color:#991b1b">${conf('no')}</strong></span>` : '') +
-    (sinResp() ? `<span class="dstat dstat-link" onclick="openConfirmaciones('sin')" title="Ver quiénes todavía no contestaron el mail">Sin respuesta: <strong>${sinResp()}</strong></span>` : '');
+    (sinResp() ? `<span class="dstat dstat-link" onclick="openConfirmaciones('sin')" title="Ver quiénes todavía no contestaron el mail">Sin respuesta: <strong>${sinResp()}</strong></span>` : '') +
+    // Los contratos de este evento salen por LEG (30-nov): bien a la vista, para no mandar uno por la empresa equivocada.
+    (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '');
 }
 function renderPuestos() { const c = convs.find(x => x.id === currentConvId); if (!c) { document.getElementById('puestosContainer').innerHTML = ''; return; } if (!(c.puestos || []).length) { document.getElementById('puestosContainer').innerHTML = '<div class="empty">No hay puestos. Agregá el primero.</div>'; return; } document.getElementById('puestosContainer').innerHTML = (c.puestos || []).map(p => puestoCardHTML(p, c)).join(''); }
 // Cada puesto en un renglón: nombre y etiquetas a la izquierda, cupos y avance
@@ -10398,8 +10407,8 @@ function aplicarTurnosATodas() {
   toast(convTurnos.length + ' turnos generados (' + fechasUnicas.length + ' fechas × ' + lines.length + ')');
 }
 
-function openAddConv() { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp', 'cTurnosMultiples'].forEach(i => document.getElementById(i).value = ''); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = false; renderFechasList(); showM('mConv'); }
-function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cTurnosMultiples').value = ''; renderFechasList(); showM('mConv'); }
+function openAddConv() { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp', 'cTurnosMultiples'].forEach(i => document.getElementById(i).value = ''); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = false; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); showM('mConv'); }
+function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); document.getElementById('cTurnosMultiples').value = ''; renderFechasList(); showM('mConv'); }
 function editCurrentConv() { if (currentConvId) openEditConv(currentConvId); }
 
 async function saveConv() {
@@ -10415,7 +10424,10 @@ async function saveConv() {
   else convs.push({ ...d, puestos: [] });
   if (currentConvId) { const c = convs.find(x => x.id === currentConvId); if (c) { document.getElementById('detTitle').textContent = c.nombre; renderDetStats(); } }
   renderCvList(); closeM('mConv');
-  try { await sbUpsert('convocatorias', d); toast(editConvId ? 'Convocatoria actualizada' : 'Convocatoria creada'); } catch (_) {}
+  try { await sbUpsert('convocatorias', d); toast(editConvId ? 'Convocatoria actualizada' : 'Convocatoria creada'); } catch (_) { return; }
+  // La empresa de los contratos (SBS o LEG), en config.contrato_empresas.
+  const emp = d.area === 'espana' ? 'sbs' : document.getElementById('cEmpresa').value;
+  if ((contratoEmpresas[d.id] === 'leg' ? 'leg' : 'sbs') !== emp) await cambiarEmpresaContrato(d.id, emp);
 }
 
 async function delConv(id) {
@@ -11198,7 +11210,7 @@ function tgPresentismoHTML(c) {
     return presentesDe(x)[t.id] === 'presente' ? '<span class="tg-pill">Saliendo…</span>' : '';
   };
   const lugar = c.venue || '—', evento = String(c.nombre || '').split(/ — | @ /)[0];
-  return `<div class="tg-info"><span>Evento: ${e(evento)}</span><span>Lugar: ${e(lugar)}</span><span>Empresa: SBS</span>
+  return `<div class="tg-info"><span>Evento: ${e(evento)}</span><span>Lugar: ${e(lugar)}</span><span>Empresa: <select class="tg-sel" onchange="tgEmpresa(this.value)" title="Con qué empresa salen los contratos de este evento">${Object.entries(EMPRESAS_CONTRATO).map(([k, t]) => `<option value="${k}"${empresaContrato(c) === k ? " selected" : ""}>${t}</option>`).join("")}</select></span>
       <span>Jornada: <select class="tg-sel" onchange="tgJornada=this.value;renderTurnosAcr()" title="Elegir la jornada">${dias.map(d => `<option value="${d}"${d === tgJornada ? ' selected' : ''}>${e(tgDia(d))}</option>`).join('')}</select></span></div>
     ${filas.length ? `<table class="tg-tabla pres"><tr><th>Persona</th><th>Turno</th><th>Presente</th><th>Contrato</th></tr>
       ${filas.map(({ x, t }) => { const p = presentesDe(x)[t.id] === 'presente', conf = asignacionesDe(x)[t.id] === 'confirmado';
@@ -11207,6 +11219,8 @@ function tgPresentismoHTML(c) {
       : '<div class="tg-vacio">Nadie asignado a los turnos de esa jornada.</div>'}
     <div class="tg-nota">El contrato toma los datos del evento y de la persona ya cargados</div>`;
 }
+// La empresa de los contratos del evento (Mercedes: "confirmar en el presentismo que diga LEG y ya lo tome").
+async function tgEmpresa(v) { await cambiarEmpresaContrato(tgConvId, v); renderTurnosAcr(); }
 async function tgPresente(postId, slotId, valor) {
   const x = posts.find(p => p.id === postId); if (!x) return;
   tgCerrarPop();
@@ -11228,7 +11242,7 @@ async function tgContrato(x, slotId, callado) {
     d = await r.json().catch(() => ({})); if (!r.ok && !d.error) d.error = 'El servidor contestó ' + r.status;
   } catch (err) { d = { error: err.message }; }
   const k = x.id + '|' + slotId, quien = tgNombreCorto(x);
-  const msj = d.error === 'sin_monto' ? 'Sin monto: cargalo tocando el nombre del turno' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? 'Ya lo había firmado' : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
+  const msj = d.error === 'sin_monto' ? 'Sin monto: cargalo tocando el nombre del turno' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? 'Ya lo había firmado' : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
   if (msj) tgErrores[k] = msj; else delete tgErrores[k];
   await tgRefrescarContratos(x.id);
   if (callado) return d;
@@ -12936,7 +12950,7 @@ function linkDeFirma(token) { return location.origin + '/contrato.html?t=' + tok
 
 async function bajarContratoPDF(row) {
   const pdf = await generarContratoPDF(row.texto_contrato, {
-    logoUrl: location.origin + '/' + LOGO_IMG,
+    logoUrl: location.origin + '/' + logoContrato(row.texto_contrato),
     firmaEmpleadorUrl: location.origin + '/' + FIRMA_CONTRATO,
     hashTexto: await sha256Hex(row.texto_contrato),
     destacar: destacarDe(row),
@@ -13050,7 +13064,7 @@ async function sendConfirmationMail() {
         return;
       }
       contratoRow = await crearContrato(datos, mailContratoCtx?.convId, mailContratoCtx?.personaId, to, null, null, mailFromArea, anexosMail, soloDoc);
-      const pdfBase64 = await generarContratoPDF(contratoRow.texto_contrato, { logoUrl: location.origin + '/' + LOGO_IMG, firmaEmpleadorUrl: location.origin + '/' + FIRMA_CONTRATO, hashTexto: await sha256Hex(contratoRow.texto_contrato), destacar: destacarDe(datos), anexos: contratoRow.anexos || [], datosAnexo: datosAnexoDe(contratoRow), soloDocumentos: soloDoc });
+      const pdfBase64 = await generarContratoPDF(contratoRow.texto_contrato, { logoUrl: location.origin + '/' + logoContrato(contratoRow.texto_contrato), firmaEmpleadorUrl: location.origin + '/' + FIRMA_CONTRATO, hashTexto: await sha256Hex(contratoRow.texto_contrato), destacar: destacarDe(datos), anexos: contratoRow.anexos || [], datosAnexo: datosAnexoDe(contratoRow), soloDocumentos: soloDoc });
       attachments = [{ filename: soloDoc ? 'documento.pdf' : 'contrato.pdf', content: pdfBase64 }];
       body = conLinkDeFirma(body, `${location.origin}/contrato.html?t=${contratoRow.token}`, titulosDe(contratoRow.anexos));
     }
@@ -13270,7 +13284,7 @@ async function sendBulkMail() {
         // Si el envío se frenó por el tope de Resend y se retoma, el contrato de esta persona ya está creado: no se arma otro.
         contratoRow = r.contratoRow || await crearContrato(datos, currentConvId, r.personaId, r.email, r.postulacionId, r.puestoId, bmFromArea, anexosBm, soloDoc);
         r.contratoRow = contratoRow;
-        const pdfBase64 = await generarContratoPDF(contratoRow.texto_contrato, { logoUrl: location.origin + '/' + LOGO_IMG, firmaEmpleadorUrl: location.origin + '/' + FIRMA_CONTRATO, hashTexto: await sha256Hex(contratoRow.texto_contrato), destacar: destacarDe(datos), anexos: contratoRow.anexos || [], datosAnexo: datosAnexoDe(contratoRow), soloDocumentos: soloDoc });
+        const pdfBase64 = await generarContratoPDF(contratoRow.texto_contrato, { logoUrl: location.origin + '/' + logoContrato(contratoRow.texto_contrato), firmaEmpleadorUrl: location.origin + '/' + FIRMA_CONTRATO, hashTexto: await sha256Hex(contratoRow.texto_contrato), destacar: destacarDe(datos), anexos: contratoRow.anexos || [], datosAnexo: datosAnexoDe(contratoRow), soloDocumentos: soloDoc });
         attachments = [{ filename: soloDoc ? 'documento.pdf' : 'contrato.pdf', content: pdfBase64 }];
         body = conLinkDeFirma(body, `${location.origin}/contrato.html?t=${contratoRow.token}`, titulosDe(contratoRow.anexos));
       }
@@ -13450,6 +13464,57 @@ Octava: El trabajador autoriza a la empresa a captar, reproducir y difundir su i
 
 En expresión de conformidad y previa lectura de ratificación de las partes firman el presente ejemplar los días {{fecha_firma_doc}} de {{anio}}.`;
 
+// El de LEG (Live Entertainment Group, 30-nov): del modelo de RR. HH. ("Modelo contrato LEG - Teatro Colón"). Es el
+// de SBS con LEG como empresa, la cobertura de vacaciones o ausencias en la Segunda y sin la cláusula de imagen. Va
+// para los eventos que salen por LEG (la empresa de cada evento: contratoEmpresas). Se edita en "Modelo de contrato".
+const CONTRATO_TEMPLATE_LEG = `CONTRATO DE TRABAJO A PLAZO FIJO
+
+En Buenos Aires a los días {{fecha_inicio}} al {{fecha_fin}} de {{anio}} entre: {{nombre}} con CUIL N° {{cuil}} cuyo domicilio es: _______________________________________ en adelante "EL TRABAJADOR" y representada por Richard Rickemberg, DNI __________, en su carácter de Socio Gerente, con domicilio en Ramallo 4608, de la Ciudad Autónoma de Buenos Aires, en adelante "LA EMPRESA" LIVE ENTERTAINMENT GROUP, celebran el presente CONTRATO DE TRABAJO A PLAZO FIJO (Art.93 de la Ley 20.744), con sujeción a las siguientes normas:
+
+Primera: La empresa contrata al trabajador para desempeñar tareas de {{puesto}}. Las actividades mencionadas revisten naturaleza transitoria, conforme a lo normado por el ART. 90 de la LCT, y se desarrollarán en el {{venue}}.
+
+Segunda: El presente contrato se celebra los días {{fecha_inicio}} al {{fecha_fin}} de {{anio}}, fecha en que de hecho y de derecho, quedará extinguida la relación laboral entre las partes, dejando aclarado que en el caso en que las necesidades de la actividad transitoria así lo requieran, deberá notificarse a el trabajador por escrito, pudiendo la empresa optar por una prórroga si la modalidad de la tarea o la actividad así lo justifica, en particular para la cobertura de vacaciones o ausencias.
+
+Tercera: El trabajador percibirá por dicho período una remuneración neta diaria por JORNADA EFECTIVAMENTE TRABAJADA de {{monto_letras}} (\${{monto_numero}}) por todo concepto. - Durante las jornadas extendidas, el valor de la JORNADA EFECTIVAMENTE TRABAJADA será el INDICADO EN LA CONVOCATORIA OFICIAL.
+
+Cuarta: Se deja expresa constancia y de común acuerdo se ratifica el vencimiento del presente contrato el día {{fecha_fin}} de {{anio}} sirviendo la presente de suficiente preaviso legal conforme al Art. 90 y concordantes LCT.
+
+Quinta: a) Mantener el orden del lugar de trabajo al finalizar la jornada. b) Utilizar correctamente el uniforme provisto, manteniéndolo limpio y en buen estado, y devolverlo en las mismas condiciones al finalizar la relación laboral. No se permiten modificaciones ni el uso de calzado/ropa deportiva. c) Cuidar y reportar cualquier daño, pérdida o deterioro de los materiales e implementos de trabajo provistos por la empresa.
+
+Sexta: Para todos los efectos legales, las partes constituyen domicilios en los lugares indicados en el encabezamiento del presente, lugar en que serán válidas todas las notificaciones derivadas del presente. Ante cualquier conflicto judicial y/o extrajudicial que pudiera derivarse del presente contrato de trabajo, las partes acuerdan que será competente la Justicia Nacional del Trabajo de Capital Federal.
+
+Séptima: LIVE ENTERTAINMENT GROUP prohíbe estrictamente cualquier forma de acoso y discriminación, creando un ambiente de trabajo hostil, intimidatorio, ofensivo o abusivo. Esto incluye, sin limitación, acoso sexual, laboral y discriminación por raza, género, religión, orientación sexual, edad, discapacidad, o cualquier otra característica protegida por la ley. La violación de esta política conllevará medidas disciplinarias, incluyendo la rescisión del contrato, sin perjuicio de acciones legales.
+
+NO se pueden sacar fotos ni generar contenido en/con/durante la convocatoria ni lugar de trabajo.
+
+En expresión de conformidad y previa lectura de ratificación de las partes firman el presente ejemplar el día {{fecha_firma_doc}} de {{anio}}.`;
+// La empresa de cada evento (30-nov, Mercedes: "los eventos de externos salen por SBS, pero uno de Pegsa sale por LEG"):
+// config.contrato_empresas { id del evento: 'leg' }; sin marca, SBS. La leen también los que arman contratos en el
+// servidor (contrato al confirmar, turnos y la planilla de presentes).
+let contratoEmpresas = {};
+const EMPRESAS_CONTRATO = { sbs: 'SBS', leg: 'LEG' };
+function empresaContrato(conv) { return conv && conv.area !== 'espana' && contratoEmpresas[conv.id] === 'leg' ? 'leg' : 'sbs'; }
+// Un contrato de LEG se reconoce por su texto (lo firmado): así el PDF lleva su logo aunque se cambie el evento después.
+const esContratoLeg = texto => /LIVE ENTERTAINMENT GROUP/i.test(String(texto || ''));
+function logoContrato(texto) { return esContratoLeg(texto) ? 'logo-leg.png' : LOGO_IMG; }
+async function guardarEmpresaContrato(convId, emp) {
+  const { data, error } = await sb.from('config').select('value').eq('key', 'contrato_empresas').maybeSingle();
+  if (error) throw error;
+  const mapa = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {});
+  if (emp === 'leg') mapa[convId] = 'leg'; else delete mapa[convId];
+  const r = await sb.from('config').upsert({ key: 'contrato_empresas', value: mapa, updated_at: new Date().toISOString() });
+  if (r.error) throw r.error;
+  contratoEmpresas = mapa;
+}
+// Cambiarla desde el panel (el evento o la barra de Presentismo): se avisa si todavía no se guardó el modelo de LEG.
+async function cambiarEmpresaContrato(convId, emp) {
+  const c = convs.find(x => x.id === convId); if (!c || empresaContrato(c) === emp) return true;
+  try { await guardarEmpresaContrato(convId, emp); } catch (err) { toast('No se pudo guardar la empresa: ' + ((err && err.message) || err)); return false; }
+  toast(emp === 'leg' ? 'Los contratos de ' + c.nombre + ' salen por LEG' + (String(contratoPlantillas.leg || '').trim() ? '' : ' (falta guardar el modelo de LEG: Contratos → Modelo de contrato → LEG → Guardar)') : 'Los contratos de ' + c.nombre + ' salen por SBS');
+  try { renderDetStats(); } catch (_) {}
+  return true;
+}
+
 // Los campos que se reemplazan. Los nombres son los que ve quien edita el
 // modelo desde el panel, así que valen como documentación.
 const CONTRATO_CAMPOS = [
@@ -13468,8 +13533,10 @@ const CONTRATO_CAMPOS = [
 // El modelo vive en la configuración, no en el código: así se edita desde el
 // panel sin tener que publicar la página de nuevo. Si todavía no está
 // cargado, se usa el que trae el código, para no dejar de funcionar.
-function plantillaContrato(area) {
+function plantillaContrato(area, conv) {
   const guardadas = contratoPlantillas;
+  // Los eventos que salen por LEG, con el modelo de LEG (el guardado o, si todavía no se guardó, el que trae el código).
+  if (area !== 'espana' && empresaContrato(conv) === 'leg') return String(guardadas.leg || '').replace(/\r\n?/g, '\n').trim() || CONTRATO_TEMPLATE_LEG;
   const pais = area === 'espana' ? 'espana' : 'ar';
   // Si el modelo se pegó desde Windows trae \r\n; se normaliza acá para que
   // los párrafos corten bien en el PDF.
@@ -13480,8 +13547,8 @@ function plantillaContrato(area) {
   return pais === 'ar' ? CONTRATO_TEMPLATE : '';
 }
 
-function buildTextoContrato(d, area) {
-  const plantilla = plantillaContrato(area);
+function buildTextoContrato(d, area, conv) {
+  const plantilla = plantillaContrato(area, conv);
   const map = {
     nombre: d.nombre || '', cuil: d.cuil || '', puesto: d.puesto || '', venue: d.venue || '',
     fecha_inicio: d.fecha_inicio || '', fecha_fin: d.fecha_fin || '', anio: d.anio || '',
@@ -13646,7 +13713,7 @@ async function generarContratoPDF(texto, opts) {
   // incrusta una sola vez y se reutiliza en el pie y en el informe de auditoría.
   let logo = null;
   try { if (opts.logoUrl) logo = await incrustarImagen(pdfDoc, opts.logoUrl); } catch (_) {}
-  if (logo) { const d = logo.scale(44 / logo.width); page.drawImage(logo, { x: M, y: y - d.height, width: d.width, height: d.height }); }
+  if (logo) { const d = logo.scale((logo.width / logo.height > 1.5 ? 72 : 44) / logo.width); page.drawImage(logo, { x: M, y: y - d.height, width: d.width, height: d.height }); }
   const titSize = 11;
   const titAncho = fuentes.negrita.widthOfTextAtSize(TITULO, titSize);
   const titX = (W - titAncho) / 2, titY = y - 26;
@@ -13705,7 +13772,7 @@ async function generarContratoPDF(texto, opts) {
   page.drawText(etiqTra, { x: centrado(etiqTra, xTra, 8, fuentes.normal), y, size: 8, font: fuentes.normal, color: rgb(0.35, 0.35, 0.35) });
 
   // Pie: logo y domicilio de la empresa, abajo a la derecha.
-  if (logo) { const d = logo.scale(24 / logo.width); page.drawImage(logo, { x: W - M - d.width, y: M + 26, width: d.width, height: d.height }); }
+  if (logo) { const d = logo.scale((logo.width / logo.height > 1.5 ? 44 : 24) / logo.width); page.drawImage(logo, { x: W - M - d.width, y: M + 26, width: d.width, height: d.height }); }
   const pie = ['Ramallo 4608, CABA', 'BUENOS AIRES, ARGENTINA'];
   let yPie = M + 14;
   pie.forEach(t => {
@@ -13748,7 +13815,7 @@ async function agregarAnexos(pdfDoc, fuentes, rgb, opts, logo) {
   for (const a of opts.anexos) {
     let page = pdfDoc.addPage([W, H]);
     let y = H - M;
-    if (logo) { const l = logo.scale(44 / logo.width); page.drawImage(logo, { x: M, y: y - l.height, width: l.width, height: l.height }); }
+    if (logo) { const l = logo.scale((logo.width / logo.height > 1.5 ? 72 : 44) / logo.width); page.drawImage(logo, { x: M, y: y - l.height, width: l.width, height: l.height }); }
     const titulo = String(a.titulo || 'Documento').toUpperCase();
     const titSize = 11, titAncho = fuentes.negrita.widthOfTextAtSize(titulo, titSize);
     const titX = (W - titAncho) / 2, titY = y - 26;
@@ -13796,7 +13863,7 @@ async function agregarAnexos(pdfDoc, fuentes, rgb, opts, logo) {
     if (a.huella) {
       armarLineas('Huella SHA-256 del texto: ' + a.huella, fuentes, 6.5, maxWidth, []).forEach((ln, i) => dibujarLinea(page, ln, M, M + 52 - i * 9, 6.5, fuentes, rgb(0.55, 0.55, 0.55), maxWidth, false));
     }
-    if (logo) { const l = logo.scale(24 / logo.width); page.drawImage(logo, { x: W - M - l.width, y: M + 26, width: l.width, height: l.height }); }
+    if (logo) { const l = logo.scale((logo.width / logo.height > 1.5 ? 44 : 24) / logo.width); page.drawImage(logo, { x: W - M - l.width, y: M + 26, width: l.width, height: l.height }); }
   }
 }
 // El DNI son los números del medio del CUIL (sin el cero de adelante si tiene 7).
@@ -13817,7 +13884,7 @@ async function crearContrato(datos, convId, personaId, email, postulacionId, pue
   // mail y no distingue país.
   const conv = convs.find(c => c.id === convId);
   // Sin contrato (sólo un documento): el texto queda vacío y la fila lleva la marca.
-  const texto = soloDocumentos ? '' : buildTextoContrato(datos, conv && conv.area);
+  const texto = soloDocumentos ? '' : buildTextoContrato(datos, conv && conv.area, conv);
   if (!soloDocumentos && !texto.trim()) {
     toast('Falta cargar el modelo de contrato de España (el texto legal de allá todavía no está).');
     throw new Error('sin plantilla');
@@ -13977,7 +14044,7 @@ let plPais = 'ar', plBorradores = {};
 
 function openPlantilla() {
   const guardadas = contratoPlantillas;
-  plBorradores = { ar: String(guardadas.ar || CONTRATO_TEMPLATE), espana: String(guardadas.espana || '') };
+  plBorradores = { ar: String(guardadas.ar || CONTRATO_TEMPLATE), leg: String(guardadas.leg || CONTRATO_TEMPLATE_LEG), espana: String(guardadas.espana || '') };
   document.getElementById('plCampos').innerHTML = CONTRATO_CAMPOS.map(([k, ayuda]) =>
     `<button type="button" class="pos-elegir" title="${e(ayuda)}" onclick="insertarCampo('${k}')">{{${k}}}</button>`).join('');
   // Al abrir no hay solapa anterior que guardar: si no, el cuadro todavía vacío pisaba el modelo y se veía en blanco (26-nov).
@@ -13994,7 +14061,9 @@ function setPlantillaPais(pais) {
   ta.value = plBorradores[pais] || '';
   document.getElementById('plTabAr').className = 'btn btn-sm ' + (pais === 'ar' ? 'btn-primary' : 'btn-sec');
   document.getElementById('plTabEs').className = 'btn btn-sm ' + (pais === 'espana' ? 'btn-primary' : 'btn-sec');
+  document.getElementById('plTabLeg').className = 'btn btn-sm ' + (pais === 'leg' ? 'btn-primary' : 'btn-sec');
   document.getElementById('plAvisoEs').style.display = (pais === 'espana' && !ta.value.trim()) ? 'block' : 'none';
+  document.getElementById('plAvisoLeg').style.display = (pais === 'leg' && !String(contratoPlantillas.leg || '').trim()) ? 'block' : 'none';
   plantillaCambio();
 }
 
@@ -14037,7 +14106,8 @@ async function guardarPlantilla() {
   const btn = document.getElementById('plGuardarBtn');
   btn.disabled = true; btn.textContent = 'Guardando...';
   try {
-    const valor = { ar: String(plBorradores.ar || '').trim(), espana: String(plBorradores.espana || '').trim() };
+    // Con el de LEG (30-nov): si no, guardar el de SBS lo borraba.
+    const valor = { ar: String(plBorradores.ar || '').trim(), leg: String(plBorradores.leg || '').trim(), espana: String(plBorradores.espana || '').trim() };
     if (!valor.ar) { toast('El modelo argentino no puede quedar vacío'); return; }
     await sb.from('config').upsert({ key: 'contrato_plantilla', value: valor, updated_at: new Date().toISOString() });
     contratoPlantillas = valor;
@@ -15058,7 +15128,7 @@ async function reenviarContrato(sinPreguntar) {
     const conv = convs.find(c => c.id === ctTraceRow.conv_id);
     const area = conv?.area === 'externos' ? 'externos' : 'movistar';
     const from = area === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
-    const pdfBase64 = await generarContratoPDF(ctTraceRow.texto_contrato, { logoUrl: location.origin + '/' + LOGO_IMG, firmaEmpleadorUrl: location.origin + '/' + FIRMA_CONTRATO, hashTexto: await sha256Hex(ctTraceRow.texto_contrato), destacar: destacarDe(ctTraceRow), anexos: ctTraceRow.anexos || [], datosAnexo: datosAnexoDe(ctTraceRow), soloDocumentos: !!ctTraceRow.solo_documentos });
+    const pdfBase64 = await generarContratoPDF(ctTraceRow.texto_contrato, { logoUrl: location.origin + '/' + logoContrato(ctTraceRow.texto_contrato), firmaEmpleadorUrl: location.origin + '/' + FIRMA_CONTRATO, hashTexto: await sha256Hex(ctTraceRow.texto_contrato), destacar: destacarDe(ctTraceRow), anexos: ctTraceRow.anexos || [], datosAnexo: datosAnexoDe(ctTraceRow), soloDocumentos: !!ctTraceRow.solo_documentos });
     const docsRe = titulosDe(ctTraceRow.anexos).map(x => '"' + x + '"'), soloDoc = !!ctTraceRow.solo_documentos;
     const body = soloDoc
       ? `Te reenviamos ${listaY(docsRe) || 'el documento'}, para firmar online desde este link:\n${location.origin}/contrato.html?t=${ctTraceRow.token}`

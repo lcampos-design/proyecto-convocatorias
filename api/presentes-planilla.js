@@ -490,7 +490,7 @@ export default async function handler(req, res) {
   const [rc, rp0, rcfg, rconv] = await Promise.all([
     sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,estado,token,email,nombre&fecha_show=eq.${fecha}&origen=eq.${origen}&estado=neq.anulado`),
     sbJson(servicio, `planilla_presentes?select=${colsPres}&fecha=eq.${fecha}&area=eq.${area}`),
-    sbJson(servicio, `config?select=key,value&key=in.(contratos_presentes,contrato_plantilla)`),
+    sbJson(servicio, `config?select=key,value&key=in.(contratos_presentes,contrato_plantilla,contrato_empresas)`),
     sbJson(servicio, `convocatorias?select=id,nombre,venue,area,fecha,centro_control&area=eq.${ext ? 'externos' : 'movistar_arena'}&fecha=like.*${fecha}*`)
   ]);
   // Sin la columna "area" (antes de correr contratos-presentes-externos.sql), el Arena sigue como siempre.
@@ -502,9 +502,10 @@ export default async function handler(req, res) {
   const antes = new Map((rp.data || []).map(x => [x.cuil, x]));
   const cfgs = Object.fromEntries((rcfg.data || []).map(x => [x.key, x.value]));
   const cfg = cfgs.contratos_presentes || {};
-  const plantilla = String(((cfgs.contrato_plantilla || {}).ar) || '').trim();
   const conv = ext ? elegirEvento(rconv.ok ? rconv.data : [], [show].concat(Array.isArray(cuerpo.nombres) ? cuerpo.nombres.slice(0, 3).map(String) : []))
     : elegirShow(rconv.ok ? rconv.data : [], show);
+  // El modelo: el de LEG si el evento sale por LEG (30-nov, config.contrato_empresas); si no, el de SBS.
+  const plantilla = String(((cfgs.contrato_plantilla || {})[conv && (cfgs.contrato_empresas || {})[conv.id] === 'leg' ? 'leg' : 'ar']) || '').trim();
 
   // Las personas: las de las filas que importan (con marca, o que ya tenían algo).
   const buscar = filas.filter(f => cuerpo.simular || f.marca || antes.has(f.cuil)).map(f => f.cuil);
