@@ -54,6 +54,30 @@ body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-seri
 .res{margin:8px 0 0 18px;padding:0}
 .res li{margin-top:4px}
 
+/* La dispo de acreditaciones (30-nov), tal cual el video de RR. HH.: "Hola, Abril / Tu dispo de diciembre", cada día
+   con Mañana, Tarde y Noche (azules al elegirlos), "Enviar mi dispo" y, al mandarla, "Dispo enviada". */
+body.acr{background:#F5F6F8;color:#1C2127}
+body.acr .page-header{display:none}
+body.acr .wrap{margin-top:22px}
+body.acr .card{padding:26px 22px;border-color:#E5E7EB}
+.acr-h{font-size:24px;font-weight:700;color:#1C2127;letter-spacing:-.3px;line-height:1.2}
+.acr-s{font-size:14.5px;color:#6B7280;margin-top:4px}
+.acr-dias{margin-top:22px}
+body.acr .ddia{gap:8px}
+body.acr .ddia>.d1{width:84px;font-size:14.5px;color:#1C2127}
+body.acr .dchips{gap:6px}
+body.acr .drow.dchip{border:1.5px solid #6B7280;border-radius:8px;min-height:44px;background:#fff}
+body.acr .drow.dchip .dt{color:#4B5563;font-weight:500}
+body.acr .drow.dchip .dh{color:#6B7280}
+body.acr .drow.dchip.on{background:#1B3A6B;border-color:#1B3A6B}
+body.acr .drow.dchip.on .dt{color:#fff;font-weight:600}
+body.acr .drow.dchip.on .dh{color:#DCE4F0}
+body.acr .btn{background:#1B3A6B;border:1.5px solid #1B3A6B;margin-top:26px}
+body.acr .btn.enviada,body.acr .btn.enviada:disabled{background:#fff;color:#1B3A6B;opacity:1;cursor:default}
+body.acr .fi:focus{border-color:#1B3A6B;box-shadow:0 0 0 3px rgba(27,58,107,.14)}
+body.acr .dnota{text-align:left;font-size:13.5px;margin-top:14px;color:#6B7280}
+.acr-otro{border:none;background:none;color:#9CA3AF;font-size:12px;margin-top:20px;text-decoration:underline;cursor:pointer;display:block;padding:0}
+
 /* Los controles de formulario no heredan la tipografia de la pagina: hay que pedirselo. */
 button,input,select,textarea,optgroup,option{font-family:inherit}
 .pie-rrhh{position:relative;z-index:1;text-align:center;font-size:11px;color:#9ca3af;margin-top:-28px;padding:0 16px 28px}@media print{.pie-rrhh{display:none}}
@@ -100,7 +124,7 @@ const ORDEN_FRANJA = ['Mañana', 'Tarde', 'Noche'];
 function diaCorto(f){ const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); }
 // "07:00 a 16:00" → "7 a 16 h" (para que entre en el botón).
 function horaCorta(h){ const t = String(h || '').replace(/\b0(\d)(?=[:.]\d\d)/g, '$1').replace(/[:.]00\b/g, ''); return /^\d{1,2}(:\d\d)? a \d{1,2}(:\d\d)?$/.test(t) ? t + ' h' : t; }
-function filasSlots(lista, convId){
+function filasSlots(lista, convId, sinLeyenda){
   const dc = convId ? ' data-c="' + esc(convId) + '"' : '', dias = [], idx = {};
   lista.forEach(s => { if (!(s.fecha in idx)) { idx[s.fecha] = dias.length; dias.push({ fecha: s.fecha, slots: [] }); } dias[idx[s.fecha]].slots.push(s); });
   const rot = s => s.franja || s.nombre, ord = x => { const k = ORDEN_FRANJA.indexOf(x.franja); return k < 0 ? 9 : k; };
@@ -109,7 +133,7 @@ function filasSlots(lista, convId){
   lista.filter(rot).forEach(s => { const k = rot(s); cuenta[k] = cuenta[k] || {}; cuenta[k][s.horario || ''] = (cuenta[k][s.horario || ''] || 0) + 1; });
   const usual = {}; Object.keys(cuenta).forEach(k => { usual[k] = Object.entries(cuenta[k]).sort((a, b) => b[1] - a[1])[0][0]; });
   const claves = [...new Set(lista.filter(rot).slice().sort((a, b) => ord(a) - ord(b)).map(rot))];
-  const leyenda = claves.length ? '<div class="dley">' + claves.map(k => '<span><b>' + esc(k) + '</b>' + (usual[k] ? ' ' + esc(usual[k]) : '') + '</span>').join('') + '</div>' : '';
+  const leyenda = claves.length && !sinLeyenda ? '<div class="dley">' + claves.map(k => '<span><b>' + esc(k) + '</b>' + (usual[k] ? ' ' + esc(usual[k]) : '') + '</span>').join('') + '</div>' : '';
   return leyenda + dias.map(d => {
     if (!d.slots.some(rot)) return d.slots.map(s => `<label class="drow"${dc} data-f="${esc(s.id)}" onclick="toggleRow(this)"><input type="checkbox"><span class="dcol"><span class="d1">${fmtFecha(s.fecha)}</span>${s.horario ? `<span class="dh">🕒 ${esc(s.horario)}</span>` : ''}</span></label>`).join('');
     const orden = d.slots.slice().sort((a, b) => ord(a) - ord(b));
@@ -125,6 +149,8 @@ async function init(){
   conv = data;
   if (!conv.disp_abierta) { show(`<div class="card"><div class="conv-name">${esc(conv.nombre)}</div><div class="center">La ronda de disponibilidad no está abierta en este momento.</div></div>`); return; }
   slots = slotsDe(conv);
+  // Turnos de acreditaciones (todos con Mañana, Tarde o Noche): la pantalla del video.
+  if (slots.length && slots.every(s => ORDEN_FRANJA.includes(s.franja))) return initAcr();
   renderForm();
 }
 
@@ -147,7 +173,7 @@ function renderForm(){
   </div>`);
 }
 
-function toggleRow(el){ const cb = el.querySelector('input'); cb.checked = !cb.checked; el.classList.toggle('on', cb.checked); }
+function toggleRow(el){ const cb = el.querySelector('input'); cb.checked = !cb.checked; el.classList.toggle('on', cb.checked); if (document.body.classList.contains('acr')) acrCambio(); }
 function selectedFechas(){ return [...document.querySelectorAll('.drow')].filter(r => r.querySelector('input').checked).map(r => r.dataset.f); }
 
 let prefillTimer = null;
@@ -214,6 +240,93 @@ async function enviar(){
   }
 }
 
+// ── LA DISPO DE ACREDITACIONES (30-nov, tal cual el video de RR. HH.) ──
+// Paso 1 del video: "Mandan su dispo a principio de mes. Desde el celular, una sola vez para todos los eventos del
+// mes." Es la general del mes de acreditaciones (cada día con Mañana, Tarde y Noche; se arma en el panel, en
+// "Disponibilidad del mes") o un evento con la grilla de turnos. El CUIL se pide una vez y queda en el celular; después
+// abre directo en "Hola, Abril" con lo que ya había marcado. Guarda con lo de siempre (guardar_disponibilidad).
+let acr = null;
+const esGeneralAcr = () => /disponibilidad general|acreditaciones/i.test((conv && conv.nombre) || '');
+function tituloAcr(){
+  if (!esGeneralAcr()) return 'Tu dispo para ' + conv.nombre;
+  const d = new Date(((slots[0] || {}).fecha || '') + 'T12:00:00');
+  return isNaN(d) ? 'Tu dispo del mes' : 'Tu dispo de ' + d.toLocaleDateString('es-AR', { month: 'long' });
+}
+function soloNumeros(inp){ inp.value = inp.value.replace(/[^0-9]/g, ''); }
+function leerGuardado(){ try { return JSON.parse(localStorage.getItem('dispo_acr') || 'null'); } catch(_) { return null; } }
+function initAcr(){
+  document.body.classList.add('acr');
+  document.title = 'Tu dispo — Show Business Solutions';
+  const g = leerGuardado();
+  if (g && /^\d{11}$/.test(g.cuil || '')) return entrarAcr(g.cuil, true);
+  pantallaCuilAcr();
+}
+function pantallaCuilAcr(msj){
+  show(`<div class="card">
+    <div class="acr-h">${esc(tituloAcr())}</div>
+    <div class="acr-s">${esGeneralAcr() ? 'Una sola vez para todos los eventos del mes' : esc([conv.venue, slots.length ? diaCorto(slots[0].fecha) + (slots[slots.length - 1].fecha !== slots[0].fecha ? ' al ' + diaCorto(slots[slots.length - 1].fecha) : '') : ''].filter(Boolean).join(' · '))}</div>
+    <label class="lbl" for="cuil">Tu CUIL (11 dígitos)</label>
+    <input class="fi" id="cuil" inputmode="numeric" maxlength="11" placeholder="Sin guiones" oninput="soloNumeros(this)" onkeydown="if(event.key==='Enter')entrarAcr(this.value)">
+    <button class="btn" id="seguirBtn" onclick="entrarAcr(document.getElementById('cuil').value)">Seguir</button>
+    <div class="msg err" id="err"${msj ? ' style="display:block"' : ''}>${msj || ''}</div>
+  </div>`);
+}
+async function entrarAcr(cuil, guardado){
+  cuil = String(cuil || '').replace(/[^0-9]/g, '');
+  const err = document.getElementById('err');
+  if (cuil.length !== 11) { if (err) { err.textContent = 'Ingresá tu CUIL (11 dígitos).'; err.style.display = 'block'; } return; }
+  const btn = document.getElementById('seguirBtn'); if (btn) { btn.disabled = true; btn.textContent = 'Un momento…'; }
+  let registrado = true;
+  try { const { data } = await sb.rpc('esta_registrado', { p_cuit: cuil }); registrado = data !== false; } catch(_) {}
+  if (!registrado) {
+    try { localStorage.removeItem('dispo_acr'); } catch(_) {}
+    pantallaCuilAcr('No encontramos tu registro con ese CUIL. Primero tenés que <a class="link" href="candidato.html">registrarte acá</a>.');
+    return;
+  }
+  // El nombre de pila, para el saludo (dispo-hola.sql); si todavía no está, el que quedó guardado en el celular.
+  const g = leerGuardado();
+  let nombre = g && g.cuil === cuil ? g.nombre || '' : '';
+  try { const { data, error } = await sb.rpc('dispo_hola', { p_cuit: cuil }); if (!error && data) nombre = String(data); } catch(_) {}
+  acr = { cuil, nombre };
+  try { localStorage.setItem('dispo_acr', JSON.stringify(acr)); } catch(_) {}
+  let prev = [];
+  try { const { data } = await sb.rpc('mi_disponibilidad', { p_cuit: cuil, p_conv_id: CONV }); prev = Array.isArray(data) ? data : []; } catch(_) {}
+  pantallaAcr(prev);
+}
+function pantallaAcr(prev){
+  show(`<div class="card">
+    <div class="acr-h" id="acrHola">Hola${acr.nombre ? ', ' + esc(acr.nombre) : ''}</div>
+    <div class="acr-s">${esc(tituloAcr())}</div>
+    <div class="acr-dias">${filasSlots(slots, null, esGeneralAcr())}</div>
+    <button class="btn" id="enviarBtn" onclick="enviarAcr()">Enviar mi dispo</button>
+    <div class="dnota">RR. HH. elige y te avisa el turno para confirmar</div>
+    <div class="msg err" id="err"></div>
+    <button class="acr-otro" onclick="otroCuilAcr()">¿No sos vos? Entrá con otro CUIL</button>
+  </div>`);
+  document.querySelectorAll('.drow').forEach(r => { const on = prev.includes(r.dataset.f); r.querySelector('input').checked = on; r.classList.toggle('on', on); });
+  if (prev.length) acrEnviada();
+}
+function acrEnviada(){ const b = document.getElementById('enviarBtn'); if (!b) return; b.textContent = 'Dispo enviada'; b.classList.add('enviada'); b.disabled = true; }
+function acrCambio(){ const b = document.getElementById('enviarBtn'); if (!b || !b.classList.contains('enviada')) return; b.textContent = 'Enviar mi dispo'; b.classList.remove('enviada'); b.disabled = false; }
+function otroCuilAcr(){ try { localStorage.removeItem('dispo_acr'); } catch(_) {} acr = null; pantallaCuilAcr(); }
+async function enviarAcr(){
+  const err = document.getElementById('err'), btn = document.getElementById('enviarBtn');
+  err.style.display = 'none'; btn.disabled = true; btn.textContent = 'Enviando…';
+  const listo = t => { btn.disabled = false; btn.textContent = 'Enviar mi dispo'; err.innerHTML = t; err.style.display = 'block'; };
+  try {
+    const { data, error } = await sb.rpc('guardar_disponibilidad', { p_cuit: acr.cuil, p_conv_id: CONV, p_fechas: selectedFechas() });
+    if (error) throw error;
+    if (data && data.ok) {
+      if (!acr.nombre && data.nombre) { acr.nombre = String(data.nombre).trim().split(/\s+/)[0]; document.getElementById('acrHola').textContent = 'Hola, ' + acr.nombre; try { localStorage.setItem('dispo_acr', JSON.stringify(acr)); } catch(_) {} }
+      acrEnviada(); return;
+    }
+    if (data && data.motivo === 'no_registrado') return listo('No encontramos tu registro con ese CUIL. Primero tenés que <a class="link" href="candidato.html">registrarte acá</a>.');
+    if (data && data.motivo === 'convocado') return listo('No se guardó: ya estás convocado/a para otro servicio en:<ul style="margin:8px 0 0 18px;padding:0">' + (data.choques || []).map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> (${esc(ch.conv)})</li>`).join('') + '</ul><div style="margin-top:8px">Desmarcá esos días y volvé a enviar.</div>');
+    if (data && data.motivo === 'cerrada') return listo('La ronda de disponibilidad se cerró.');
+    listo('No se pudo guardar. Probá de nuevo.');
+  } catch (e) { listo('Hubo un error. Probá de nuevo.'); }
+}
+
 // ── EL MES ENTERO ──
 function nombreMes(m){ try { return new Date(m + '-01T00:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); } catch(e){ return m; } }
 async function initMes(){
@@ -223,7 +336,9 @@ async function initMes(){
   if (error) { show('<div class="card"><div class="center">No se pudieron traer los eventos. Probá de nuevo en un rato.</div></div>'); return; }
   // Sólo los días de ese mes de cada evento (uno que cruza de mes muestra los suyos de este).
   // Sin área son las dos de Argentina (España tiene su propio link).
-  eventosMes = (data || []).filter(c => AREA ? c.area === AREA || c.area === 'ambas' : c.area !== 'espana')
+  // La dispo de acreditaciones del mes tiene su propio link: acá no va.
+  eventosMes = (data || []).filter(c => !(/disponibilidad general/i.test(c.nombre || '') && /acreditaciones/i.test(c.nombre || '')))
+    .filter(c => AREA ? c.area === AREA || c.area === 'ambas' : c.area !== 'espana')
     .map(c => ({ conv: c, slots: slotsDe(c).filter(s => String(s.fecha || '').startsWith(MES)) }))
     .filter(x => x.slots.length)
     .sort((a, b) => a.slots[0].fecha.localeCompare(b.slots[0].fecha) || String(a.conv.nombre).localeCompare(String(b.conv.nombre)));
