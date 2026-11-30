@@ -1241,6 +1241,7 @@ th{text-transform:none!important;letter-spacing:0!important;font-size:12px!impor
 .cv-hit{font-size:11.5px;color:var(--r-muted);margin-top:5px;line-height:1.5;max-width:620px;white-space:normal}
 .cv-hit-en{font-weight:600;color:var(--r-ink2);margin-right:4px}
 .cv-hit mark{background:#fde68a;color:inherit;border-radius:3px;padding:0 1px}
+.sol-cv-res{font-size:12.5px;color:var(--r-ink2);padding:10px 14px;background:#FFFBEB;border-bottom:1px solid #FDE68A}
 .ctrl-acc{display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0}
 /* Menú de arriba: cada sección en un renglón; si la pantalla es angosta se achica el espacio, después se
    esconde el mail (queda al pasar por "Salir") y, en el último caso, el menú se corre de costado. */
@@ -1825,6 +1826,10 @@ tr:hover td{background:#f9f9fb}
 <div id="sec-solicitudes" class="sec">
   <div class="sec-cab"><div class="sec-cab-t"><b>Postulantes</b><div class="nchips" id="solChips"></div></div></div>
   <div class="ctrlbar">
+    <select class="filt" id="solSrchEn" onchange="solSrchModo()" title="Dónde busca el buscador: en los datos (nombre, CUIL, email, puesto, localidad) o en lo que escribió en el CV (experiencia, habilidades, formación y lo que le interesa)">
+      <option value="">En los datos</option>
+      <option value="cv">En el CV</option>
+    </select>
     <input type="text" class="srch" id="solSrch" placeholder="Buscar por nombre, CUIL, email, puesto o localidad..." oninput="solFilter()">
     <select class="filt" id="solAreaF" onchange="solFilter()"><option value="">Todas las áreas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select>
     <select class="filt" id="solStF" onchange="solFilter()"><option value="">Todos los estados</option><option value="pendiente">Pendientes</option><option value="aprobado">Aprobadas</option><option value="rechazado">Rechazadas</option></select>
@@ -15433,6 +15438,32 @@ function llenarOpcionesPuesto(idSel, textos, primera) {
   sel.value = cur;
 }
 function solFilter() { solPage = 1; renderSolicitudes(); }
+// ── POSTULANTES: BUSCAR EN EL CV (30-nov, Thomas: "permitir en postulantes buscar por datos o CV como en nómina") ──
+// Igual que en la nómina: "En el CV" busca en la experiencia, las habilidades, la formación y lo que le interesa, sin
+// tildes ni mayúsculas, con comas como "o" ("boleter, taquill"). La lista de postulantes no trae esos textos (para que
+// cargue rápido): la primera vez que se busca en el CV se traen de todos, de a tandas, y quedan para la sesión.
+let solCvTextos = null, solCvCargando = false, solCvHits = new Map();
+const solBuscaEnCv = () => (document.getElementById('solSrchEn') || {}).value === 'cv';
+function solSrchModo() {
+  const s = document.getElementById('solSrch');
+  if (s) { s.placeholder = solBuscaEnCv() ? 'Buscar en el CV: boleter, taquill, ticketing…' : 'Buscar por nombre, CUIL, email, puesto o localidad...'; s.focus(); }
+  if (solBuscaEnCv() && !solCvTextos) solCargarCv();
+  solFilter();
+}
+async function solCargarCv() {
+  if (solCvCargando || solCvTextos) return;
+  solCvCargando = true;
+  const r = await traerEnTandas((a, b) => sb.from('solicitudes').select('id,experiencia,habilidades,formacion').order('created_at', { ascending: false }).order('id').range(a, b), 'solicitudes_cv');
+  solCvCargando = false;
+  if (r.error && !r.data.length) { toast('No se pudo traer el texto de los CV: probá de nuevo en un rato'); renderSolicitudes(); return; }
+  solCvTextos = new Map(r.data.map(x => [x.id, x]));
+  renderSolicitudes();
+}
+// El postulante como "persona" para las funciones del CV de la nómina (coincidencias y el pedazo resaltado).
+function solCvPersona(s) {
+  const t = (solCvTextos && solCvTextos.get(s.id)) || {};
+  return { id: 'sol:' + s.id, notas: '', cv: { experiencia: t.experiencia || '', habilidades: t.habilidades || '', formacion: t.formacion || '', puestoInteres: s.puesto_interes || '' } };
+}
 function solPageGo(n) { solPage = n; renderSolicitudes(); const el = document.getElementById('sec-solicitudes'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 function renderSolicitudes() {
@@ -15444,14 +15475,25 @@ function renderSolicitudes() {
   const lf = document.getElementById('solLocF').value.trim().toLowerCase();
   fillSolPuestoOptions(solicitudes.filter(s => (!af || s.area === af) && (!sf || s.estado === sf)));
   const pf = document.getElementById('solPuestoF')?.value || '';
+  const enCv = solBuscaEnCv(), terminosCv = enCv ? cvTerminos(document.getElementById('solSrch').value) : [];
+  solCvHits = new Map();
+  if (enCv && terminosCv.length && !solCvTextos) {
+    if (!solCvCargando) solCargarCv();
+    solChips(af);
+    document.getElementById('solContent').innerHTML = '<div class="empty">Trayendo lo que escribieron en el CV (la primera vez tarda unos segundos)…</div>';
+    return;
+  }
   const filtered = solicitudes.filter(s => {
     if (af && s.area !== af) return false;
     if (sf && s.estado !== sf) return false;
     if (pf && !puestosDeSol(s.puesto_interes).includes(pf)) return false;
     if (lf && localidadCanonica(s.localidad) !== lf) return false;
+    if (enCv) { if (terminosCv.length) { const en = cvCoincide(solCvPersona(s), terminosCv); if (!en) return false; solCvHits.set(s.id, en); } return true; }
     if (q && !s.nombre.toLowerCase().includes(q) && !(s.email||'').toLowerCase().includes(q) && !(s.puesto_interes||'').toLowerCase().includes(q) && !(s.localidad||'').toLowerCase().includes(q) && !(qd && String(s.cuit||'').replace(/\D/g,'').includes(qd))) return false;
     return true;
   });
+  // En el CV: primero los que lo mencionan en la experiencia, después habilidades, formación y sólo lo que le interesa.
+  if (enCv && terminosCv.length) { const rango = s => { const en = solCvHits.get(s.id) || []; const i = CV_CAMPOS.findIndex(([k]) => k === en[0]); return en.length === 1 && en[0] === 'puestoInteres' ? 9 : i < 0 ? 8 : i; }; filtered.sort((a, b) => rango(a) - rango(b)); }
 
   // Detectar CUIL/CUIT duplicados (misma persona en dos áreas o dos veces)
   const cuitCount = {};
@@ -15470,7 +15512,8 @@ function renderSolicitudes() {
   const pagerSol = totalPagSol > 1
     ? `<div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:12px;font-size:13px;color:#6b7280"><button class="btn btn-sec btn-sm" ${solPage<=1?'disabled':''} onclick="solPageGo(${solPage-1})">← Anterior</button><span>Página ${solPage} de ${totalPagSol} · ${filtered.length} solicitudes</span><button class="btn btn-sec btn-sm" ${solPage>=totalPagSol?'disabled':''} onclick="solPageGo(${solPage+1})">Siguiente →</button></div>`
     : `<div style="padding:8px 12px;font-size:12px;color:#9ca3af">${filtered.length} solicitud(es)</div>`;
-  cont.innerHTML = `<table style="width:100%;border-collapse:collapse;background:#fff">
+  const cvRes = enCv && terminosCv.length ? `<div class="sol-cv-res">${filtered.length.toLocaleString('es-AR')} postulante${filtered.length === 1 ? ' menciona' : 's mencionan'} ${terminosCv.map(t => '"' + e(t) + '"').join(' o ')} en el CV</div>` : '';
+  cont.innerHTML = cvRes + `<table style="width:100%;border-collapse:collapse;background:#fff">
 <thead><tr>
   <th style="width:36px;padding:9px 14px;font-size:10px;font-weight:600;text-transform:uppercase;color:#9ca3af;background:#fafafa;border-bottom:1px solid #e5e7eb"><input type="checkbox" class="cb" id="solSelAll" onchange="solToggleAll()"></th>
   <th style="padding:9px 14px;font-size:10px;font-weight:600;text-transform:uppercase;color:#9ca3af;background:#fafafa;border-bottom:1px solid #e5e7eb">Nombre</th>
@@ -15487,7 +15530,7 @@ function renderSolicitudes() {
   const sel = solSelIds.has(s.id);
   return `<tr style="border-bottom:1px solid #f3f4f6;background:${sel?'#f0eeff':''}">
   <td style="padding:9px 14px"><input type="checkbox" class="cb sol-cb" data-id="${s.id}" ${sel?'checked':''} onchange="solToggleSel('${s.id}')"></td>
-  <td style="padding:9px 14px;font-weight:500;color:#111827">${eN(s.nombre)}${s.cuit?`<div style="font-size:11px;color:${docDudoso(s) ? '#9a3412' : '#9ca3af'}">${etiquetaDoc(s.area)}: ${e(s.cuit)}${docDudoso(s) ? ` <span title="${e(cuilMotivo(s.cuit))}"><i class="ic ic-aviso"></i></span>` : ''}</div>`:''}${s.cuit && dupCuits.has(s.cuit)?`<span style="background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;border-radius:4px;font-size:10px;padding:1px 6px;font-weight:600;margin-left:4px">⚠ Duplicado</span>`:''}</td>
+  <td style="padding:9px 14px;font-weight:500;color:#111827">${eN(s.nombre)}${s.cuit?`<div style="font-size:11px;color:${docDudoso(s) ? '#9a3412' : '#9ca3af'}">${etiquetaDoc(s.area)}: ${e(s.cuit)}${docDudoso(s) ? ` <span title="${e(cuilMotivo(s.cuit))}"><i class="ic ic-aviso"></i></span>` : ''}</div>`:''}${s.cuit && dupCuits.has(s.cuit)?`<span style="background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;border-radius:4px;font-size:10px;padding:1px 6px;font-weight:600;margin-left:4px">⚠ Duplicado</span>`:''}${solCvHits.has(s.id) ? (() => { const en = solCvHits.get(s.id); return `<div class="cv-hit"><span class="cv-hit-en">${e(cvDondeTxt(en))}</span>${cvFragmento(solCvPersona(s), en[0], terminosCv).html}</div>`; })() : ''}</td>
   <td style="padding:9px 14px"><span class="a-badge ${areaClase(s.area)}">${areaCorto(s.area)}</span></td>
   <td style="padding:9px 14px;font-size:12px;color:#6b7280">${e(s.puesto_interes||'—')}</td>
   <td style="padding:9px 14px;font-size:12px;color:#6b7280" title="${e(s.localidad||'')}">${s.localidad ? e(localidadLinda(s.localidad) || nombrePropio(s.localidad, true)) : '—'}</td>
