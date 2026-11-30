@@ -70,7 +70,7 @@ body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-seri
 select.filt{padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;outline:none;background:#fff;cursor:pointer}
 select.filt:focus{border-color:#534AB7}
 .bulk-bar{background:#ede9fe;border-bottom:1px solid #c4b5fd;padding:8px 24px;display:none;align-items:center;gap:12px;font-size:13px;color:#5b21b6}
-.bulk-bar.on{display:flex}
+.bulk-bar.on{display:flex;flex-wrap:wrap;row-gap:8px}
 .tbl-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;background:#fff}
 th{padding:8px 14px;text-align:left;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#9ca3af;background:#fafafa;border-bottom:1px solid #e5e7eb;white-space:nowrap;position:sticky;top:0;z-index:5}
@@ -1389,6 +1389,7 @@ tr:hover td{background:#f9f9fb}
     <div class="atab" data-area="externos" onclick="setNomTab('externos')">Externos <span class="tc" id="tcEx">0</span></div>
     <div class="atab" data-area="espana" onclick="setNomTab('espana')">España <span class="tc" id="tcEs">0</span></div>
     <div class="atab atab-rec" data-area="rec" onclick="setNomTab('rec')">★ Recomendados <span class="tc" id="tcRec">0</span></div>
+    <div class="atab" data-area="probar" onclick="setNomTab('probar')" title="Los que están a prueba en un rol, con el servicio donde se los prueba">A probar <span class="tc" id="tcProbar">0</span></div>
     <div class="atab atab-out" data-area="out" onclick="setNomTab('out')"><i class="ic ic-prohibido"></i> OUT <span class="tc" id="tcOut">0</span></div>
   </div>
   <div class="ctrlbar">
@@ -1524,6 +1525,8 @@ tr:hover td{background:#f9f9fb}
   </div>
   <!-- Buscar en el CV (27-nov): cuántos coinciden, dónde, y el .zip con el Excel y los CV. -->
   <div class="nom-cv-res" id="nomCvRes" style="display:none"></div>
+  <!-- A probar (30-nov): cuántos, por rol, y los filtros de rol y servicio. -->
+  <div class="nom-cv-res" id="nomProbarRes" style="display:none"></div>
   <div class="bulk-bar" id="nomBulk">
     <span id="nomBulkCnt">0 seleccionados</span><span style="color:#c4b5fd">|</span>
     Cambiar estado:
@@ -1541,6 +1544,12 @@ tr:hover td{background:#f9f9fb}
     <button class="btn btn-sm btn-sec" onclick="recomendarBulk(false)">Sacar de Recomendados</button>
     <span style="color:#c4b5fd">|</span>
     <button class="btn btn-sm btn-danger" onclick="openOutBulk()"><i class="ic ic-prohibido"></i> Marcar OUT</button>
+    <span style="color:#c4b5fd">|</span>
+    A probar:
+    <select class="filt" id="bulkProbarRol" style="font-size:12px;padding:4px 8px;max-width:190px"><option value="">— rol —</option></select> en
+    <select class="filt" id="bulkProbarServ" style="font-size:12px;padding:4px 8px"><option>Externos</option><option>Movistar Arena</option><option>España</option></select>
+    <button class="btn btn-sm btn-primary" onclick="bulkProbar(true)" title="Marca a los seleccionados a prueba en ese rol y ese servicio">Marcar</button>
+    <button class="btn btn-sm btn-sec" onclick="bulkProbar(false)" title="Les saca todas las marcas de A probar a los seleccionados">Sacar de A probar</button>
     <span style="color:#c4b5fd">|</span>
     <button class="btn btn-sm btn-sec" id="btnCvZipSel" onclick="exportCvZip('sel')" title="Un .zip con el Excel de los seleccionados y una carpeta CVs con el archivo de cada uno">↓ Excel con los CV (.zip)</button>
   </div>
@@ -1944,6 +1953,8 @@ tr:hover td{background:#f9f9fb}
     </div>
     <div class="fg"><label>A probar en <span style="text-transform:none;letter-spacing:0;font-weight:400;color:#9ca3af">— para tenerla en cuenta al armar el equipo de ese rol</span></label>
       <div id="pProbarChips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#6b7280">En qué servicio
+        <select class="filt" id="pProbarServ" style="font-size:12px;padding:4px 8px"><option>Movistar Arena</option><option>Externos</option><option>España</option></select></div>
     </div>
     <div class="fg"><label>Localidad</label><input type="text" class="fi" id="pLocalidad" placeholder="Dónde vive — de ahí sale la zona"></div>
     <div class="fg"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" class="cb" id="pRecom"> Está en Recomendados (a llamar primero)</label></div>
@@ -3883,7 +3894,7 @@ function verSolicitudesDe(area) {
 function setNomTab(a) { nomAreaTab = a; document.querySelectorAll('#sec-nomina .atab').forEach(t => t.classList.toggle('active', t.dataset.area === a)); nomPage = 1; nomRefresh(); }
 function nomSearch() { nomPage = 1; nomApply(); contarFiltrosNom(); }
 function nomFilter() { nomPage = 1; nomApply(); contarFiltrosNom(); nomStats(); }
-function nomRefresh() { nomApply(); nomStats(); nomTabCounts(); refreshCandBadge(); refreshTagUI(); }
+function nomRefresh() { llenarBulkProbar(); nomApply(); nomStats(); nomTabCounts(); refreshCandBadge(); refreshTagUI(); }
 // Buscar en la nómina: por nombre (sin tildes y en cualquier orden: "maria
 // gonzalez" encuentra a "González, María"), mail, documento o teléfono. Los
 // números se comparan sin guiones ni puntos, así que "20-12345678-9"
@@ -3896,6 +3907,44 @@ function nomCoincide(p, q) {
   const palabras = nomPelar(q).split(/\s+/).filter(Boolean);
   return palabras.length > 0 && palabras.every(w => nombre.includes(w));
 }
+// ── A PROBAR (30-nov) ──
+// Mercedes: "tener un link o pestaña en la nómina con los a probar y su rol; marcarlos y buscarlos sencillamente; que
+// diga candidato, rol a probar y en qué servicio". La pestaña A probar: el resumen con los filtros de rol y servicio,
+// y en cada persona sus marcas. Se marcan en la ficha o, varios juntos, desde la barra de seleccionados.
+let nomProbarRol = '', nomProbarServ = '';
+function pintarProbarRes() {
+  const caja = document.getElementById('nomProbarRes'); if (!caja) return;
+  if (nomAreaTab !== 'probar') { caja.style.display = 'none'; caja.innerHTML = ''; return; }
+  const todos = people.filter(p => !p.out_flag && aProbarDe(p).length), cuenta = new Map();
+  todos.forEach(p => aProbarItems(p).forEach(x => cuenta.set(x.rol, (cuenta.get(x.rol) || 0) + 1)));
+  const roles = [...cuenta.keys()].sort((a, b) => POSICIONES.indexOf(a) - POSICIONES.indexOf(b));
+  const servs = [...new Set(todos.flatMap(p => aProbarItems(p).map(x => x.servicio)).filter(Boolean))];
+  caja.style.display = '';
+  caja.innerHTML = '<span>' + todos.length + (todos.length === 1 ? ' persona a probar' : ' personas a probar') + (roles.length ? ' · ' + roles.map(r => e(r) + ': ' + cuenta.get(r)).join(' · ') : '') + '</span>'
+    + '<span style="display:flex;gap:8px;margin-left:auto"><select class="filt" onchange="nomProbarRol=this.value;nomFilter()"><option value="">Rol: todos</option>' + roles.map(r => '<option' + (r === nomProbarRol ? ' selected' : '') + '>' + e(r) + '</option>').join('') + '</select>'
+    + '<select class="filt" onchange="nomProbarServ=this.value;nomFilter()"><option value="">Servicio: todos</option>' + servs.map(s => '<option' + (s === nomProbarServ ? ' selected' : '') + '>' + e(s) + '</option>').join('') + '</select></span>';
+}
+// Los roles para marcar varios juntos (los de las posiciones).
+function llenarBulkProbar() {
+  const s = document.getElementById('bulkProbarRol'); if (!s || s.options.length > 1) return;
+  s.innerHTML = '<option value="">— rol —</option>' + POSICIONES.map(x => '<option>' + e(x) + '</option>').join('');
+}
+async function bulkProbar(marcar) {
+  const ids = selIds(); if (!ids.length) return;
+  const rol = (document.getElementById('bulkProbarRol') || {}).value || '', serv = (document.getElementById('bulkProbarServ') || {}).value || '';
+  if (marcar && !rol) { toast('Elegí el rol a probar'); return; }
+  const cambiadas = [];
+  ids.forEach(id => {
+    const p = people.find(x => x.id === id); if (!p) return;
+    const antes = JSON.stringify(p.etiquetas || []);
+    const otras = aProbarItems(p).filter(x => !marcar ? false : x.rol !== rol).map(x => etiquetaProbar(x.rol, x.explicito ? x.servicio : ''));
+    p.etiquetas = etiquetasSinProbar(p).concat(otras, marcar ? [etiquetaProbar(rol, serv)] : []);
+    if (JSON.stringify(p.etiquetas) !== antes) cambiadas.push(p);
+  });
+  nomRefresh(); document.getElementById('selAll').checked = false; document.getElementById('nomBulk').classList.remove('on');
+  try { for (const p of cambiadas) await sbUpdate('personas', p.id, { etiquetas: p.etiquetas }); toast(marcar ? cambiadas.length + ' a probar como ' + rol + ' en ' + serv : cambiadas.length + ' fuera de A probar'); } catch (_) {}
+}
+
 // ── BUSCAR EN EL CV (27-nov) ──
 // Thomas: "necesito boleteros y nadie tiene cargada la posición, pero 122 mencionan boletería en el CV". Con "En el CV"
 // el buscador mira lo que escribió en el formulario del CV (experiencia, habilidades, formación, lo que le interesa) y
@@ -4086,6 +4135,8 @@ function nomApply() {
   const expF = valorDe('nomExpFilter'), dispF = valorDe('nomDispFilter'), dispFecha = valorDe('nomDispFecha');
   if (typeof nomLlenarFiltrosPerfil === 'function') nomLlenarFiltrosPerfil(people.filter(p => nomEnPestana(p) && (!st || p.estado === st)));
   const eventos = expF === 'sbs' || expF === 'sbs5' || expF === 'nunca' ? eventosConNosotros() : null;
+  // A probar (30-nov): en su pestaña, el rol y el servicio elegidos en el resumen.
+  const enProbar = nomAreaTab === 'probar';
   // "En el CV": el buscador mira el CV y las notas (palabras separadas por coma = "o"); dónde coincidió va en cada fila.
   const enCv = nomBuscaEnCv(), terminosCv = enCv ? cvTerminos(q) : [];
   nomCvHits = new Map();
@@ -4108,6 +4159,7 @@ function nomApply() {
     if (dispFecha && !((dispPorPersona && dispPorPersona.get(docNucleo(p.cuit))) || new Set()).has(dispFecha)) return false;
     if (q && !enCv && !nomCoincide(p, q)) return false;
     if (enCv && terminosCv.length) { const en = cvCoincide(p, terminosCv); if (!en) return false; nomCvHits.set(p.id, en); }
+    if (enProbar && (nomProbarRol || nomProbarServ) && !aProbarItems(p).some(x => (!nomProbarRol || x.rol === nomProbarRol) && (!nomProbarServ || x.servicio === nomProbarServ))) return false;
     if (cvFilterOn && !p.cv && !solConCv(p)) return false;
     if (docFilterOn && !docDudoso(p)) return false;
     if (zonaF === '_sin' && zonaDe(p)) return false;
@@ -4137,7 +4189,7 @@ function nomApply() {
     const rango = p => { const en = nomCvHits.get(p.id) || []; return en.length === 1 && en[0] === 'puestoInteres' ? 9 : CV_CAMPOS.findIndex(c => c[0] === en[0]); };
     nomFiltered = nomFiltered.map((p, i) => [p, rango(p), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
   }
-  pintarCvRes(terminosCv);
+  pintarCvRes(terminosCv); pintarProbarRes();
   const cvCount = people.filter(p => !!p.cv || !!solConCv(p)).length;
   document.getElementById('cvFilterCount').textContent = cvCount;
   const docCount = people.filter(docDudoso).length;
@@ -4153,6 +4205,7 @@ function nomEnPestana(p) {
   // Recomendados no es un área: es el apartado de a quién llamar primero, y
   // se cruza con los filtros de zona y posición igual que el resto.
   if (nomAreaTab === 'rec') return !!p.recomendado;
+  if (nomAreaTab === 'probar') return aProbarDe(p).length > 0;
   return nomAreaTab === 'all' || p.area === nomAreaTab;
 }
 // Lo que eligió al inscribirse: está en su ficha (se copió al aprobarla) o, si no, en la inscripción.
@@ -4208,7 +4261,7 @@ function solChips(af) {
     + '<span class="sep"></span>' + chip('', 'Todas', base.length);
 }
 function solChip(v) { const sel = document.getElementById('solStF'); if (!sel) return; sel.value = sel.value === v ? '' : v; solFilter(); }
-function nomTabCounts() { const act = people.filter(p => !p.out_flag); n('tcAll', act.length); n('tcMv', act.filter(p => p.area === 'movistar_arena').length); n('tcEx', act.filter(p => p.area === 'externos').length); n('tcEs', act.filter(p => p.area === 'espana').length); n('tcOut', people.filter(p => p.out_flag).length); n('tcRec', act.filter(p => p.recomendado).length); }
+function nomTabCounts() { const act = people.filter(p => !p.out_flag); n('tcAll', act.length); n('tcMv', act.filter(p => p.area === 'movistar_arena').length); n('tcEx', act.filter(p => p.area === 'externos').length); n('tcEs', act.filter(p => p.area === 'espana').length); n('tcOut', people.filter(p => p.out_flag).length); n('tcRec', act.filter(p => p.recomendado).length); n('tcProbar', act.filter(p => aProbarDe(p).length).length); }
 function n(id, v) { const el = document.getElementById(id); if (el) el.textContent = v.toLocaleString('es-AR'); }
 function refreshCandBadge() { const cnt = people.filter(p => p.cv && p.estado === 'pendiente').length; const b = document.getElementById('candNavBadge'); if (b) { b.style.display = cnt > 0 ? 'inline' : 'none'; b.textContent = cnt; } }
 
@@ -4266,13 +4319,28 @@ function puestosFichaHTML(p) {
 // cambiar la base), con su propio control en la ficha, su grupo en la nómina y su marca al sumar gente a un puesto.
 const PROBAR_PREF = 'A probar: ';
 function esProbar(t) { return /^a probar:/i.test(String(t || '')); }
-function aProbarDe(p) { return (Array.isArray(p && p.etiquetas) ? p.etiquetas : []).filter(esProbar).map(t => String(t).replace(/^a probar:\s*/i, '').trim()).filter(Boolean); }
+// 30-nov (Mercedes: "un link o pestaña con los a probar: candidato, rol a probar y en qué servicio"): la etiqueta lleva
+// también el servicio, "A probar: Supervisor · Externos". Las de antes, sin servicio, valen para el área de la persona.
+const PROBAR_SERV = [['movistar_arena', 'Movistar Arena'], ['externos', 'Externos'], ['espana', 'España']];
+const servProbarTxt = a => (PROBAR_SERV.find(x => x[0] === a) || [])[1] || '';
+const servProbarArea = s => (PROBAR_SERV.find(x => hiNorm(x[1]) === hiNorm(s)) || [])[0] || '';
+const etiquetaProbar = (rol, servicio) => PROBAR_PREF + rol + (servicio ? ' · ' + servicio : '');
+function aProbarItems(p) {
+  return (Array.isArray(p && p.etiquetas) ? p.etiquetas : []).filter(esProbar).map(t => {
+    const [rol, serv] = String(t).replace(/^a probar:\s*/i, '').split(/\s+·\s+/);
+    return { rol: String(rol || '').trim(), servicio: String(serv || '').trim() || servProbarTxt(p.area), explicito: !!String(serv || '').trim() };
+  }).filter(x => x.rol);
+}
+function aProbarDe(p) { return aProbarItems(p).map(x => x.rol); }
 function etiquetasSinProbar(p) { return (Array.isArray(p && p.etiquetas) ? p.etiquetas : []).filter(t => !esProbar(t)); }
 // Qué rol es un puesto de una convocatoria (los nombres son libres: "Orientadores Platea", "Supervisor/a"…).
 const ROL_DE_PUESTO = [['Supervisor', /supervis|coordin|encargad/], ['Equipo operaciones', /operacion/], ['Operador acreditaciones', /acredit/], ['Orientador', /orient/],
   ['Acomodador', /acomod/], ['Hidratacion', /hidrat/], ['Stagehand / cargas', /stage|carga|montaj/], ['Produccion', /produc/], ['Gastronomia', /gastro|barra|bartend/], ['Boletero', /bolet|taquill/], ['Cajero', /cajer/]];
 function rolesDePuesto(nombre) { const t = nomPelar(nombre); return ROL_DE_PUESTO.filter(([, re]) => re.test(t)).map(([r]) => hiNorm(r)); }
-function aProbarEnPuesto(p, puestoNombre) { const roles = rolesDePuesto(puestoNombre), pn = hiNorm(puestoNombre); return aProbarDe(p).filter(r => roles.includes(hiNorm(r)) || hiNorm(r) === pn); }
+function aProbarEnPuesto(p, puestoNombre, area) {
+  const roles = rolesDePuesto(puestoNombre), pn = hiNorm(puestoNombre);
+  return aProbarItems(p).filter(x => (roles.includes(hiNorm(x.rol)) || hiNorm(x.rol) === pn) && (!x.explicito || !area || area === 'ambas' || servProbarArea(x.servicio) === area)).map(x => x.rol);
+}
 function interesesDe(p) { return p ? puestosDeSol(puestoDePersona(p)).filter(x => x !== 'Otro').concat(/otro/i.test(puestoDePersona(p)) ? ['Otro'] : []) : []; }
 // En la lista, los puestos se leen por rol: "ACOMODADORES", "Acomodadores Platea" y "Acomodador" son lo mismo.
 // (La ficha sigue mostrando cada nombre tal cual.)
@@ -4348,6 +4416,7 @@ function renderNomTable() {
   const verEtiquetas = !!(document.getElementById('nomTagFilter') || {}).value;
   // Buscando en el CV: debajo del nombre, dónde coincidió y el pedazo con la palabra resaltada.
   const terminosCv = nomBuscaEnCv() ? cvTerminos(document.getElementById('nomSrch').value) : [];
+  const verProbar = nomAreaTab === 'probar' || /^probar:/.test((document.getElementById('nomPosFilter') || {}).value || '');
   const sl = nomFiltered.slice((nomPage - 1) * PS, nomPage * PS);
   if (!sl.length) {
     const otro = people.length ? nomEnOtroLado((document.getElementById('nomSrch').value || '').toLowerCase().trim()) : '';
@@ -4370,6 +4439,7 @@ function renderNomTable() {
   ${(p.cv || solicitudDe(p) || cuantosFb(p.id)) ? `<button class="cv-tag" onclick="viewCv('${p.id}')" title="CV, lo que cargó al inscribirse y los datos bancarios"><i class="ic ic-doc"></i> ${p.cv || solConCv(p) ? 'Ver CV' : 'Ver datos'}</button>` : ''}${tieneCv(p) ? `<button class="cv-ojo" onclick="cvRapidaOrigen='nom';cvRapida('${p.id}')" title="Vista rápida del CV, al costado (con las flechas pasás al siguiente)" aria-label="Vista rápida del CV"><i class="ic ic-ojo"></i></button>` : ''}${nomDondeChips(p)}</div>
   ${''/* 24-nov: las etiquetas (promedio, posición, ocupó, le interesa, a probar, zona) ya no van en la lista: se filtran arriba y se ven en la ficha. */}
   ${verEtiquetas && p.etiquetas && p.etiquetas.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${p.etiquetas.map(nm => etqChip(nm)).join('')}</div>` : ''}
+  ${verProbar && aProbarDe(p).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${aProbarItems(p).map(x => `<span class="pos-chip probar">A probar: ${e(x.rol)} · ${e(x.servicio)}</span>`).join('')}</div>` : ''}
   ${terminosCv.length && nomCvHits.has(p.id) ? (() => { const en = nomCvHits.get(p.id); return `<div class="cv-hit"><span class="cv-hit-en">${e(cvDondeTxt(en))}</span>${cvFragmento(p, en[0], terminosCv).html}</div>`; })() : ''}
 </td>
 <td><span class="a-badge ${areaClase(p.area)}">${areaCorto(p.area)}</span></td>
@@ -5065,14 +5135,20 @@ function renderFormProbar() {
   const c = document.getElementById('pProbarChips'); if (!c) return;
   c.innerHTML = POSICIONES.map((x, i) => `<button type="button" class="pos-elegir${formAProbar.includes(x) ? ' on probar' : ''}" onclick="toggleProbar(${i})">${e(x)}</button>`).join('');
 }
+// El servicio de la ficha: el de sus marcas o, si no tiene, el de su área.
+function ponerServProbar(p) {
+  const s = document.getElementById('pProbarServ'); if (!s) return;
+  const area = p ? p.area : (document.getElementById('pArea') || {}).value;
+  s.value = (p && (aProbarItems(p).find(x => x.explicito) || {}).servicio) || servProbarTxt(area) || 'Externos';
+}
 function toggleProbar(i) { const x = POSICIONES[i]; if (!x) return; formAProbar = formAProbar.includes(x) ? formAProbar.filter(y => y !== x) : formAProbar.concat(x); renderFormProbar(); }
 function togglePos(x) {
   formPosiciones = formPosiciones.includes(x) ? formPosiciones.filter(y => y !== x) : formPosiciones.concat(x);
   renderFormPos();
 }
 
-function openAddPerson() { editPersonId = null; document.getElementById('mPersonTitle').textContent = 'Agregar persona'; ['pNombre','pEmail','pTel','pCuit','pNotas'].forEach(i => document.getElementById(i).value = ''); document.getElementById('pArea').value = nomAreaTab !== 'all' ? nomAreaTab : 'movistar_arena'; document.getElementById('pEstado').value = 'pendiente'; formEtiquetas = []; renderFormEtq(); formAProbar = []; renderFormProbar(); formPosiciones = []; renderFormPos(); pintarPosInfo(null); document.getElementById('pLocalidad').value = ''; document.getElementById('pRecom').checked = false; document.getElementById('pContratosBlock').style.display = 'none'; prepararBancoPersona(null); showM('mPerson'); setTimeout(() => document.getElementById('pNombre').focus(), 50); }
-function openEditPerson(id) { const p = people.find(x => x.id === id); if (!p) return; editPersonId = id; document.getElementById('mPersonTitle').textContent = 'Editar persona'; document.getElementById('pNombre').value = p.nombre; document.getElementById('pArea').value = p.area; document.getElementById('pEstado').value = p.estado; document.getElementById('pEmail').value = p.email || ''; document.getElementById('pTel').value = p.tel || ''; document.getElementById('pCuit').value = p.cuit || ''; document.getElementById('pNotas').value = p.notas || ''; formEtiquetas = etiquetasSinProbar(p); renderFormEtq(); formAProbar = aProbarDe(p); renderFormProbar(); formPosiciones = posicionesDe(p).slice(); renderFormPos(); pintarPosInfo(p); document.getElementById('pLocalidad').value = p.localidad || ''; document.getElementById('pRecom').checked = !!p.recomendado; renderPersonContratos(p); prepararBancoPersona(p); showM('mPerson'); }
+function openAddPerson() { editPersonId = null; document.getElementById('mPersonTitle').textContent = 'Agregar persona'; ['pNombre','pEmail','pTel','pCuit','pNotas'].forEach(i => document.getElementById(i).value = ''); document.getElementById('pArea').value = nomAreaTab !== 'all' ? nomAreaTab : 'movistar_arena'; document.getElementById('pEstado').value = 'pendiente'; formEtiquetas = []; renderFormEtq(); formAProbar = []; ponerServProbar(null); renderFormProbar(); formPosiciones = []; renderFormPos(); pintarPosInfo(null); document.getElementById('pLocalidad').value = ''; document.getElementById('pRecom').checked = false; document.getElementById('pContratosBlock').style.display = 'none'; prepararBancoPersona(null); showM('mPerson'); setTimeout(() => document.getElementById('pNombre').focus(), 50); }
+function openEditPerson(id) { const p = people.find(x => x.id === id); if (!p) return; editPersonId = id; document.getElementById('mPersonTitle').textContent = 'Editar persona'; document.getElementById('pNombre').value = p.nombre; document.getElementById('pArea').value = p.area; document.getElementById('pEstado').value = p.estado; document.getElementById('pEmail').value = p.email || ''; document.getElementById('pTel').value = p.tel || ''; document.getElementById('pCuit').value = p.cuit || ''; document.getElementById('pNotas').value = p.notas || ''; formEtiquetas = etiquetasSinProbar(p); renderFormEtq(); formAProbar = aProbarDe(p); ponerServProbar(p); renderFormProbar(); formPosiciones = posicionesDe(p).slice(); renderFormPos(); pintarPosInfo(p); document.getElementById('pLocalidad').value = p.localidad || ''; document.getElementById('pRecom').checked = !!p.recomendado; renderPersonContratos(p); prepararBancoPersona(p); showM('mPerson'); }
 
 async function savePerson() {
   const nom = document.getElementById('pNombre').value.trim(); if (!nom) { toast('El nombre es obligatorio'); return; }
@@ -5089,7 +5165,7 @@ async function savePerson() {
   }
   const cambioBanco = editPersonId ? leerBancoPersona() : null;
   if (cambioBanco === false) return;
-  const d = { id: editPersonId || uid(), nombre: nom, area: document.getElementById('pArea').value, estado: document.getElementById('pEstado').value, email: document.getElementById('pEmail').value.trim() || null, tel: document.getElementById('pTel').value.trim() || null, cuit, notas: document.getElementById('pNotas').value.trim() || null, etiquetas: formEtiquetas.filter(t => !esProbar(t)).concat(formAProbar.map(x => PROBAR_PREF + x)), posiciones: formPosiciones.slice(), localidad: document.getElementById('pLocalidad').value.trim() || null, recomendado: document.getElementById('pRecom').checked };
+  const d = { id: editPersonId || uid(), nombre: nom, area: document.getElementById('pArea').value, estado: document.getElementById('pEstado').value, email: document.getElementById('pEmail').value.trim() || null, tel: document.getElementById('pTel').value.trim() || null, cuit, notas: document.getElementById('pNotas').value.trim() || null, etiquetas: formEtiquetas.filter(t => !esProbar(t)).concat(formAProbar.map(x => etiquetaProbar(x, (document.getElementById('pProbarServ') || {}).value || ''))), posiciones: formPosiciones.slice(), localidad: document.getElementById('pLocalidad').value.trim() || null, recomendado: document.getElementById('pRecom').checked };
   if (editPersonId) { const i = people.findIndex(x => x.id === editPersonId); if (i >= 0) people[i] = { ...people[i], ...d }; pIdxLista = null; }
   else people.push(d);
   nomRefresh(); closeM('mPerson');
@@ -11906,7 +11982,7 @@ function renderPicker() {
   const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
   // 24-nov: los que están "a probar" en el rol de este puesto, primero y marcados (y con el filtro, sólo ellos).
   const puestoNom = (((convs.find(x => x.id === currentConvId) || {}).puestos || []).find(x => x.id === currentPuestoId) || {}).nombre || '';
-  const probarAca = p => aProbarEnPuesto(p, puestoNom).length > 0;
+  const probarAca = p => aProbarEnPuesto(p, puestoNom, (convs.find(x => x.id === currentConvId) || {}).area).length > 0;
   const avail = people.filter(p => { if (alreadyIn.has(p.id)) return false; if (af && p.area !== af) return false; if (sf && p.estado !== sf) return false; if (tgf === '_probar' ? !probarAca(p) : tgf && !(p.etiquetas || []).includes(tgf)) return false; if (q && !p.nombre.toLowerCase().includes(q)) return false; return true; })
     .sort((a, b) => (probarAca(b) ? 1 : 0) - (probarAca(a) ? 1 : 0)).slice(0, 100);
   // Las inscripciones sin aprobar se identifican con "sol:" adelante, para no
