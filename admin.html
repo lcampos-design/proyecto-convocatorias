@@ -11300,16 +11300,17 @@ async function openTurnosAcr() {
   // La disponibilidad: la de este evento (por turno) y la de las generales de sus días: la del mes de acreditaciones
   // cuenta el día y la franja (Mañana, Tarde, Noche); una general sin franjas, el día.
   const traer = async id => { let out = [], desde = 0; for (;;) { const { data, error } = await sb.from('disponibilidad').select('cuit,fechas').eq('conv_id', id).range(desde, desde + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; desde += 1000; } return out; };
-  try { tgDispo = await traer(c.id); } catch (_) { tgDispo = []; }
+  tgIdx = null;
+  const gens = dispGeneralesPara(c), vinc = dispVinculadas(c);
+  const [propia, ...deGens] = await Promise.all([traer(c.id).catch(() => [])].concat(gens.map(g => traer(g.id).catch(() => []))));
+  tgDispo = propia.map(r => ({ cuit: r.cuit, doc: docNucleo(r.cuit), fechas: Array.isArray(r.fechas) ? r.fechas : [] }));
   tgDispoGen = [];
-  for (const g of dispGeneralesPara(c)) {
-    try {
-      const slotDe = new Map(tgTurnos(g).map(s => [s.id, s])); slotsDe(g).forEach(s => { if (!slotDe.has(s.id)) slotDe.set(s.id, s); });
-      // Una elegida a mano en la Disponibilidad (config.dispo_vinculos): su gente aparece aunque no haya marcado ese día.
-      const manual = dispVinculadas(c).includes(g.id);
-      (await traer(g.id)).forEach(r => { const dias = new Set(); (r.fechas || []).forEach(id => { const s = slotDe.get(id); if (!s || !s.fecha) return; dias.add(TG_FRANJAS.includes(s.franja) ? s.fecha + '|' + s.franja : s.fecha); }); tgDispoGen.push({ cuit: r.cuit, dias, manual, gen: g.nombre }); });
-    } catch (_) {}
-  }
+  gens.forEach((g, i) => {
+    const slotDe = new Map(tgTurnos(g).map(s => [s.id, s])); slotsDe(g).forEach(s => { if (!slotDe.has(s.id)) slotDe.set(s.id, s); });
+    // Una elegida a mano en la Disponibilidad (config.dispo_vinculos): su gente aparece aunque no haya marcado ese día.
+    const manual = vinc.includes(g.id);
+    deGens[i].forEach(r => { const dias = new Set(); (r.fechas || []).forEach(id => { const s = slotDe.get(id); if (!s || !s.fecha) return; dias.add(TG_FRANJAS.includes(s.franja) ? s.fecha + '|' + s.franja : s.fecha); }); tgDispoGen.push({ cuit: r.cuit, doc: docNucleo(r.cuit), dias, manual, gen: g.nombre }); });
+  });
   renderTurnosAcr();
   // Lo que confirman desde el celular aparece solo (cada 20 segundos, mientras la ventana está abierta).
   clearInterval(tgReloj); tgReloj = setInterval(tgRefrescar, 20000);
@@ -11356,19 +11357,19 @@ function renderTurnosAcr() {
   el.innerHTML = faltaSql + tgGrillaHTML(c);
 }
 function tgGrillaHTML(c) {
-  const g = tgGrilla(c), nd = g.dias.length;
+  const g = tgGrilla(c), nd = g.dias.length, delConv = posts.filter(x => x.convId === c.id);
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
   const cab = '<div></div>' + g.dias.map(d => `<div class="tg-dh">${e(tgDia(d))}</div>`).join('');
   const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b><span>${e(tgDuracion(f))}</span></button>` + g.dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
-    const en = tgActivos(c.id, t.id).sort((a, b) => (asignacionesDe(a)[t.id] === 'confirmado' ? 0 : 1) - (asignacionesDe(b)[t.id] === 'confirmado' ? 0 : 1));
+    const en = delConv.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').sort((a, b) => (asignacionesDe(a)[t.id] === 'confirmado' ? 0 : 1) - (asignacionesDe(b)[t.id] === 'confirmado' ? 0 : 1));
     const cupo = Math.max(1, Number(t.cupo) || 1), libres = Math.max(0, cupo - en.length);
     const cards = en.map(x => { const conf = asignacionesDe(x)[t.id] === 'confirmado', recien = !!tgRecien && tgRecien.post === x.id && tgRecien.slot === t.id;
       // Recién asignada o recién confirmada: dice el estado (como en el video); si no, el horario.
       return `<button type="button" class="tg-c ${conf ? 'conf' : 'falta'}${recien ? ' recien' : ''}" onclick="tgMenu(event,'${x.id}','${e(t.id)}')" title="${e(tgNombreDe(x) + ' · ' + (conf ? 'Confirmado' : 'Falta confirmar'))}"><b>${e(tgApellido(x))}</b><span>${recien ? (conf ? 'Confirmado' : 'Falta confirmar') : e(t.horario || '')}</span></button>`; }).join('');
-    const nDispo = libres ? tgCandidatos(c, t).filter(z => z.fuente !== 'nomina' && z.fuente !== 'general').length : 0;
+    const nDispo = libres ? tgConDispo(c, t, en) : 0;
     const lib = Array.from({ length: libres }, () => `<div class="tg-c libre${tgSlotElegido === t.id ? ' on' : ''}" role="button" tabindex="0" onclick="tgElegir('${e(t.id)}',this)" onkeydown="if(event.key==='Enter')tgElegir('${e(t.id)}',this)"><b>Libre</b>${nDispo ? `<span>${nDispo} con dispo</span>` : `<span class="tg-hor" onclick="tgEditarHor(event,'${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'sin horario')}</span>`}</div>`).join('');
     // El aviso al lado de la tarjeta ("Abril confirmó desde el celular"), si la celda de al lado está vacía.
     let al = '';
@@ -11516,9 +11517,29 @@ async function tgFilaSacar() {
 
 // ── Elegir entre los que pueden y asignar ──
 // Lo que conviene saber antes de asignar a alguien a ese turno (en una línea, como en el video).
-function tgAvisos(c, t, per) {
+// Por persona, una sola vez: sus postulaciones en este evento y sus otros eventos por venir (lo mismo que mira
+// dondeEsta, pero armado una vez para todos en vez de recorrer toda la base por cada candidato y cada celda).
+let tgIdx = null;
+function tgIndice(c) {
+  if (tgIdx && tgIdx.posts === posts && tgIdx.n === posts.length && tgIdx.conv === c.id && tgIdx.np === people.length) return tgIdx;
+  const hoyISO = hoyLocalISO(), mias = new Map(), otros = new Map(), porConv = new Map(convs.map(x => [x.id, x])), fechasPorConv = new Map();
+  const fechasDe = conv => { if (!fechasPorConv.has(conv.id)) fechasPorConv.set(conv.id, convFechasArr(conv).filter(f => f >= hoyISO).sort()); return fechasPorConv.get(conv.id); };
+  posts.forEach(x => {
+    if (x.convId === c.id) { const l = mias.get(x.personaId) || []; l.push(x); mias.set(x.personaId, l); }
+    if (x.estado === 'rechazado') return;
+    const conv = porConv.get(x.convId); if (!conv || conv.archivada) return;
+    const fs = fechasDe(conv); if (!fs.length) return;
+    const item = { convId: conv.id, fechas: fs }, doc = docNucleo(x.cuit || (personaPorId(x.personaId) || {}).cuit);
+    [x.personaId, doc ? 'd:' + doc : ''].filter(Boolean).forEach(k => { const l = otros.get(k) || []; l.push(item); otros.set(k, l); });
+  });
+  tgIdx = { posts, n: posts.length, np: people.length, conv: c.id, mias, otros };
+  return tgIdx;
+}
+function tgOtrosDe(idx, per) { const a = idx.otros.get(per.id) || [], d = idx.otros.get('d:' + docNucleo(per.cuit)) || []; return a.length && d.length ? [...new Set(a.concat(d))] : a.length ? a : d; }
+function tgAvisos(c, t, per, idx) {
+  idx = idx || tgIndice(c);
   const mios = new Set();
-  posts.filter(x => x.convId === c.id && x.personaId === per.id).forEach(x => Object.entries(asignacionesDe(x)).forEach(([k, v]) => { if (v !== 'rechazado') mios.add(k); }));
+  (idx.mias.get(per.id) || []).forEach(x => Object.entries(asignacionesDe(x)).forEach(([k, v]) => { if (v !== 'rechazado') mios.add(k); }));
   const mt = tgTurnos(c).filter(x => mios.has(x.id) && x.id !== t.id), av = [];
   mt.filter(x => x.fecha === t.fecha).forEach(x => av.push('Ya tiene la ' + tgFranjaTxt(x) + ' de ese día'));
   if (t.franja === 'Noche') mt.filter(x => x.franja === 'Noche' && Math.abs(tgDiasEntre(t.fecha, x.fecha)) === 1).forEach(x => av.push('Ya tiene la noche del ' + tgSemana(x.fecha)));
@@ -11530,7 +11551,7 @@ function tgAvisos(c, t, per) {
   if (per.out_flag) av.push('Está en OUT');
   const rojo = (per.semaforo || 1) === 3;
   if (rojo) av.push('Tiene círculo rojo');
-  const otros = dondeEsta(per).filter(x => x.convId !== c.id);
+  const otros = tgOtrosDe(idx, per).filter(x => x.convId !== c.id);
   if (otros.some(x => x.fechas.includes(t.fecha))) av.push('Está en otro evento ese día');
   // Si no hay nada que avisar: cuántos días de descanso tiene (desde o hasta su turno más cercano, en este evento o en
   // otro), o que no tiene círculo rojo.
@@ -11538,21 +11559,33 @@ function tgAvisos(c, t, per) {
   const descanso = cerca.length ? Math.min(...cerca) - 1 : null;
   return { avisos: av, turnos: mt.length, descanso, rojo };
 }
+// Sólo cuántos tienen dispo para ese turno (para el "N con dispo" de cada celda): sin avisos ni orden.
+// El documento normalizado de una fila de dispo (viene puesto al traerla; si no, se calcula una vez).
+const tgDoc = r => r.doc || (r.doc = docNucleo(r.cuit));
+function tgConDispo(c, t, activos) {
+  const ids = new Set(), fr = t.franja || franjaDeHorario(t.horario), add = doc => { const p = tgPorDoc.get(doc); if (p) ids.add(p.id); };
+  tgDispo.forEach(r => { if (Array.isArray(r.fechas) && r.fechas.includes(t.id)) add(tgDoc(r)); });
+  tgDispoGen.forEach(r => { if ((fr && r.dias.has(t.fecha + '|' + fr)) || r.dias.has(t.fecha)) add(tgDoc(r)); });
+  (activos || tgActivos(c.id, t.id)).forEach(x => ids.delete(x.personaId));
+  return ids.size;
+}
+const tgColador = new Intl.Collator('es');
 function tgCandidatos(c, t) {
   const res = new Map(), add = (per, fuente) => { if (per && !res.has(per.id)) res.set(per.id, { per, fuente }); };
-  tgDispo.forEach(r => { if (Array.isArray(r.fechas) && r.fechas.includes(t.id)) add(tgPorDoc.get(docNucleo(r.cuit)), 'turno'); });
+  tgDispo.forEach(r => { if (Array.isArray(r.fechas) && r.fechas.includes(t.id)) add(tgPorDoc.get(tgDoc(r)), 'turno'); });
   // La dispo del mes de acreditaciones: ese día y esa franja; una general sin franjas, ese día.
   const fr = t.franja || franjaDeHorario(t.horario);
-  tgDispoGen.forEach(r => { if (fr && r.dias.has(t.fecha + '|' + fr)) add(tgPorDoc.get(docNucleo(r.cuit)), 'franja'); });
-  tgDispoGen.forEach(r => { if (r.dias.has(t.fecha)) add(tgPorDoc.get(docNucleo(r.cuit)), 'dia'); });
-  tgDispoGen.forEach(r => { if (r.manual) { const per = tgPorDoc.get(docNucleo(r.cuit)); if (per && !res.has(per.id)) res.set(per.id, { per, fuente: 'general', gen: r.gen }); } });
+  tgDispoGen.forEach(r => { if (fr && r.dias.has(t.fecha + '|' + fr)) add(tgPorDoc.get(tgDoc(r)), 'franja'); });
+  tgDispoGen.forEach(r => { if (r.dias.has(t.fecha)) add(tgPorDoc.get(tgDoc(r)), 'dia'); });
+  tgDispoGen.forEach(r => { if (r.manual) { const per = tgPorDoc.get(tgDoc(r)); if (per && !res.has(per.id)) res.set(per.id, { per, fuente: 'general', gen: r.gen }); } });
   const q = nomPelar(tgBusca).trim(), qd = String(tgBusca || '').replace(/\D/g, '');
   if (q.length >= 3 || qd.length >= 6) people.filter(p => (q.length >= 3 && nomPelar(p.nombre).includes(q)) || (qd.length >= 6 && String(p.cuit || '').replace(/\D/g, '').includes(qd))).slice(0, 30).forEach(p => add(p, 'nomina'));
-  const yaEn = new Set(tgActivos(c.id, t.id).map(x => x.personaId)), dijoNo = new Set(tgEnTurno(c.id, t.id).filter(x => asignacionesDe(x)[t.id] === 'rechazado').map(x => x.personaId));
+  const idx = tgIndice(c), enTurno = (idx.mias.size ? [...idx.mias.values()].flat() : []).filter(x => asignacionesDe(x)[t.id]);
+  const yaEn = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] !== 'rechazado').map(x => x.personaId)), dijoNo = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] === 'rechazado').map(x => x.personaId));
   const orden = { turno: 0, franja: 0, dia: 1, general: 2, nomina: 3 };
-  return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => Object.assign(x, tgAvisos(c, t, x.per), { dijoNo: dijoNo.has(x.per.id) }))
+  return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => Object.assign(x, tgAvisos(c, t, x.per, idx), { dijoNo: dijoNo.has(x.per.id), ap: tgApNom(x.per.nombre) }))
     .filter(x => !q || x.fuente === 'nomina' || nomPelar(x.per.nombre).includes(q) || (qd && String(x.per.cuit || '').includes(qd)))
-    .sort((a, b) => (a.dijoNo - b.dijoNo) || (orden[a.fuente] - orden[b.fuente]) || a.avisos.length - b.avisos.length || ((b.descanso == null ? 99 : b.descanso) - (a.descanso == null ? 99 : a.descanso)) || tgApNom(a.per.nombre).localeCompare(tgApNom(b.per.nombre), 'es'));
+    .sort((a, b) => (a.dijoNo - b.dijoNo) || (orden[a.fuente] - orden[b.fuente]) || a.avisos.length - b.avisos.length || ((b.descanso == null ? 99 : b.descanso) - (a.descanso == null ? 99 : a.descanso)) || tgColador.compare(a.ap, b.ap));
 }
 // La tarjeta de "Libre", como en el video: el turno y el día, "Con dispo ese día y franja" y cada uno con Asignar.
 // Abajo, chiquito: otra persona de la nómina, el horario de ese día y sacar el turno de ese día.
