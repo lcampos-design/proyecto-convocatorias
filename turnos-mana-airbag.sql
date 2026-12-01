@@ -59,7 +59,7 @@ declare
 begin
   select c.id, coalesce(c.turnos, '[]'::jsonb) into v_id, v_turnos
     from public.convocatorias c
-   where c.nombre ilike '%man_ y airbag%' and coalesce(c.disp_general, false) = false
+   where c.nombre ilike '%airbag%' and coalesce(c.disp_general, false) = false
    order by c.created_at desc limit 1;
   if v_id is null then raise exception 'No encontré la convocatoria Maná y Airbag'; end if;
 
@@ -93,6 +93,6 @@ end $$;
 select x.e->>'fecha' as dia,
        string_agg((x.e->>'nombre') || ' ×' || coalesce(x.e->>'cupo', '1'), ' · ' order by x.e->>'horario', x.e->>'nombre') as turnos
   from public.convocatorias c, jsonb_array_elements(c.turnos) as x(e)
- where c.nombre ilike '%man_ y airbag%' and coalesce(c.disp_general, false) = false
+ where c.nombre ilike '%airbag%' and coalesce(c.disp_general, false) = false
  group by 1 order by 1;
 --  Tiene que dar 10 días (del 5 al 14 de diciembre), con los turnos y las personas de la grilla.
