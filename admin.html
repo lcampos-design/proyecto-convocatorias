@@ -2393,7 +2393,6 @@ tr:hover td{background:#f9f9fb}
     <div class="fg"><label id="puRemuLbl">Remuneración por jornada</label><input type="text" class="fi" id="puRemu" placeholder="Ej: $47.682 — si queda vacío, vale la de la convocatoria"></div>
     <div class="fg" id="puHorarioFg"><label>Horario</label><input type="text" class="fi" id="puHorario" placeholder="Ej: 13:00 a 22:00 — si queda vacío, vale el de la convocatoria"><div class="cv-ayuda">El mail de confirmación de este puesto lleva este horario, el monto y el nombre del puesto.</div></div>
     <details class="pu-boceto" id="puBocetoBox"><summary>Ver cómo queda el mail de confirmación</summary><pre id="puBoceto"></pre><div class="cv-ayuda">Así le llega a cada persona de este puesto cuando tocás «Enviar confirmación». Lo que esté vacío lo toma de la convocatoria.</div></details>
-    <label id="puAlConfirmarFg" style="display:none;align-items:flex-start;gap:8px;margin:0 0 12px;font-size:13px;color:#374151;cursor:pointer"><input type="checkbox" id="puAlConfirmar" style="width:16px;height:16px;margin-top:2px" onchange="puAlConfirmarCambio()"> <span>Contrato al confirmar <span style="font-weight:400;color:#9ca3af">— para coordinadores, operadores y otros de varios días: un solo contrato por todo el período, con la remuneración de arriba como total. No va en el mail de confirmación: sale solo cuando la persona toca ✓ CONFIRMO (y no espera la P de la planilla)</span></span></label>
     <div class="fg"><label>Descripción</label><textarea class="fi" id="puDesc" placeholder="Requisitos, horarios..."></textarea></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mPuesto')">Cancelar</button><button class="btn btn-primary" onclick="savePuesto()">Guardar</button></div>
   </div>
@@ -10911,28 +10910,13 @@ async function archivarConv(id, val) {
 }
 function toggleArchivar(id) { const c = convs.find(x => x.id === id); if (c) archivarConv(id, !c.archivada); }
 
-function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; puBoceto(); document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puAlConfirmarMostrar(false); showM('mPuesto'); }
-// Contrato al confirmar (22-nov, Externos): el tilde sólo en las convocatorias de Externos. Con el tilde, la
-// remuneración del puesto es el total del período (no por jornada).
-function puAlConfirmarMostrar(marcado) {
-  const c = convs.find(x => x.id === currentConvId), ext = !!c && normArea(c.area) === 'externos';
-  document.getElementById('puAlConfirmarFg').style.display = ext ? 'flex' : 'none';
-  document.getElementById('puAlConfirmar').checked = ext && !!marcado;
-  puAlConfirmarCambio();
-}
-function puAlConfirmarCambio() {
-  const si = document.getElementById('puAlConfirmar').checked;
-  document.getElementById('puRemuLbl').textContent = si ? 'Remuneración total del período' : 'Remuneración por jornada';
-  document.getElementById('puRemu').placeholder = si ? 'Ej: $300.000 por los 5 días' : 'Ej: $47.682 — si queda vacío, vale la de la convocatoria';
-}
-// ¿Esta persona va por "contrato al confirmar"? Su puesto lo tiene tildado y la convocatoria es de Externos.
-function alConfirmarDe(conv, puestoId) {
-  if (!conv || normArea(conv.area) !== 'externos' || !puestoId) return false;
-  const p = (conv.puestos || []).find(x => x.id === puestoId);
-  return !!(p && p.alConfirmar);
-}
+function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; puBoceto(); document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; showM('mPuesto'); }
+// Contrato al confirmar (22-nov, Externos): había un tilde en el puesto para que el contrato de todo el período
+// saliera con el ✓ CONFIRMO del mail. Desde el 1-dic TODOS los contratos salen por presente (con la P de la
+// planilla o del turno): el tilde se sacó y acá siempre es que no. Los que ya salieron así siguen valiendo.
+function alConfirmarDe() { return false; }
 let puestosConAlConfirmar = false;   // si la base ya tiene la columna (contrato-al-confirmar.sql)
-function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puAlConfirmarMostrar(p.alConfirmar); puBoceto(); showM('mPuesto'); }
+function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puBoceto(); showM('mPuesto'); }
 // El boceto del mail de confirmación de este puesto (1-dic): con lo que se está escribiendo.
 function puBoceto() {
   const el = document.getElementById('puBoceto'), c = convs.find(x => x.id === currentConvId); if (!el || !c) return;
@@ -10949,10 +10933,9 @@ async function savePuesto() {
   const nom = document.getElementById('puNombre').value.trim(), cupos = parseInt(document.getElementById('puCupos').value); if (!nom) { toast('El nombre es obligatorio'); return; } if (!cupos || cupos < 1) { toast('Los cupos deben ser mayor a 0'); return; }
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const d = { id: editPuestoId || uid(), conv_id: currentConvId, nombre: nom, cupos, area: document.getElementById('puArea').value || null, descripcion: document.getElementById('puDesc').value.trim() || null, remuneracion: document.getElementById('puRemu').value.trim() || null };
-  // Contrato al confirmar: sólo si la base ya tiene la columna (si no, el puesto no se guardaría).
-  const alConf = document.getElementById('puAlConfirmarFg').style.display !== 'none' && document.getElementById('puAlConfirmar').checked;
-  if (alConf && !puestosConAlConfirmar) { toast('Para el contrato al confirmar falta correr contrato-al-confirmar.sql en Supabase'); return; }
-  if (puestosConAlConfirmar) d.contrato_al_confirmar = alConf;
+  // Desde el 1-dic todos los contratos salen por presente: al guardar, el tilde viejo de "contrato al confirmar" se limpia.
+  const alConf = false;
+  if (puestosConAlConfirmar) d.contrato_al_confirmar = false;
   const horario = document.getElementById('puHorario').value.trim();
   if (puestosConHorario) d.horario = horario || null; else if (horario) toast('Para guardar el horario del puesto falta correr puestos-horario.sql en Supabase');
   if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.horario = horario; p.alConfirmar = alConf; } }

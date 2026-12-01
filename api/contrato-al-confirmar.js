@@ -1,34 +1,25 @@
-// Contrato al confirmar (Externos, 22-nov-2026).
+// Contratos de los turnos de acreditaciones (24-nov-2026).
 //
-// Pedido de RR. HH.: a los coordinadores de acreditación o de servicios, operadores y otros eventuales de varios
-// días, el contrato les sale con el "sí" del mail. En el panel, el puesto se marca "Contrato al confirmar": al
-// mandarles la confirmación, el panel deja el contrato armado (uno por todo el período, con la remuneración del
-// puesto como total; origen 'al_confirmar', estado 'pendiente') sin mandarlo. Cuando la persona toca ✓ CONFIRMO,
-// confirmar.html llama acá con { c: CUIL, v: convocatoria, r: 'si' } y el contrato sale al instante (a Hotmail y
-// Outlook, por Google: queda en la fila del script, como los demás). Si después toca ✕ NO CONFIRMO, el que no firmó
-// se anula; si vuelve a confirmar, se reactiva y sale de nuevo.
+// La grilla de turnos del panel llama acá con { accion: 'turno', post, turno } y la sesión de admin. Si la persona
+// tiene la P en ese turno, sale el contrato de esa jornada (origen 'turno', uno por persona y turno, con el monto
+// del turno y el puesto de la fila); si no la tiene (A, o le sacaron la P, o la sacaron del turno), el que no firmó
+// se anula. Ver turnos-acreditaciones.sql.
 //
-// No pide clave: sólo hace lo que la base ya registró. La respuesta la guarda registrar_confirmacion_firmada (con la
-// firma del link) y acá se mira que la postulación diga eso mismo; si no, no hace nada.
+// Hasta el 1-dic este endpoint también mandaba el "contrato al confirmar" de Externos (22-nov: un contrato por todo
+// el período, origen 'al_confirmar', que salía con el ✓ CONFIRMO del mail). Eso se sacó: TODOS los contratos salen
+// por presente. Los que ya habían salido así siguen valiendo (se reenvían y recuerdan como los demás).
 //
 // Variables de entorno en Vercel: SUPABASE_SERVICE_ROLE_KEY y RESEND_API_KEY (las de siempre).
 
-//
-// Turnos de acreditaciones (24-nov): la grilla de turnos del panel llama acá con { accion: 'turno', post, turno } y la
-// sesión de admin. Si la persona tiene la P en ese turno, sale el contrato de esa jornada (origen 'turno', uno por
-// persona y turno, con el monto del turno y el puesto de la fila); si no la tiene (A, o le sacaron la P, o la sacaron
-// del turno), el que no firmó se anula. Ver turnos-acreditaciones.sql.
-
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
-import { armarMailPeriodo, armarMail, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
+import { armarMail, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
 
 export const config = { maxDuration: 30 };
 
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const SITIO = 'https://convocatorias.show-bs.com';
 const CASILLA = { arena: 'convocatorias.arena@show-bs.com', externos: 'convocatorias.externos@show-bs.com' };
-export const MOTIVO_NO = 'No confirmó la asistencia';
-export const ORIGEN = 'al_confirmar';
+export const ORIGEN = 'al_confirmar';   // los contratos viejos por todo el período (hasta el 1-dic)
 
 function sbFetch(servicio, ruta, op = {}) {
   return fetch(`${SB_URL}/rest/v1/${ruta}`, {
@@ -59,20 +50,6 @@ export function nucleo(v) {
   return d;
 }
 const areaDe = conv => String((conv && conv.area) || '').toLowerCase().startsWith('ext') ? 'externos' : 'arena';
-export function fechasDe(conv) { return String((conv && conv.fecha) || '').split(',').map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort(); }
-
-// Qué hacer con los contratos de esa persona en esa convocatoria, según lo que respondió. Sin efectos: devuelve el plan.
-//  'si': manda el pendiente (o reactiva el que se anuló porque había dicho que no); si ya salió, nada.
-//  'no': anula los que no firmó.
-export function planDe(respuesta, contratos) {
-  const activos = contratos.filter(c => c.estado !== 'anulado');
-  if (respuesta === 'no') return { anular: activos.filter(c => ['pendiente', 'enviado', 'visto'].includes(c.estado)) };
-  if (activos.some(c => ['enviado', 'visto', 'firmado'].includes(c.estado))) return { ya: true };
-  const pendientes = activos.filter(c => c.estado === 'pendiente');
-  const mandar = pendientes[0] || contratos.find(c => c.estado === 'anulado' && c.anulado_motivo === MOTIVO_NO) || null;
-  // Si por algún motivo quedaron dos armados (se mandó dos veces la confirmación), sale el más nuevo y el otro se anula.
-  return { mandar, reactivar: !!mandar && mandar.estado === 'anulado', repetidos: pendientes.filter(c => c !== mandar) };
-}
 
 // ── Turnos de acreditaciones ──
 export const ORIGEN_TURNO = 'turno';
@@ -134,7 +111,7 @@ async function contratoTurno(req, res, cuerpo, servicio, resend) {
   }
   if (plan.ya) return res.status(200).json({ ok: true, ya: true });
 
-  // Si tiene el contrato de todo el período (puesto "contrato al confirmar"), no lleva uno por jornada.
+  // Si tiene el contrato viejo de todo el período ("contrato al confirmar", hasta el 1-dic), no lleva uno por jornada.
   if (post.persona_id) {
     const rpe = await sbJson(servicio, `contratos?select=id&conv_id=eq.${post.conv_id}&persona_id=eq.${post.persona_id}&origen=eq.${ORIGEN}&estado=neq.anulado&limit=1`);
     if (rpe.ok && Array.isArray(rpe.data) && rpe.data.length) return res.status(200).json({ ok: true, ya: 'periodo' });
@@ -202,66 +179,6 @@ export default async function handler(req, res) {
   let cuerpo;
   try { cuerpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (_) { return res.status(400).json({ error: 'El pedido no es JSON' }); }
   if (cuerpo.accion === 'turno') return contratoTurno(req, res, cuerpo, servicio, resend);
-  const doc = nucleo(cuerpo.c), conv = String(cuerpo.v || ''), resp = String(cuerpo.r || '').toLowerCase();
-  if (!doc || doc.length < 6 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conv) || !['si', 'no'].includes(resp)) return res.status(400).json({ error: 'Datos inválidos' });
-
-  // La postulación de esa persona en esa convocatoria tiene que decir lo mismo que respondió.
-  // (La postulación puede no tener el CUIL: entonces, por la ficha de la nómina con ese documento.)
-  const [rp, rpe] = await Promise.all([
-    sbJson(servicio, `postulaciones?select=id,persona_id,cuit,confirmacion&conv_id=eq.${conv}&limit=5000`),
-    sbJson(servicio, `personas?select=id,cuit&cuit=ilike.*${doc}*&limit=50`)
-  ]);
-  if (!rp.ok) return res.status(500).json({ error: 'No se pudo leer la convocatoria' });
-  const fichas = new Set(((rpe.ok && rpe.data) || []).filter(p => nucleo(p.cuit) === doc).map(p => p.id));
-  const suyas = (rp.data || []).filter(p => nucleo(p.cuit) === doc || (p.persona_id && fichas.has(p.persona_id)));
-  if (!suyas.some(p => String(p.confirmacion || '').toLowerCase() === resp)) return res.status(200).json({ ok: true, nada: 'sin_confirmacion' });
-  const personas = new Set(suyas.map(p => p.persona_id).filter(Boolean));
-
-  // Sus contratos de "contrato al confirmar" en esa convocatoria (el más nuevo primero).
-  const rc = await sbJson(servicio, `contratos?select=id,estado,token,email,nombre,puesto,cuil,doc_nucleo,persona_id,anulado_motivo,fecha_creacion,convocatorias(nombre,area,venue,fecha)&conv_id=eq.${conv}&origen=eq.${ORIGEN}&order=fecha_creacion.desc&limit=200`);
-  if (!rc.ok) return res.status(500).json({ error: 'No se pudieron leer los contratos' });
-  const suyos = (rc.data || []).filter(c => nucleo(c.doc_nucleo || c.cuil) === doc || (c.persona_id && personas.has(c.persona_id)));
-  if (!suyos.length) return res.status(200).json({ ok: true, nada: 'sin_contrato' });
-
-  const ahora = new Date().toISOString(), plan = planDe(resp, suyos);
-  const evento = (id, tipo, meta) => sbFetch(servicio, 'contrato_eventos', { method: 'POST', body: { contrato_id: id, tipo, meta: Object.assign({ origen: ORIGEN }, meta || {}) } });
-
-  if (resp === 'no') {
-    for (const c of plan.anular) {
-      const ra = await sbFetch(servicio, `contratos?id=eq.${c.id}&estado=neq.firmado`, { method: 'PATCH', body: { estado: 'anulado', vence_el: ahora, anulado_at: ahora, anulado_motivo: MOTIVO_NO } });
-      if (ra.ok) await evento(c.id, 'anulado', { motivo: MOTIVO_NO });
-    }
-    return res.status(200).json({ ok: true, anulados: plan.anular.length });
-  }
-  if (plan.ya) return res.status(200).json({ ok: true, ya: true });
-  if (!plan.mandar) return res.status(200).json({ ok: true, nada: 'sin_contrato' });
-  for (const c of plan.repetidos) {
-    await sbFetch(servicio, `contratos?id=eq.${c.id}&estado=eq.pendiente`, { method: 'PATCH', body: { estado: 'anulado', vence_el: ahora, anulado_at: ahora, anulado_motivo: 'Repetido (se mandó el más nuevo)' } });
-    await evento(c.id, 'anulado', { motivo: 'Repetido' });
-  }
-
-  // El link vence a los días de siempre desde ahora (no desde que se armó el contrato).
-  const c = plan.mandar;
-  const rcfg = await sbJson(servicio, 'config?select=value&key=eq.contrato_link');
-  const dias = Math.max(1, Number(rcfg.ok && rcfg.data && rcfg.data[0] && rcfg.data[0].value && rcfg.data[0].value.dias) || 7);
-  const vence = new Date(Date.now() + dias * 864e5).toISOString();
-  const ru = await sbFetch(servicio, `contratos?id=eq.${c.id}&estado=in.(pendiente,anulado)`, { method: 'PATCH', body: Object.assign({ vence_el: vence }, plan.reactivar ? { estado: 'pendiente', anulado_at: null, anulado_motivo: null } : {}) });
-  if (!ru.ok) return res.status(500).json({ error: 'No se pudo preparar el contrato' });
-  if (plan.reactivar) await evento(c.id, 'reactivado', { motivo: 'Volvió a confirmar' });
-
-  const para = String(c.email || '').trim();
-  if (!para.includes('@')) return res.status(200).json({ ok: false, error: 'sin_mail' });
-  const cv = c.convocatorias || {}, area = areaDe(cv), fs = fechasDe(cv);
-  const show = String(cv.nombre || '').split(' — ')[0].trim(), lugar = area === 'externos' ? String(cv.venue || '') : 'Movistar Arena';
-  // Hotmail, Outlook, Live: Microsoft frena lo que llega por Resend. Va a la fila que manda el script por Google.
-  if (esMicrosoft(para)) {
-    await evento(c.id, TIPO_GOOGLE, { motivo: 'contrato', show, lugar });
-    return res.status(200).json({ ok: true, porGoogle: true });
-  }
-  const mail = armarMailPeriodo({ nombre: c.nombre, desde: fs[0], hasta: fs[fs.length - 1], show, puesto: c.puesto, link: `${SITIO}/contrato.html?t=${c.token}`, lugar });
-  const envio = await mandarMail(resend, para, mail, CASILLA[area]);
-  if (!envio.ok) return res.status(200).json({ ok: false, error: envio.error });
-  await sbFetch(servicio, `contratos?id=eq.${c.id}`, { method: 'PATCH', body: { estado: 'enviado', fecha_envio: new Date().toISOString() } });
-  await evento(c.id, 'enviado');
-  return res.status(200).json({ ok: true, enviado: true });
+  // Lo de { c, v, r } (el contrato al confirmar) se sacó el 1-dic: todos los contratos salen por presente.
+  return res.status(400).json({ error: 'Datos inválidos' });
 }

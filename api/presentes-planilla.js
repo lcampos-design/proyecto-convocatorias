@@ -417,7 +417,8 @@ export function decidir(fila, ctx) {
     if (persona.ambigua && persona.porNombre) return { resultado: 'sin_persona', detalle: 'El CUIL no coincide y hay más de una persona con ese nombre: revisá el CUIL en la planilla' };
     if (persona.ambigua) return { resultado: 'cuil_incompleto', detalle: 'Con ese documento hay más de una persona: revisá el CUIL en la planilla' };
     if (persona.distinta) return { resultado: 'sin_persona', detalle: 'Con ese DNI hay alguien en la nómina con otro apellido: revisá el CUIL en la planilla' };
-    // Externos (22-nov): su puesto es de "contrato al confirmar" y ya tiene el de todo el período: no lleva uno por día.
+    // Externos: ya tiene el contrato de su turno, o uno viejo por todo el período ("contrato al confirmar", que
+    // existió del 22-nov al 1-dic): no lleva otro por día. Desde el 1-dic todos los contratos nuevos salen por presente.
     const periodo = !contrato && periodoDe(fila, persona, ctx);
     if (periodo) return { resultado: 'ya_tenia', contrato: periodo, detalle: periodo.origen === 'turno' ? 'Tiene el contrato de su turno (grilla de turnos del panel)' : 'Tiene el contrato por todo el período (sale al confirmar)' };
     if (contrato && contrato.estado === 'firmado') return { resultado: 'firmado', contrato };
@@ -557,7 +558,7 @@ export default async function handler(req, res) {
   }
 
   const porId = new Map((rc.data || []).map(c => [c.id, c])), porPersona = new Map((rc.data || []).filter(c => c.persona_id).map(c => [c.persona_id, c]));
-  // Externos (22-nov): los que tienen el contrato de todo el período (puesto "contrato al confirmar") en este evento.
+  // Externos: los que tienen un contrato viejo de todo el período ("contrato al confirmar", 22-nov al 1-dic) en este evento.
   const periodo = new Map();
   if (ext && conv) {
     const rpe = await sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,cuil,estado,origen&conv_id=eq.${conv.id}&origen=eq.al_confirmar&estado=neq.anulado`);
