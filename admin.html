@@ -1229,6 +1229,8 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-pc-nom:hover{text-decoration:underline;text-underline-offset:3px}
 .tg-prom{font-size:11.5px;font-weight:600;color:var(--tg-gris);margin-left:4px}
 .tge-filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.tge-nomina{margin-top:-2px}
+.tge-nomina .filt{font-size:12px;padding:5px 8px;max-width:190px}
 .tge-resumen{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--r-muted);margin-bottom:8px}
 .tge-tabla td{vertical-align:middle}
 .tge-tabla .disp-nom{font-weight:600}
@@ -2834,10 +2836,18 @@ tr:hover td{background:#f9f9fb}
         <option value="verde">Semáforo verde</option><option value="amarillo">Semáforo amarillo</option><option value="rojo">Semáforo rojo</option><option value="sinfb">Sin feedback</option>
         <option value="rec">★ Recomendados</option><option value="probar">A probar</option><option value="cv">Con CV</option><option value="sinaviso">Sin avisos (libres)</option>
       </select>
-      <span id="tgeFuenteWrap"></span>
       <select class="filt" id="tgeOrden" onchange="tgElegirRender()">
         <option value="dispo">Primero los que marcaron dispo</option><option value="fb">Mejor feedback primero</option><option value="descanso">Más días de descanso</option><option value="nombre">Por nombre</option>
       </select>
+    </div>
+    <div class="tge-filtros tge-nomina">
+      <select class="filt" id="tgeSemF" onchange="tgElegirRender()" title="El feedback, como en la nómina"></select>
+      <select class="filt" id="tgeIntF" onchange="tgElegirRender()" title="Lo que marcó al inscribirse"></select>
+      <select class="filt" id="tgeOcuF" onchange="tgElegirRender()" title="El puesto que ya ocupó"></select>
+      <select class="filt" id="tgePosF" onchange="tgElegirRender()" title="La posición que le asignó el equipo"></select>
+      <select class="filt" id="tgeZonaF" onchange="tgElegirRender()" title="La zona de su localidad"></select>
+      <select class="filt" id="tgeTagF" onchange="tgElegirRender()" title="Las etiquetas de la nómina"><option value="">Etiqueta: todas</option></select>
+      <span id="tgeFuenteWrap"></span>
     </div>
     <div class="tge-resumen" id="tgeResumen"></div>
     <div class="post-table-wrap" style="max-height:60vh"><table class="tge-tabla">
@@ -11795,6 +11805,12 @@ function tgAbrirElegir() {
   const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, tgSlotElegido); if (!t) return;
   tgElegirSlotId = t.id;
   document.getElementById('tgeFuenteWrap').innerHTML = tgFuenteHTML(c);
+  // Los filtros de la nómina (1-dic): las opciones salen de sus selects, con el rótulo de cada uno.
+  const copiar = (de, a, primera) => { const s = document.getElementById(de), d = document.getElementById(a); if (!s || !d) return; d.innerHTML = s.innerHTML; if (primera) d.options[0].textContent = primera; d.value = ''; };
+  copiar('nomSemFilter', 'tgeSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'tgeOcuF', 'Ocupó: todos'); copiar('nomPosFilter', 'tgePosF', 'Posición: todas'); copiar('nomZonaFilter', 'tgeZonaF', 'Localidad: todas');
+  if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('tgeIntF', people.map(puestoDePersona), 'Le interesa: todos'); document.getElementById('tgeIntF').value = ''; }
+  document.getElementById('tgeTagF').innerHTML = '<option value="">Etiqueta: todas</option>' + listaEtiquetas().filter(x => !esProbar(x.nombre)).map(x => `<option value="${e(x.nombre)}">${e(x.nombre)} (${x.n})</option>`).join('');
+  document.getElementById('tgeTagF').value = '';
   document.getElementById('tgePie').innerHTML = `<span>Horario de este día: <button type="button" class="tg-link" onclick="tgHorario('${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'cargar')}</button></span><button type="button" class="tg-link peligro" onclick="tgElegirCerrar();tgQuitarCelda('${e(t.id)}')">Borrar este día</button>`;
   document.getElementById('tgElegirTitulo').textContent = (t.nombre || 'Turno') + ' · ' + tgDia(t.fecha) + (t.horario ? ' · ' + t.horario : '');
   document.getElementById('tgeBusca').value = tgBusca || ''; document.getElementById('tgeFiltro').value = ''; document.getElementById('tgeOrden').value = 'dispo';
@@ -11808,7 +11824,27 @@ function tgElegirRender(desdeBusca) {
   const antes = tgBusca; tgBusca = q; let cands; try { cands = tgCandidatos(c, t); } finally { tgBusca = antes; }
   const sem = x => evaluacionesDe(x.per.id) ? calcSemaforo(x.per.id) : 0;
   const probar = p => p.sinNomina ? [] : aProbarDe(p);
-  const pasa = x => !filtro ? true : filtro === 'sinfb' ? !cuantosFb(x.per.id) : filtro === 'cv' ? tieneCv(x.per) : filtro === 'rec' ? !!x.per.recomendado : filtro === 'probar' ? probar(x.per).length > 0
+  // Los filtros de la nómina (misma lógica que en la nómina; los que no están en la nómina no los pasan, salvo que estén en cero).
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const nf = { sem: v('tgeSemF'), int: v('tgeIntF'), ocu: v('tgeOcuF'), pos: v('tgePosF'), zona: v('tgeZonaF'), tag: v('tgeTagF') };
+  const hayNom = Object.values(nf).some(Boolean);
+  const fbDe = ['con', 'sin', 'p4'].includes(nf.sem) ? (() => { const m = new Map(); feedbacks.forEach(f => { const r = m.get(f.persona_id) || { n: 0, s: 0, k: 0 }; r.n++; const pr = promedioFb(f); if (pr != null) { r.s += pr; r.k++; } m.set(f.persona_id, r); }); return m; })() : null;
+  const pasaNomina = p => {
+    if (!hayNom) return true;
+    if (p.sinNomina) return false;
+    if (/^[123]$/.test(nf.sem) && String(p.semaforo || 1) !== nf.sem) return false;
+    if (fbDe) { const r = fbDe.get(p.id); if (nf.sem === 'con' && !r) return false; if (nf.sem === 'sin' && r) return false; if (nf.sem === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
+    if (nf.int && !puestosDeSol(puestoDePersona(p)).includes(nf.int)) return false;
+    if (nf.ocu) { const oc = ocupadosVista(p).map(z => z.nombre); if (nf.ocu === '_nunca' ? oc.length : !oc.includes(nf.ocu)) return false; }
+    if (nf.pos === '_sin' && posicionesDe(p).length) return false;
+    if (nf.pos && nf.pos.startsWith('probar:')) { if (!aProbarDe(p).includes(nf.pos.slice(7))) return false; }
+    else if (nf.pos && nf.pos !== '_sin' && !posicionesDe(p).includes(nf.pos)) return false;
+    if (nf.zona === '_sin' && zonaDe(p)) return false;
+    if (nf.zona && nf.zona !== '_sin' && zonaDe(p) !== nf.zona) return false;
+    if (nf.tag && !(p.etiquetas || []).some(t => String(t).toLowerCase() === nf.tag.toLowerCase())) return false;
+    return true;
+  };
+  const pasa = x => !pasaNomina(x.per) ? false : !filtro ? true : filtro === 'sinfb' ? !cuantosFb(x.per.id) : filtro === 'cv' ? tieneCv(x.per) : filtro === 'rec' ? !!x.per.recomendado : filtro === 'probar' ? probar(x.per).length > 0
     : filtro === 'nomina' ? !x.per.sinNomina : filtro === 'sinnomina' ? !!x.per.sinNomina : filtro === 'sinaviso' ? (!x.avisos.length && !x.dijoNo && x.fuente !== 'nomina' && !x.per.sinNomina) : sem(x) === { verde: 1, amarillo: 2, rojo: 3 }[filtro];
   const porNombre = (a, b) => tgApNom(a.per.nombre).localeCompare(tgApNom(b.per.nombre), 'es');
   const lista = cands.filter(pasa);
