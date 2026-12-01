@@ -1136,6 +1136,7 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-rh{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:0 8px 0 0;border:none;background:none;text-align:left;font-family:inherit;cursor:pointer}
 .tg-rh b{font-size:14px;font-weight:650;color:var(--tg-tinta)}
 .tg-rh span{font-size:12.5px;color:var(--tg-gris)}
+.tg-rh .tg-rh-h{color:var(--tg-tinta);font-weight:500;white-space:nowrap}
 .tg-rh:hover b{text-decoration:underline;text-underline-offset:3px}
 .tg-mas{border:none;background:none;padding:2px 0;font-family:inherit;font-size:12.5px;color:var(--tg-gris);cursor:pointer;text-align:left;align-self:center}
 .tg-mas:hover{color:var(--tg-tinta);text-decoration:underline}
@@ -2294,7 +2295,7 @@ tr:hover td{background:#f9f9fb}
         </div>
       </section>
 
-      <section class="cv-sec">
+      <section class="cv-sec" id="cvSecMail">
         <div class="cv-sec-t">Para el mail de confirmación</div>
         <div class="cv-sec-s">Lo que le llega a cada persona cuando se la confirma.</div>
         <div class="cv-dos">
@@ -10620,7 +10621,7 @@ function renderFechasList() {
       ${conCupo && t.nombre ? `<label class="cv-dia-cupo" title="Cuántas personas necesitás en este turno, este día"><input type="number" min="1" value="${Math.max(1, Number(t.cupo) || 1)}" oninput="setTurnoCupo('${t.id}', this.value)" aria-label="Personas del ${e(t.nombre)} el ${e(corta(t.fecha))}"><span>pers.</span></label>` : ''}
       <button type="button" class="cv-dia-x" onclick="removeTurno('${t.id}')" title="Sacar este turno de este día" aria-label="Sacar">✕</button></div>`).join('') + '</div>'
     : '<div class="cv-dias-vacio">Todavía no elegiste días.<br>Tocalos en el calendario: acá aparece cada uno, con su horario.</div>';
-  cvNotaHorario();
+  cvNotaHorario(); cvMailSeccion();
 }
 function setTurnoHorario(id, val) { const t = convTurnos.find(x => x.id === id); if (t) t.horario = val; }
 function setTurnoCupo(id, val) { const t = convTurnos.find(x => x.id === id); if (t) t.cupo = Math.max(1, parseInt(val, 10) || 1); }
@@ -10722,6 +10723,12 @@ function renderCvTurnos() {
 }
 function cvTurnoFila() { cvTurnosFilas.push({ nombre: '', horario: '', cupo: 1 }); renderCvTurnos(); const ins = document.querySelectorAll('#cvTurnosTabla .cv-tt-f:last-child input'); if (ins[0]) ins[0].focus(); }
 // Abajo del horario del mail: con varios turnos por día, cada uno recibe el suyo.
+// 1-dic (Thomas: "esto lo sacaría, el mail sale desde Turnos"): en un evento con turnos de la grilla (Externos o España),
+// la sección "Para el mail de confirmación" no va; el aviso con los turnos sale desde Turnos, con el monto de cada turno.
+function cvMailSeccion() {
+  const s = document.getElementById("cvSecMail"); if (!s) return;
+  s.style.display = !cvEsArena() && convTurnos.some(t => t.nombre) ? "none" : "";
+}
 function cvNotaHorario() {
   const n = document.getElementById('cvHorarioNota'); if (!n) return;   // (1-dic: la nota se sacó; queda por si vuelve)
   const porDia = {}; convTurnos.forEach(t => { porDia[t.fecha] = (porDia[t.fecha] || 0) + 1; });
@@ -10773,7 +10780,7 @@ function cvPintarSegs() {
   document.querySelectorAll('#cvAreaSeg button').forEach(b => { b.classList.toggle('on', b.dataset.v === area); b.setAttribute('aria-pressed', b.dataset.v === area); });
   document.querySelectorAll('#cvEmpSeg button').forEach(b => { b.classList.toggle('on', b.dataset.v === emp); b.setAttribute('aria-pressed', b.dataset.v === emp); });
   document.getElementById('cEmpresaFila').style.display = area === 'espana' ? 'none' : '';
-  renderCvTurnos(); cvNotaHorario();
+  renderCvTurnos(); cvNotaHorario(); cvMailSeccion();
 }
 function cvModo(nueva) {
   document.getElementById('cvGuardarBtn').textContent = nueva ? 'Crear convocatoria' : 'Guardar cambios';
@@ -11361,7 +11368,7 @@ function tgGrillaHTML(c) {
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
   const cab = '<div></div>' + g.dias.map(d => `<div class="tg-dh">${e(tgDia(d))}</div>`).join('');
-  const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b><span>${e(tgDuracion(f))}</span></button>` + g.dias.map((d, i) => {
+  const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span></button>` + g.dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
     const en = delConv.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').sort((a, b) => (asignacionesDe(a)[t.id] === 'confirmado' ? 0 : 1) - (asignacionesDe(b)[t.id] === 'confirmado' ? 0 : 1));
@@ -11628,7 +11635,9 @@ function tgSemHTML(per) {
   const s = per && evaluacionesDe(per.id) ? calcSemaforo(per.id) : 0, prom = per ? promedioDe(per.id) : null;
   return s ? ` <span class="sem sem-${s}" title="Semáforo ${s}${prom != null ? ' · promedio ' + prom.toFixed(1) + ' de 5' : ''}">${s}</span>${prom != null ? '<span class="tg-prom">' + prom.toFixed(1) + '</span>' : ''}` : '';
 }
-function tgVerFicha(id) { if (typeof dispVerPersona === 'function') dispVerPersona(id); }
+// Al tocar la persona se cierra lo que estaba abierto (la tarjeta o la ventana con filtros) y se abre su ficha (1-dic, Thomas:
+// "tocás la persona y sigue abierta la ventana, tendría que cerrarse").
+function tgVerFicha(id) { tgCerrarPop(); const m = document.getElementById('mTgElegir'); if (m && m.style.display !== 'none') closeM('mTgElegir'); if (typeof dispVerPersona === 'function') dispVerPersona(id); }
 // La ventana completa: todos los que pueden ese turno, con filtros.
 let tgElegirSlotId = null;
 function tgAbrirElegir() {
