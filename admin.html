@@ -1218,6 +1218,7 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-pill.os{background:var(--tg-azul);color:#fff}
 .tg-pill.warn{background:#FFF4E5;color:#9A3412}
 .tg-aviso{background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;border-radius:8px;padding:8px 11px;font-size:12.5px;margin-bottom:12px}
+.tg-mails{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:6px}.tg-mails th,.tg-mails td{padding:7px 9px;border-bottom:1px solid var(--tg-linea);text-align:left;vertical-align:top;line-height:1.4}.tg-mails th{font-size:11px;color:var(--tg-gris);font-weight:600;text-transform:uppercase;letter-spacing:.3px}.tg-mails td b{font-weight:600}.tg-est{cursor:default}.tg-est:hover{border-color:transparent}.tg-mails-h{margin:18px 0 8px;font-size:13.5px;font-weight:600;color:var(--tg-tinta)}.tg-ley-fila{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 0 6px}.tg-mails-acc{margin-left:auto;display:flex;gap:12px;align-items:center}
 .tg-gris{color:var(--tg-gris);font-size:12px;font-weight:400}
 .tg-vacio{color:var(--tg-gris);font-size:13px;padding:18px 4px;text-align:center}
 .tg-nota{font-size:13px;color:var(--tg-gris);margin-top:14px}
@@ -3887,7 +3888,7 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
@@ -11378,6 +11379,7 @@ async function openTurnosAcr() {
   showM('mTurnosAcr');
   await tgCargarDispo(c);
   renderTurnosAcr();
+  tgCargarMails(c);
   // Lo que confirman desde el celular aparece solo (cada 20 segundos, mientras la ventana está abierta).
   clearInterval(tgReloj); tgReloj = setInterval(tgRefrescar, 20000);
 }
@@ -11441,18 +11443,19 @@ async function tgRefrescar() {
       });
       if (JSON.stringify(antes) !== JSON.stringify(ahora)) { x.asignaciones = ahora; cambio = true; }
     });
+    if (tgVista === 'mails') tgCargarMails(c);
     // Sin pisar lo que se está escribiendo (un horario) ni la tarjeta abierta.
     if (cambio && !document.querySelector('.tg-hor-in') && document.getElementById('tgPop').style.display === 'none') renderTurnosAcr();
   } catch (_) {}
 }
 
-function tgIrA(v) { tgVista = v; tgCerrarPop(); renderTurnosAcr(); }
+function tgIrA(v) { tgVista = v; tgCerrarPop(); if (v === 'mails') tgCargarMails(); renderTurnosAcr(); }
 function renderTurnosAcr() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   const acr = /acredit/i.test(c.nombre || '') || tgTurnos(c).some(t => /operador/i.test(t.nombre || ''));
-  const titulo = { turnos: acr ? 'Turnos de acreditaciones' : 'Turnos', planilla: 'Planilla', presentismo: 'Presentismo', liquidacion: 'Liquidación' }[tgVista];
+  const titulo = { turnos: acr ? 'Turnos de acreditaciones' : 'Turnos', planilla: 'Planilla', mails: 'Mails', presentismo: 'Presentismo', liquidacion: 'Liquidación' }[tgVista];
   document.getElementById('tgTitulo').innerHTML = e(String(c.nombre || '').split(' — ')[0]) + ' · ' + titulo;
-  document.getElementById('tgTabs').innerHTML = [['turnos', 'Turnos'], ['planilla', 'Planilla'], ['presentismo', 'Presentismo'], ['liquidacion', 'Liquidación']]
+  document.getElementById('tgTabs').innerHTML = [['turnos', 'Turnos'], ['planilla', 'Planilla'], ['mails', 'Mails'], ['presentismo', 'Presentismo'], ['liquidacion', 'Liquidación']]
     .map(([k, t]) => `<button type="button" class="${tgVista === k ? 'on' : ''}" onclick="tgIrA('${k}')">${t}</button>`).join('');
   // Quién mira (en el video, la pastilla de arriba a la derecha): en el panel, RR. HH.
   document.getElementById('tgQuien').textContent = 'Vista de RRHH';
@@ -11460,6 +11463,7 @@ function renderTurnosAcr() {
   const faltaSql = asignacionesEnBase ? '' : '<div class="tg-aviso">Para asignar turnos falta correr <b>turnos-acreditaciones.sql</b> en Supabase.</div>';
   if (!tgTurnos(c).length) { el.innerHTML = '<div class="empty">Este evento todavía no tiene días. Cargalos en "Editar" (el calendario) y después armá los turnos acá.</div>'; return; }
   if (tgVista === 'planilla') { el.innerHTML = tgBusqHTML() + tgPlanillaHTML(c); tgAplicarBusq(); return; }
+  if (tgVista === 'mails') { el.innerHTML = faltaSql + tgBusqHTML() + tgMailsHTML(c); tgAplicarBusq(); return; }
   if (tgVista === 'presentismo') { el.innerHTML = faltaSql + tgPresentismoHTML(c); return; }
   if (tgVista === 'liquidacion') { el.innerHTML = tgLiquidacionHTML(c); return; }
   el.innerHTML = faltaSql + tgBusqHTML() + tgGrillaHTML(c);
@@ -11485,6 +11489,7 @@ function tgAplicarBusq() {
     el.classList.toggle('tg-hit', hit); el.classList.toggle('tg-dim', (activa || !!est) && !hit);
     if (hit && !primera && el.dataset.pid) primera = el;
   });
+  document.querySelectorAll('#tgCuerpo .tg-mails tr[data-pid]').forEach(tr => { tr.style.display = !activa || ids.has(tr.dataset.pid) ? '' : 'none'; });
   const res = document.getElementById('tgBusqRes'); if (!res) return;
   if (!activa) { res.innerHTML = est ? '<span class="tg-gris">Marcadas las tarjetas «' + e({ prop: 'Sin mail', falta: 'Mail enviado', conf: 'Confirmó', no: 'No puede', libre: 'Libre' }[est] || est) + '». Tocá la leyenda otra vez para sacar la marca.</span>' : ''; return; }
   // Qué turnos tiene cada persona encontrada (en este evento), en orden de fecha.
@@ -11996,6 +12001,7 @@ function tgMenu(ev, postId, slotId) {
   pop.innerHTML = `<div class="tg-pop-t">${e(tgNombreCorto(x))}</div>
     <div class="tg-pop-s">${e(t.nombre || 'Turno')} · ${e(tgDia(t.fecha))}${t.horario ? ' · ' + e(t.horario) : ''}</div>
     <div class="tg-pop-s"><b>${s === 'confirmado' ? 'Confirmado' : s === 'rechazado' ? 'No puede (avisó desde el mail)' : s === 'avisado' ? 'Mail enviado, falta confirmar' : 'Sin mail todavía'}</b>${s === 'confirmado' || s === 'rechazado' || conMail ? '' : ' · no tiene mail: avisale por WhatsApp'}</div>
+    ${tgMailLineaPop(x)}
     ${s !== 'confirmado' ? `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','confirmado')">✓ Confirmó por WhatsApp o en persona</button>` : `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','avisado')">Volver a «Falta confirmar»</button>`}
     ${conMail ? `<button type="button" class="tg-pop-b" onclick="tgAvisarUno('${postId}','${e(slotId)}')">✉ ${s === 'propuesto' ? 'Mandarle el aviso' : 'Reenviarle el aviso'}</button>` : ''}
     <button type="button" class="tg-pop-b" onclick="tgCambiar('${postId}','${e(slotId)}')">Cambiar por otra persona</button>
@@ -12203,8 +12209,10 @@ async function tgMandarAviso(x, c) {
     const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ from, to: [para], subject: 'Turnos · ' + c.nombre, html, text: texto }) });
     if (!res.ok) return 'error';
   } catch (_) { return 'error'; }
+  const tipo = ts.some(t => asignacionesDe(x)[t.id] === 'propuesto') ? 'aviso' : 'reenvio';
   const a = Object.assign({}, asignacionesDe(x)); ts.forEach(t => { if (a[t.id] === 'propuesto') a[t.id] = 'avisado'; });
   await tgGuardarAsig(x, a);
+  await tgRegistrarMail(x, c, para, ts, tipo);
   return 'ok';
 }
 // Los que tienen algún turno sin mail (propuesto) y los que lo recibieron y no respondieron (avisado, sin ninguno propuesto).
@@ -12241,6 +12249,82 @@ async function tgAvisarUno(postId, slotId) {
   const r = await tgMandarAviso(x, c), quien = tgPila(x), slot = slotId || null;
   tgAviso = r === 'ok' ? { slot, texto: 'Le avisamos a ' + quien + ' por mail' } : r === 'sin_mail' ? { slot, texto: quien + ' no tiene mail en la nómina', warn: true } : r === 'firma' ? { slot, texto: 'Falta correr turnos-acreditaciones.sql en Supabase', warn: true } : { slot, texto: 'No salió el aviso: probá de nuevo', warn: true };
   renderTurnosAcr();
+}
+// ── Historial de mails de turnos (1-dic, Thomas: "un historial de los mails enviados, ahí mismo, y un estado de los
+// mails: sin enviar, pendiente, confirmado…, como los contratos") ──
+// Cada mail que sale desde la grilla queda en turnos_mails (turnos-mails.sql); "lo abrió" es postulaciones.turnos_visto,
+// que registra confirmar_turno cuando la persona abre el link. Sin el SQL, el estado sale igual de la grilla.
+let tgMails = { convId: null, filas: [], sql: true, firma: '' };
+async function tgCargarMails(conv) {
+  const c = conv || convs.find(x => x.id === tgConvId); if (!c) return;
+  let filas = [], vistos = [], sql = true;
+  try {
+    const [rm, rv] = await Promise.all([
+      sb.from('turnos_mails').select('*').eq('conv_id', c.id).order('fecha', { ascending: false }).range(0, 999),
+      sb.from('postulaciones').select('id,turnos_visto').eq('conv_id', c.id)
+    ]);
+    if (rm.error || rv.error) sql = false; else { filas = rm.data || []; vistos = rv.data || []; }
+  } catch (_) { sql = false; }
+  const firma = JSON.stringify([c.id, sql, filas, vistos]);
+  if (firma === tgMails.firma) return;
+  vistos.forEach(r => { const x = posts.find(p => p.id === r.id); if (x) x.turnosVisto = r.turnos_visto || null; });
+  tgMails = { convId: c.id, filas, sql, firma };
+  if (tgConvId === c.id && tgVista === 'mails') renderTurnosAcr();
+}
+async function tgRegistrarMail(x, c, para, ts, tipo) {
+  const fila = { conv_id: c.id, postulacion_id: x.id, persona_id: x.personaId || null, email: para, turnos: ts.map(t => t.id), tipo, enviado_por: currentUserName || null };
+  // Directo (sin sbInsert): si falta el SQL, no hay que mostrar un error cada vez que sale un mail.
+  try { const { error } = await sb.from('turnos_mails').insert([fila]); if (error) { tgMails.sql = false; return; } } catch (_) { tgMails.sql = false; return; }
+  if (tgMails.convId === c.id) { tgMails.filas.unshift(Object.assign({ id: 'nuevo-' + Date.now(), fecha: new Date().toISOString() }, fila)); tgMails.firma = ''; }
+}
+function tgFechaHora(iso) { const d = new Date(iso); if (isNaN(d)) return ''; return d.getDate() + '/' + (d.getMonth() + 1) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+// Abrió el último mail (o el link, si no hay historial): si lo abrió antes del último envío, no cuenta.
+function tgVistoDe(x, m) { const v = x.turnosVisto; if (!v) return null; return (!m || Date.parse(v) >= Date.parse(m.fecha)) ? v : null; }
+function tgUltimoMail(x) { return tgMails.convId === tgConvId ? tgMails.filas.find(f => f.postulacion_id === x.id) || null : null; }
+const TG_MAIL_EST = { prop: 'Sin enviar', falta: 'Enviado', conf: 'Confirmó', no: 'No puede' };
+// El estado del mail de una persona en el evento, como los contratos: Sin enviar · Enviado (no lo abrió / lo abrió /
+// falta confirmar) · Confirmó (todos, o n de m) · No puede. Mira sus turnos de este evento.
+function tgEstadoMailDe(x, c) {
+  const a = asignacionesDe(x), vals = tgTurnos(c).map(t => a[t.id]).filter(Boolean), n = vals.length;
+  if (!n) return null;
+  const cnt = k => vals.filter(v => v === k).length, conf = cnt('confirmado'), rech = cnt('rechazado'), prop = cnt('propuesto'), avis = cnt('avisado');
+  const m = tgUltimoMail(x), visto = tgVistoDe(x, m), noPuede = rech ? rech + ' no puede' : '';
+  if (prop) return { k: 'prop', texto: 'Sin enviar', det: prop < n ? prop + ' de ' + n + ' sin avisar' : '' };
+  if (rech === n) return { k: 'no', texto: 'No puede', det: n > 1 ? 'los ' + n + ' turnos' : '' };
+  if (!avis) return { k: 'conf', texto: rech ? 'Confirmó ' + conf + ' de ' + n : 'Confirmó', det: noPuede };
+  if (conf) return { k: 'falta', texto: 'Confirmó ' + conf + ' de ' + n, det: (avis === 1 ? 'falta 1' : 'faltan ' + avis) + (noPuede ? ' · ' + noPuede : '') };
+  const como = !tgMails.sql ? 'falta confirmar' : visto ? 'lo abrió' : 'no lo abrió';
+  return { k: 'falta', texto: 'Enviado · ' + como, det: [visto ? tgFechaHora(visto) : '', noPuede].filter(Boolean).join(' · ') };
+}
+function tgMailLineaPop(x) {
+  const m = tgUltimoMail(x), v = tgVistoDe(x, m);
+  if (!m && !v) return '';
+  return `<div class="tg-pop-s">${m ? 'Último mail: ' + e(tgFechaHora(m.fecha)) + (m.enviado_por ? ' (' + e(m.enviado_por) + ')' : '') : 'Abrió el link'}${v ? (m ? ' · lo abrió ' : ' ') + e(tgFechaHora(v)) : ' · no lo abrió'}</div>`;
+}
+function tgTurnosTexto(x, c) {
+  const a = asignacionesDe(x);
+  const ts = tgTurnos(c).filter(t => a[t.id]).sort((p, q) => p.fecha.localeCompare(q.fecha) || tgOrdenFranja(p.franja || franjaDeHorario(p.horario)) - tgOrdenFranja(q.franja || franjaDeHorario(q.horario)));
+  const marca = { confirmado: ' ✓', rechazado: ' ✕', propuesto: ' (sin mail)', avisado: '' };
+  return ts.map(t => tgDia(t.fecha) + ' ' + (t.nombre || 'turno') + (marca[a[t.id]] || '')).join(' · ');
+}
+function tgMailsHTML(c) {
+  const aviso = tgMails.sql ? '' : '<div class="tg-aviso">Para el historial de mails y el «lo abrió» falta correr <b>turnos-mails.sql</b> en Supabase. Mientras tanto, el estado sale de la grilla.</div>';
+  const filas = posts.filter(x => x.convId === c.id).map(x => ({ x, est: tgEstadoMailDe(x, c) })).filter(f => f.est).sort((p, q) => tgNombreCorto(p.x).localeCompare(tgNombreCorto(q.x)));
+  const n = { prop: 0, falta: 0, conf: 0, no: 0 }; filas.forEach(f => n[f.est.k]++);
+  const pill = est => `<span class="tg-ley tg-est"><i class="${est.k}"></i>${e(est.texto)}${est.det ? ' <span class="tg-gris">' + e(est.det) + '</span>' : ''}</span>`;
+  const pastilla = tgAviso && !tgAviso.slot ? `<span class="tg-pill${tgAviso.warn ? ' warn' : ''}">${e(tgAviso.texto)}</span>` : '';
+  const resumen = `<div class="tg-ley-fila">${['prop', 'falta', 'conf', 'no'].map(k => `<span class="tg-ley tg-est"><i class="${k}"></i>${TG_MAIL_EST[k]} <b>${n[k]}</b></span>`).join('')}<span class="tg-mails-acc">${pastilla}${tgMailBotonesHTML(c)}</span></div>`;
+  const tabla = filas.length ? `<table class="tg-mails"><thead><tr><th>Persona</th><th>Turnos en este evento</th><th>Último mail</th><th>Lo abrió</th><th>Estado</th></tr></thead><tbody>${filas.map(f => {
+    const u = tgUltimoMail(f.x), per = personaPorId(f.x.personaId), mail = String((per && per.email) || '').trim(), v = tgVistoDe(f.x, u);
+    return `<tr data-pid="${e(f.x.personaId || '')}"><td><b>${e(tgNombreCorto(f.x))}</b><br><span class="tg-gris">${mail ? e(mail) : 'sin mail en la nómina'}</span></td><td>${e(tgTurnosTexto(f.x, c))}</td><td>${u ? e(tgFechaHora(u.fecha)) + '<br><span class="tg-gris">' + (u.tipo === 'reenvio' ? 'reenvío' : 'aviso') + (u.enviado_por ? ' · ' + e(u.enviado_por) : '') + '</span>' : '<span class="tg-gris">' + (tgMails.sql ? '—' : '') + '</span>'}</td><td>${v ? e(tgFechaHora(v)) : '<span class="tg-gris">—</span>'}</td><td>${pill(f.est)}</td></tr>`;
+  }).join('')}</tbody></table>` : '<div class="empty">Todavía no hay nadie asignado a un turno.</div>';
+  const nom = id => { const t = tgSlot(c, id); return t ? tgDia(t.fecha) + ' ' + (t.nombre || 'turno') : 'turno borrado'; };
+  const hist = tgMails.filas.length ? `<table class="tg-mails"><thead><tr><th>Cuándo</th><th>A quién</th><th>Qué</th><th>Turnos del mail</th><th>Quién lo mandó</th></tr></thead><tbody>${tgMails.filas.slice(0, 300).map(u => {
+    const x = posts.find(p => p.id === u.postulacion_id);
+    return `<tr data-pid="${e((x && x.personaId) || u.persona_id || '')}"><td>${e(tgFechaHora(u.fecha))}</td><td><b>${e(x ? tgNombreCorto(x) : 'Ya no está en el evento')}</b><br><span class="tg-gris">${e(u.email || '')}</span></td><td>${u.tipo === 'reenvio' ? 'Reenvío' : 'Aviso'}</td><td>${(Array.isArray(u.turnos) ? u.turnos : []).map(id => e(nom(id))).join(' · ')}</td><td>${e(u.enviado_por || '')}</td></tr>`;
+  }).join('')}</tbody></table>${tgMails.filas.length > 300 ? '<div class="tg-gris">Se ven los últimos 300 envíos.</div>' : ''}`
+    : `<div class="empty">${tgMails.sql ? 'Todavía no hay envíos registrados: el historial arranca con el próximo mail que salga desde acá.' : 'Sin el SQL no se guarda el historial.'}</div>`;
+  return aviso + resumen + '<h4 class="tg-mails-h">Estado por persona</h4>' + tabla + '<h4 class="tg-mails-h">Historial de envíos</h4>' + hist;
 }
 async function exportPresentes() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
