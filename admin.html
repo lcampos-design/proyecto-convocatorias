@@ -2423,8 +2423,21 @@ tr:hover td{background:#f9f9fb}
       <div class="fg"><label>Filtrar por área</label><select class="fi" id="masAreaF"><option value="">Todas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
       <div class="fg"><label>Filtrar por estado</label><select class="fi" id="masStF"><option value="">Todos</option><option value="pendiente">Pendiente</option><option value="contactado">Contactado</option><option value="confirmado">Confirmado</option></select></div>
     </div>
+    <div class="frow">
+      <div class="fg"><label>Feedback</label><select class="fi" id="masSemF"></select></div>
+      <div class="fg"><label>Le interesa</label><select class="fi" id="masIntF"></select></div>
+    </div>
+    <div class="frow">
+      <div class="fg"><label>Ocupó</label><select class="fi" id="masOcuF"></select></div>
+      <div class="fg"><label>Posición</label><select class="fi" id="masPosF"></select></div>
+    </div>
+    <div class="frow">
+      <div class="fg"><label>Localidad</label><select class="fi" id="masZonaF"></select></div>
+      <div class="fg"><label>Etiqueta</label><select class="fi" id="masTagF"><option value="">Todas</option></select></div>
+    </div>
     <div class="fg"><label>Buscar nombre</label><input type="text" class="fi" id="masNomF" placeholder="Filtrar por nombre..."></div>
-    <div style="font-size:13px;color:#6b7280;margin-bottom:8px">Cupos libres: <strong id="masLibres">0</strong></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:-4px 0 10px"><input type="checkbox" class="cb" id="masRecF"> Sólo recomendados (★)</label>
+    <div style="font-size:13px;color:#6b7280;margin-bottom:8px">Cupos libres: <strong id="masLibres">0</strong> · entran primero los recomendados y los de mejor feedback</div>
     <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;padding:10px 14px;font-size:13px;margin-bottom:14px">
       <div style="color:#9ca3af;font-size:11px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Resultado del filtro</div>
       <span id="masResumen" style="font-weight:500;color:#111827">0 personas coinciden</span><br>
@@ -12964,18 +12977,51 @@ async function confirmPicker(estado) {
 }
 
 // ── MASIVA ──
-function openMasiva() { const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return; document.getElementById('masAreaF').value = ''; document.getElementById('masStF').value = ''; document.getElementById('masNomF').value = ''; const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length); document.getElementById('masLibres').textContent = libres; updateMasivaPreview(); showM('mMasiva'); }
-function updateMasivaPreview() { const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return; const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length); document.getElementById('masLibres').textContent = libres; const af = document.getElementById('masAreaF').value, sf = document.getElementById('masStF').value, q = document.getElementById('masNomF').value.toLowerCase().trim(); const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean)); const match = people.filter(x => { if (alreadyIn.has(x.id)) return false; if (af && x.area !== af) return false; if (sf && x.estado !== sf) return false; if (q && !x.nombre.toLowerCase().includes(q)) return false; return true; }); document.getElementById('masResumen').textContent = `${match.length} personas coinciden`; document.getElementById('masAviso').textContent = match.length > libres ? `Solo se asignarán las primeras ${libres} (límite de cupos).` : match.length > 0 ? `Se asignarán ${Math.min(match.length, libres)} personas.` : libres === 0 ? 'El puesto ya está completo.' : ''; }
-document.addEventListener('change', ev => { if (['masAreaF', 'masStF'].includes(ev.target.id)) updateMasivaPreview(); });
+function openMasiva() { const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return; document.getElementById('masAreaF').value = ''; document.getElementById('masStF').value = ''; document.getElementById('masNomF').value = '';
+  // Los mismos filtros de la nómina (1-dic): las opciones salen de sus selects.
+  const copiar = (de, a, primera) => { const s = document.getElementById(de), d = document.getElementById(a); if (!s || !d) return; d.innerHTML = s.innerHTML; if (primera) d.options[0].textContent = primera; d.value = ''; };
+  copiar('nomSemFilter', 'masSemF', 'Todos'); copiar('nomOcupoFilter', 'masOcuF', 'Todos'); copiar('nomPosFilter', 'masPosF', 'Todas'); copiar('nomZonaFilter', 'masZonaF', 'Todas');
+  if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('masIntF', people.map(puestoDePersona), 'Todos'); document.getElementById('masIntF').value = ''; }
+  document.getElementById('masTagF').innerHTML = '<option value="">Todas</option><option value="_probar">A probar en este puesto</option>' + listaEtiquetas().filter(t => !esProbar(t.nombre)).map(t => `<option value="${e(t.nombre)}">${e(t.nombre)} (${t.n})</option>`).join('');
+  document.getElementById('masTagF').value = ''; document.getElementById('masRecF').checked = false; const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length); document.getElementById('masLibres').textContent = libres; updateMasivaPreview(); showM('mMasiva'); }
+// Los de la nómina que pasan los filtros de la ventana, sin los que ya están en el puesto, ordenados: recomendados,
+// mejor feedback (promedio), después por nombre.
+function masivaFiltrados() {
+  const c = convs.find(x => x.id === currentConvId), puestoNom = (((c || {}).puestos || []).find(x => x.id === currentPuestoId) || {}).nombre || '';
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), posF = v('masPosF'), zonaF = v('masZonaF'), tagF = v('masTagF'), rec = !!(document.getElementById('masRecF') || {}).checked;
+  const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
+  const probarAca = p => aProbarEnPuesto(p, puestoNom, (c || {}).area).length > 0;
+  // El feedback como en la nómina: el semáforo de la ficha, si tiene o no, y el promedio 4 o más.
+  const fbDe = ['con', 'sin', 'p4'].includes(semF) ? (() => { const m = new Map(); feedbacks.forEach(x => { const r = m.get(x.persona_id) || { n: 0, s: 0, k: 0 }; r.n++; const pr = promedioFb(x); if (pr != null) { r.s += pr; r.k++; } m.set(x.persona_id, r); }); return m; })() : null;
+  return people.filter(x => {
+    if (alreadyIn.has(x.id) || x.out_flag) return false;
+    if (af && x.area !== af) return false;
+    if (sf && x.estado !== sf) return false;
+    if (q && !x.nombre.toLowerCase().includes(q)) return false;
+    if (/^[123]$/.test(semF) && String(x.semaforo || 1) !== semF) return false;
+    if (fbDe) { const r = fbDe.get(x.id); if (semF === 'con' && !r) return false; if (semF === 'sin' && r) return false; if (semF === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
+    if (intF && !puestosDeSol(puestoDePersona(x)).includes(intF)) return false;
+    if (ocuF) { const oc = ocupadosVista(x).map(z => z.nombre); if (ocuF === '_nunca' ? oc.length : !oc.includes(ocuF)) return false; }
+    if (posF === '_sin' && posicionesDe(x).length) return false;
+    if (posF && posF.startsWith('probar:')) { if (!aProbarDe(x).includes(posF.slice(7))) return false; }
+    else if (posF && posF !== '_sin' && !posicionesDe(x).includes(posF)) return false;
+    if (zonaF === '_sin' && zonaDe(x)) return false;
+    if (zonaF && zonaF !== '_sin' && zonaDe(x) !== zonaF) return false;
+    if (tagF === '_probar' ? !probarAca(x) : tagF && !(x.etiquetas || []).some(t => String(t).toLowerCase() === tagF.toLowerCase())) return false;
+    if (rec && !x.recomendado) return false;
+    return true;
+  }).sort((a, b) => ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((promedioDe(b.id) ?? -1) - (promedioDe(a.id) ?? -1)) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
+}
+function updateMasivaPreview() { const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return; const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length); document.getElementById('masLibres').textContent = libres; const match = masivaFiltrados(); document.getElementById('masResumen').textContent = `${match.length} personas coinciden`; document.getElementById('masAviso').textContent = match.length > libres ? `Solo se asignarán las primeras ${libres} (límite de cupos).` : match.length > 0 ? `Se asignarán ${Math.min(match.length, libres)} personas.` : libres === 0 ? 'El puesto ya está completo.' : ''; }
+document.addEventListener('change', ev => { if (['masAreaF', 'masStF', 'masSemF', 'masIntF', 'masOcuF', 'masPosF', 'masZonaF', 'masTagF', 'masRecF'].includes(ev.target.id)) updateMasivaPreview(); });
 document.addEventListener('input', ev => { if (ev.target.id === 'masNomF') updateMasivaPreview(); });
 
 async function doMasiva() {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
   const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length);
   if (libres === 0) { toast('No hay cupos libres'); return; }
-  const af = document.getElementById('masAreaF').value, sf = document.getElementById('masStF').value, q = document.getElementById('masNomF').value.toLowerCase().trim();
-  const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
-  const match = people.filter(x => { if (alreadyIn.has(x.id)) return false; if (af && x.area !== af) return false; if (sf && x.estado !== sf) return false; if (q && !x.nombre.toLowerCase().includes(q)) return false; return true; }).slice(0, libres);
+  const match = masivaFiltrados().slice(0, libres);
   if (!match.length) { toast('Ninguna persona coincide'); return; }
   // El mismo bloqueo que al agregar de a uno: un documento en dos puestos el
   // mismo día es un problema real el día del show. Acá se los deja afuera y
