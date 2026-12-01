@@ -1361,6 +1361,10 @@ button.cn-nom:hover{text-decoration:underline;text-underline-offset:3px}
 .turno-chip{font-size:12px;font-weight:600;background:#fff;border:1.5px solid var(--r-line);color:var(--r-muted);border-radius:999px;padding:5px 12px;cursor:pointer;font-family:inherit;white-space:nowrap}
 .turno-chip:hover{border-color:#a1a1aa}
 .turno-chip.on{background:var(--r-ink);border-color:var(--r-ink);color:#fff}
+.turno-chip .tc-n{font-weight:400;opacity:.75;margin-left:4px}
+.turno-chip.chico{padding:3px 10px;font-size:11.5px}
+.lista-subturnos{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;padding-top:4px;font-size:12px;color:var(--r-muted)}
+.lista-nota{font-size:11px;color:var(--r-muted);flex-basis:100%}
 /* Pasar lista por posición: una pestaña por puesto, con su cuenta. */
 .lista-puestos{display:flex;gap:6px;flex-wrap:wrap;padding:8px 0 2px;border-top:1px solid var(--r-line2);margin-top:6px}
 .puesto-chip{font-size:12px;font-weight:600;background:#fff;border:1.5px solid var(--r-line);color:var(--r-ink2);border-radius:8px;padding:6px 12px;cursor:pointer;font-family:inherit;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
@@ -2737,10 +2741,10 @@ tr:hover td{background:#f9f9fb}
 <div class="modal-bg" id="mTurnosWa" style="display:none" onclick="bgClose('mTurnosWa',event)">
   <div class="modal" style="max-width:640px">
     <div class="modal-title"><span>Turnos para WhatsApp</span><button class="mclose" onclick="closeM('mTurnosWa')">✕</button></div>
-    <div style="font-size:12px;color:var(--r-muted);margin:-6px 0 12px">Un texto por fecha, con el horario y la gente de cada puesto (los aprobados y confirmados), para pegar en el grupo interno. Sin CUIL, teléfono ni mail.</div>
+    <div style="font-size:12px;color:var(--r-muted);margin:-6px 0 12px">Un texto por día, con cada turno, su horario y quién va (o la gente de cada puesto), para pegar en el grupo interno. Sin CUIL, teléfono ni mail.</div>
     <div class="frow">
-      <div class="fg"><label>Fecha</label><select class="fi" id="twaSlot" onchange="renderTurnosWa()"></select></div>
-      <div class="fg"><label>Qué va</label><select class="fi" id="twaModo" onchange="renderTurnosWa()"><option value="todos">Todos los puestos</option><option value="resumen">Sólo cuántos por puesto</option></select></div>
+      <div class="fg"><label>Día</label><select class="fi" id="twaSlot" onchange="renderTurnosWa()"></select></div>
+      <div class="fg"><label>Qué va</label><select class="fi" id="twaModo" onchange="renderTurnosWa()"><option value="todos">Quién va en cada turno</option><option value="resumen">Sólo cuántos</option></select></div>
     </div>
     <textarea class="fi" id="twaTexto" style="height:300px;font-family:inherit;font-size:13px" spellcheck="false"></textarea>
     <div class="ma">
@@ -2791,7 +2795,7 @@ tr:hover td{background:#f9f9fb}
       <span style="font-size:11px;color:#6b7280;margin-left:auto">Arrastrá el mouse por las filas para seleccionar varias</span>
     </div>
     <div class="post-table-wrap"><table>
-      <thead><tr><th>Nombre</th><th style="width:150px">Puesto</th><th style="width:210px">En este turno</th></tr></thead>
+      <thead><tr><th>Nombre</th><th style="width:150px">Puesto</th><th style="width:170px" id="listaThTurno">Turno · horario</th><th style="width:210px">Este día</th></tr></thead>
       <tbody id="listaTbody"></tbody>
     </table></div>
   </div>
@@ -2809,7 +2813,7 @@ tr:hover td{background:#f9f9fb}
       <code style="font-size:11px;color:#534AB7;font-family:inherit;font-variant-numeric:tabular-nums">cuil,asistencia<br>27123456780,P<br>20123456789,P<br>30987654321,</code>
     </div>
     <div class="fg">
-      <label>¿De qué turno es esta planilla?</label>
+      <label>¿De qué día es esta planilla?</label>
       <select class="fi" id="asistenciaSlot"></select>
     </div>
     <div class="fg">
@@ -10686,7 +10690,11 @@ function aplicarTurnosATodas() {
   const viejos = convTurnos.slice(), usadosId = new Set(), nuevos = [];
   fechasUnicas.forEach(f => filas.forEach((x, i) => {
     let ant = viejos.find(t => t.fecha === f && t.nombre && hiNorm(t.nombre) === hiNorm(x.nombre) && !usadosId.has(t.id));
-    if (!ant && i === 0) ant = viejos.find(t => t.fecha === f && !t.nombre && !usadosId.has(t.id));
+    // Los turnos viejos sin nombre ("TM: 07:00 a 16:00", uno por renglón): el del mismo horario; si ninguno coincide con
+    // ninguna fila, en orden. Así conservan su id y no se pierde la disponibilidad que marcó la gente.
+    const sinNombre = viejos.filter(t => t.fecha === f && !t.nombre && !usadosId.has(t.id));
+    const mismoH = (t, y) => { const hv = hiNorm(t.horario || ''); return !!hv && (hv === hiNorm(y.horario) || hv === hiNorm(y.nombre + ': ' + y.horario) || hv === hiNorm(y.nombre)); };
+    if (!ant) ant = sinNombre.find(t => mismoH(t, x)) || (sinNombre.some(t => filas.some(y => mismoH(t, y))) ? null : sinNombre[0]);
     if (ant) usadosId.add(ant.id);
     // Sin franja: con franja en todos, la página para anotarse pasa a la de acreditaciones del mes. La grilla la saca
     // del horario cuando la necesita (franjaDeHorario).
@@ -10840,7 +10848,8 @@ function renderGestList() {
 // El presente se guarda por turno, no por convocatoria: un show de varias
 // fechas se paga por jornada, así que marcar una sola vez "vino" no alcanza.
 // La clave es el id del turno, el mismo que ya usa la ronda de disponibilidad.
-let listaSlotId = null;
+let listaSlotId = null;   // dentro de un día sin grilla con varios turnos (los viejos "TM: 07:00 a 16:00"), cuál
+let listaFecha = null;    // el día que se está pasando (1-dic: la lista va por día, no por turno)
 
 function presentesDe(post) { return (post && post.presentes && typeof post.presentes === 'object') ? post.presentes : {}; }
 
@@ -10858,10 +10867,10 @@ function openPasarLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const slots = slotsDe(c);
   if (!slots.length) { toast('La convocatoria no tiene fechas cargadas'); return; }
-  // Arranca en el turno de hoy; si no hay, en el próximo; si ya pasaron todos, en el último.
-  const hoy = hoyLocalISO();
-  const elegido = slots.filter(x => x.fecha === hoy)[0] || slots.filter(x => x.fecha >= hoy)[0] || slots[slots.length - 1];
-  listaSlotId = elegido.id;
+  // Arranca en el día de hoy; si no hay, en el próximo; si ya pasaron todos, en el último.
+  const dias = [...new Set(slots.map(s => s.fecha))].sort(), hoy = hoyLocalISO();
+  listaFecha = dias.find(f => f === hoy) || dias.find(f => f >= hoy) || dias[dias.length - 1];
+  listaSlotId = null;
   document.getElementById('listaSrch').value = '';
   document.getElementById('listaEstadoFilter').value = '';
   document.getElementById('listaTitle').textContent = 'Pasar lista — ' + c.nombre;
@@ -10888,31 +10897,61 @@ function listaDelPuesto() {
   if (listaPuestoId === '_sin') return todos.filter(x => !(c?.puestos || []).some(p => p.id === x.puestoId));
   return todos.filter(x => x.puestoId === listaPuestoId);
 }
+// Las filas del día: con la grilla de Turnos, una por persona y turno al que está asignada (o con presente marcado);
+// sin grilla, los convocados una vez, con el turno elegido (si el día tiene varios) o el único del día.
+function listaFilasDia() {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !listaFecha) return [];
+  const turnos = twaTurnosDelDia(c, listaFecha), conv = listaConvocados();
+  if (turnos.some(t => t.nombre)) {
+    const out = [];
+    turnos.filter(t => t.nombre).forEach(t => conv.forEach(x => { const a = asignacionesDe(x)[t.id]; if ((a && a !== 'rechazado') || presentesDe(x)[t.id]) out.push({ x, t }); }));
+    return out;
+  }
+  const t = turnos.find(z => z.id === listaSlotId) || turnos[0]; if (!t) return [];
+  return conv.map(x => ({ x, t }));
+}
+const listaClave = en => en.x.id + '|' + en.t.id;
+function listaFilasPuesto() {
+  const c = convs.find(x => x.id === currentConvId), todas = listaFilasDia();
+  if (!listaPuestoId) return todas;
+  if (listaPuestoId === '_sin') return todas.filter(en => !(c?.puestos || []).some(p => p.id === en.x.puestoId));
+  return todas.filter(en => en.x.puestoId === listaPuestoId);
+}
 function renderLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const slots = slotsDe(c);
+  const slots = slotsDe(c), dias = [...new Set(slots.map(s => s.fecha))].sort();
   const puestoDe = id => ((c.puestos || []).filter(p => p.id === id)[0] || {}).nombre || '';
+  if (!dias.includes(listaFecha)) listaFecha = dias[0];
+  const turnos = twaTurnosDelDia(c, listaFecha), grilla = turnos.some(t => t.nombre);
+  // Los días; y, en un día sin grilla con varios turnos, cuál (no hay a quién asignar a cada uno: se elige el turno).
+  const nT = f => slots.filter(s => s.fecha === f).length;
+  let chips = dias.map(f => `<button class="turno-chip${f === listaFecha ? ' on' : ''}" onclick="elegirDiaLista('${e(f)}')">${fmtFecha(f)}${nT(f) > 1 ? ' <span class="tc-n">' + nT(f) + ' turnos</span>' : ''}</button>`).join('');
+  if (!grilla && turnos.length > 1) {
+    if (!turnos.some(t => t.id === listaSlotId)) listaSlotId = turnos[0].id;
+    chips += '<div class="lista-subturnos"><span>Turno:</span>' + turnos.map(t => `<button class="turno-chip chico${t.id === listaSlotId ? ' on' : ''}" onclick="elegirTurnoLista('${e(t.id)}')">${e(t.horario || t.nombre || 'Turno')}</button>`).join('')
+      + '<span class="lista-nota">Para que cada persona tenga su turno, editá la convocatoria y en «¿Más de un turno por día?» tocá Aplicar a todos los días.</span></div>';
+  } else listaSlotId = null;
+  document.getElementById('listaTurnos').innerHTML = chips;
 
-  document.getElementById('listaTurnos').innerHTML = slots.map(sl => `<button class="turno-chip${sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${e(sl.id)}')">${fmtFecha(sl.fecha)}${sl.nombre ? ' · ' + e(sl.nombre) : ''}${sl.horario ? ' · ' + e(sl.horario) : ''}</button>`).join('');
-
-  // Las pestañas por puesto, con presentes/total en este turno.
-  const convocados = listaConvocados();
-  const cuenta = lista => { const p = lista.filter(x => presentesDe(x)[listaSlotId] === 'presente').length; return { p, t: lista.length, marcados: lista.filter(x => presentesDe(x)[listaSlotId]).length }; };
-  const chip = (id, nombre, lista) => { const n = cuenta(lista); return `<button class="puesto-chip${listaPuestoId === id ? ' on' : ''}${n.t && n.marcados === n.t ? ' listo' : ''}" onclick="elegirPuestoLista('${e(id)}')" title="${n.p} presentes de ${n.t} en este turno">${e(nombre)} <span class="pc-n">${n.p}/${n.t}</span></button>`; };
-  const sinPuesto = convocados.filter(x => !(c.puestos || []).some(p => p.id === x.puestoId));
-  document.getElementById('listaPuestos').innerHTML = chip('', 'Todos', convocados)
-    + (c.puestos || []).map(p => chip(p.id, p.nombre, convocados.filter(x => x.puestoId === p.id))).join('')
+  // Las pestañas por puesto, con presentes/total en este día.
+  const todas = listaFilasDia();
+  const marcaDe = en => presentesDe(en.x)[en.t.id] || '';
+  const cuenta = lista => ({ p: lista.filter(en => marcaDe(en) === 'presente').length, t: lista.length, marcados: lista.filter(marcaDe).length });
+  const chip = (id, nombre, lista) => { const n = cuenta(lista); return `<button class="puesto-chip${listaPuestoId === id ? ' on' : ''}${n.t && n.marcados === n.t ? ' listo' : ''}" onclick="elegirPuestoLista('${e(id)}')" title="${n.p} presentes de ${n.t} en este día">${e(nombre)} <span class="pc-n">${n.p}/${n.t}</span></button>`; };
+  const sinPuesto = todas.filter(en => !(c.puestos || []).some(p => p.id === en.x.puestoId));
+  document.getElementById('listaPuestos').innerHTML = chip('', 'Todos', todas)
+    + (c.puestos || []).map(p => chip(p.id, p.nombre, todas.filter(en => en.x.puestoId === p.id))).join('')
     + (sinPuesto.length ? chip('_sin', 'Sin puesto', sinPuesto) : '');
 
-  const todos = listaDelPuesto();
-  const pres = todos.filter(x => presentesDe(x)[listaSlotId] === 'presente').length;
-  const aus = todos.filter(x => presentesDe(x)[listaSlotId] === 'ausente').length;
-  const sin = todos.length - pres - aus;
-  const sinAprobar = todos.filter(x => !esAprobado(x)).length;
+  const lista = listaFilasPuesto();
+  const pres = lista.filter(en => marcaDe(en) === 'presente').length;
+  const aus = lista.filter(en => marcaDe(en) === 'ausente').length;
+  const sin = lista.length - pres - aus;
+  const sinAprobar = lista.filter(en => !esAprobado(en.x)).length;
   const bt = document.getElementById('listaBtnTodos');
   if (bt) bt.textContent = '✓ ' + (sin ? sin + ' sin marcar → presentes' : 'Todos marcados') + (listaPuestoId ? ' (' + (listaPuestoId === '_sin' ? 'sin puesto' : puestoDe(listaPuestoId)) + ')' : '');
   document.getElementById('listaResumen').innerHTML =
-    `<span>${listaPuestoId ? e(listaPuestoId === '_sin' ? 'Sin puesto' : puestoDe(listaPuestoId)) : 'Convocados'} <strong>${todos.length}</strong></span>
+    `<span>${listaPuestoId ? e(listaPuestoId === '_sin' ? 'Sin puesto' : puestoDe(listaPuestoId)) : grilla ? 'Van este día' : 'Convocados'} <strong>${lista.length}</strong></span>
      <span class="lr-p">Presentes <strong>${pres}</strong></span>
      <span class="lr-a">Faltaron <strong>${aus}</strong></span>
      <span class="lr-s">Sin marcar <strong>${sin}</strong></span>` +
@@ -10921,39 +10960,47 @@ function renderLista() {
   const q = (document.getElementById('listaSrch').value || '').toLowerCase().trim();
   const qd = q.replace(/\D/g, '');
   const stF = document.getElementById('listaEstadoFilter').value;
-  const filas = todos.filter(x => {
-    const marca = presentesDe(x)[listaSlotId] || '';
+  const ordT = t => tgOrdenFranja(t.franja || franjaDeHorario(t.horario));
+  const filas = lista.filter(en => {
+    const marca = marcaDe(en);
     if (stF === '_sin' && marca) return false;
     if (stF && stF !== '_sin' && marca !== stF) return false;
     if (q) {
-      const pers = people.filter(p => p.id === x.personaId)[0];
-      const doc = normDoc((pers && pers.cuit) || x.cuit);
-      if (!(String(x.nombre || '').toLowerCase().indexOf(q) >= 0 || (qd && doc.indexOf(qd) >= 0))) return false;
+      const pers = people.filter(p => p.id === en.x.personaId)[0];
+      const doc = normDoc((pers && pers.cuit) || en.x.cuit);
+      if (!(String(en.x.nombre || '').toLowerCase().indexOf(q) >= 0 || (qd && doc.indexOf(qd) >= 0))) return false;
     }
     return true;
   }).sort((a, b) => {
-    const pa = puestoDe(a.puestoId), pb = puestoDe(b.puestoId);
+    // Por turno (mañana, tarde, noche), después por puesto y por nombre.
+    if (grilla && a.t.id !== b.t.id) return ordT(a.t) - ordT(b.t) || String(a.t.horario || '').localeCompare(String(b.t.horario || ''));
+    const pa = puestoDe(a.x.puestoId), pb = puestoDe(b.x.puestoId);
     if (pa !== pb) return pa.localeCompare(pb, 'es');
-    return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
+    return String(a.x.nombre || '').localeCompare(String(b.x.nombre || ''), 'es');
   });
 
+  const thT = document.getElementById('listaThTurno'); if (thT) thT.textContent = grilla ? 'Turno · horario' : 'Horario';
   const tbody = document.getElementById('listaTbody');
-  if (!filas.length) { tbody.innerHTML = `<tr><td colspan="3"><div class="empty">${todos.length ? 'Sin resultados para este filtro.' : listaPuestoId ? 'No hay nadie convocado en este puesto.' : 'Todavía no hay nadie aprobado en esta convocatoria.'}</div></td></tr>`; return; }
-  tbody.innerHTML = filas.map(x => {
+  if (!filas.length) { tbody.innerHTML = `<tr><td colspan="4"><div class="empty">${lista.length ? 'Sin resultados para este filtro.' : listaPuestoId ? 'No hay nadie convocado en este puesto.' : grilla ? 'Nadie asignado a los turnos de este día (se asignan en Turnos).' : 'Todavía no hay nadie aprobado en esta convocatoria.'}</div></td></tr>`; return; }
+  tbody.innerHTML = filas.map(en => {
+    const x = en.x, t = en.t, k = listaClave(en);
     const pers = people.filter(p => p.id === x.personaId)[0];
-    const marca = presentesDe(x)[listaSlotId] || '';
-    return `<tr class="${listaSel.has(x.id) ? 'sel' : ''}" data-id="${e(x.id)}" onmousedown="listaDragInicio(event,'${e(x.id)}')" onmouseenter="listaDragSobre('${e(x.id)}')">
-<td class="cn">${eN(x.nombre)}${pers && pers.out_flag ? ` <span class="out-badge"><i class="ic ic-prohibido"></i> OUT</span>` : ''}${x.confirmacion === 'no' ? ' <span class="lr-n" style="font-size:10px">avisó que no venía</span>' : ''}</td>
+    const marca = marcaDe(en);
+    const turno = grilla ? `<b>${e(t.nombre)}</b>${t.horario && t.horario !== t.nombre ? '<div class="lr-n" style="font-size:11px;white-space:nowrap">' + e(t.horario) + '</div>' : ''}` : e(t.horario || c.horario || '');
+    return `<tr class="${listaSel.has(k) ? 'sel' : ''}" data-id="${e(k)}" onmousedown="listaDragInicio(event,'${e(k)}')" onmouseenter="listaDragSobre('${e(k)}')">
+<td class="cn">${eN(x.nombre)}${pers && pers.out_flag ? ` <span class="out-badge"><i class="ic ic-prohibido"></i> OUT</span>` : ''}${x.confirmacion === 'no' ? ' <span class="lr-n" style="font-size:10px">avisó que no venía</span>' : ''}${grilla && asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'confirmado' ? ' <span class="lr-n" style="font-size:10px">falta confirmar</span>' : ''}</td>
 <td class="cm">${e(puestoDe(x.puestoId))}</td>
+<td class="cm">${turno}</td>
 <td style="white-space:nowrap">
-  <button class="pl-btn pl-p${marca === 'presente' ? ' on' : ''}" onclick="setPresente('${x.id}','presente')">Vino</button>
-  <button class="pl-btn pl-a${marca === 'ausente' ? ' on' : ''}" onclick="setPresente('${x.id}','ausente')">Faltó</button>
+  <button class="pl-btn pl-p${marca === 'presente' ? ' on' : ''}" onclick="setPresente('${x.id}','${e(t.id)}','presente')">Vino</button>
+  <button class="pl-btn pl-a${marca === 'ausente' ? ' on' : ''}" onclick="setPresente('${x.id}','${e(t.id)}','ausente')">Faltó</button>
 </td></tr>`;
   }).join('');
   listaSelBar();
 }
 
-function elegirTurno(id) { listaSlotId = id; renderLista(); }
+function elegirDiaLista(f) { listaFecha = f; listaSlotId = null; listaSel = new Set(); renderLista(); }
+function elegirTurnoLista(id) { listaSlotId = id; listaSel = new Set(); renderLista(); }
 
 // ── Seleccionar varias filas arrastrando (o tocando de a una) ──
 // Al apretar sobre una fila empieza: si estaba sin seleccionar, las filas por
@@ -10980,89 +11027,114 @@ function listaSelBar() {
   bar.style.display = listaSel.size ? 'flex' : 'none';
   const n = document.getElementById('listaSelN'); if (n) n.textContent = listaSel.size;
 }
-// "Vino" / "Faltó" / sin marca para todos los seleccionados, en este turno.
-async function listaMarcarSel(valor) {
-  if (!listaSlotId || !listaSel.size) return;
-  const elegidos = listaConvocados().filter(x => listaSel.has(x.id));
-  const filas = elegidos.map(x => {
-    const pr = Object.assign({}, presentesDe(x));
-    if (valor) pr[listaSlotId] = valor; else delete pr[listaSlotId];
-    x.presentes = pr;
-    x.asistencia = resumenAsistencia(pr);
-    return { id: x.id, presentes: pr, asistencia: x.asistencia };
-  });
-  listaSel.clear();
+// Guarda las marcas de varias filas (persona + turno) y, en los turnos de la grilla, manda o anula el contrato de la jornada.
+async function listaGuardarMarcas(entradas, valor) {
+  const porPost = new Map();
+  entradas.forEach(en => { const pr = porPost.get(en.x.id) || Object.assign({}, presentesDe(en.x)); if (valor) pr[en.t.id] = valor; else delete pr[en.t.id]; porPost.set(en.x.id, pr); });
+  const filas = [];
+  porPost.forEach((pr, id) => { const x = posts.find(p => p.id === id); if (!x) return; x.presentes = pr; x.asistencia = resumenAsistencia(pr); filas.push({ id, presentes: pr, asistencia: x.asistencia }); });
   renderLista();
-  try { await sbUpsert('postulaciones', filas); toast(filas.length + (valor === 'presente' ? ' marcados presentes' : valor === 'ausente' ? ' marcados como que faltaron' : ' sin marca')); } catch (_) { return; }
-  await tgContratosDe(elegidos, listaSlotId);
+  try { await sbUpsert('postulaciones', filas); } catch (_) { return false; }
+  const porTurno = new Map(); entradas.forEach(en => { (porTurno.get(en.t.id) || porTurno.set(en.t.id, []).get(en.t.id)).push(en.x); });
+  for (const [slotId, lista] of porTurno) await tgContratosDe(lista, slotId);
+  return true;
+}
+// "Vino" / "Faltó" / sin marca para todos los seleccionados, cada uno en su turno de este día.
+async function listaMarcarSel(valor) {
+  if (!listaSel.size) return;
+  const elegidos = listaFilasDia().filter(en => listaSel.has(listaClave(en)));
+  if (!elegidos.length) return;
+  if (await listaGuardarMarcas(elegidos, valor)) toast(elegidos.length + (valor === 'presente' ? ' marcados presentes' : valor === 'ausente' ? ' marcados como que faltaron' : ' sin marca'));
 }
 
-async function setPresente(postId, valor) {
+async function setPresente(postId, slotId, valor) {
   const post = posts.filter(x => x.id === postId)[0];
-  if (!post || !listaSlotId) return;
-  const pr = Object.assign({}, presentesDe(post)), antes = pr[listaSlotId] || '';
+  if (!post || !slotId) return;
+  const pr = Object.assign({}, presentesDe(post)), antes = pr[slotId] || '';
   // Volver a tocar el mismo botón lo deja sin marcar: equivocarse tiene vuelta atrás.
-  if (pr[listaSlotId] === valor) delete pr[listaSlotId]; else pr[listaSlotId] = valor;
+  if (pr[slotId] === valor) delete pr[slotId]; else pr[slotId] = valor;
   post.presentes = pr;
   post.asistencia = resumenAsistencia(pr);
   renderLista();
   try { await sbUpdate('postulaciones', postId, { presentes: pr, asistencia: post.asistencia }); } catch (_) { return; }
   // Un turno de la grilla de turnos: con la P sale el contrato de esa jornada (y sin la P, el que no firmó se anula).
-  if (antes === 'presente' || pr[listaSlotId] === 'presente') await tgContrato(post, listaSlotId);
+  if (antes === 'presente' || pr[slotId] === 'presente') await tgContrato(post, slotId);
 }
 
 async function listaTodosPresentes() {
-  if (!listaSlotId) return;
-  // Sólo los que todavía no tienen marca, del puesto elegido (o de todos):
-  // no pisa a quien ya marcaron que faltó.
-  const sinMarcar = listaDelPuesto().filter(x => !presentesDe(x)[listaSlotId]);
-  if (!sinMarcar.length) { toast('En este turno ya están todos marcados'); return; }
+  // Sólo los que todavía no tienen marca, del puesto elegido (o de todos): no pisa a quien ya marcaron que faltó.
+  const sinMarcar = listaFilasPuesto().filter(en => !presentesDe(en.x)[en.t.id]);
+  if (!sinMarcar.length) { toast('En este día ya están todos marcados'); return; }
   const c = convs.find(x => x.id === currentConvId);
   const donde = listaPuestoId ? ' de ' + (listaPuestoId === '_sin' ? 'sin puesto' : (((c?.puestos || []).find(p => p.id === listaPuestoId) || {}).nombre || '')) : '';
-  if (!confirm(`¿Marcar presentes a ${sinMarcar.length}${donde} que todavía no tienen marca en este turno?`)) return;
-  const filas = sinMarcar.map(x => {
-    const pr = Object.assign({}, presentesDe(x));
-    pr[listaSlotId] = 'presente';
-    x.presentes = pr;
-    x.asistencia = resumenAsistencia(pr);
-    return { id: x.id, presentes: pr, asistencia: x.asistencia };
-  });
-  renderLista();
-  try { await sbUpsert('postulaciones', filas); toast(filas.length + ' marcados presentes'); } catch (_) { return; }
-  await tgContratosDe(sinMarcar, listaSlotId);
+  if (!confirm(`¿Marcar presentes a ${sinMarcar.length}${donde} que todavía no tienen marca en este día?`)) return;
+  if (await listaGuardarMarcas(sinMarcar, 'presente')) toast(sinMarcar.length + ' marcados presentes');
 }
 
 // El Excel para los supervisores: los que van (aprobados y confirmados), con si confirmaron.
 // ── TURNOS PARA WHATSAPP (24-nov, Mercedes: "que se puedan descargar los turnos, horario y puesto, para mandar por
 // el grupo de WhatsApp interno") ── Un texto por fecha, con *negritas* de WhatsApp, la gente de cada puesto (los
 // aprobados y confirmados, como el Excel para supervisores) y nada de datos personales.
+// 1-dic (Thomas: "tendría que ser por fecha total, no por turno, y que aparezca qué persona va por turno, horario"):
+// se elige el DÍA (o todos) y el texto trae cada turno de ese día con su horario y quién va. Para todas las
+// acreditaciones y cualquier evento con la grilla de Turnos; sin grilla, como antes: la gente de cada puesto.
 function openTurnosWa() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const slots = slotsDe(c); if (!slots.length) { toast('La convocatoria no tiene fechas cargadas'); return; }
-  const hoy = hoyLocalISO(), elegido = slots.find(x => x.fecha === hoy) || slots.find(x => x.fecha >= hoy) || slots[slots.length - 1];
-  document.getElementById('twaSlot').innerHTML = slots.map(sl => `<option value="${e(sl.id)}"${sl.id === elegido.id ? ' selected' : ''}>${e(fmtFecha(sl.fecha))}${sl.nombre ? ' · ' + e(sl.nombre) : ''}${sl.horario ? ' · ' + e(sl.horario) : ''}</option>`).join('');
+  const dias = [...new Set(slots.map(s => s.fecha))].sort(), hoy = hoyLocalISO();
+  const elegido = dias.find(f => f === hoy) || dias.find(f => f >= hoy) || dias[dias.length - 1];
+  const nT = f => slots.filter(s => s.fecha === f).length;
+  document.getElementById('twaSlot').innerHTML = dias.map(f => `<option value="${e(f)}"${f === elegido ? ' selected' : ''}>${e(fmtFecha(f))}${nT(f) > 1 ? ' · ' + nT(f) + ' turnos' : ''}</option>`).join('')
+    + (dias.length > 1 ? '<option value="*">Todos los días (' + dias.length + ')</option>' : '');
   renderTurnosWa(); showM('mTurnosWa');
+}
+// Los turnos de un día en orden: mañana, tarde, noche (por la franja o por la hora de entrada) y por horario.
+function twaTurnosDelDia(c, f) {
+  const ord = s => tgOrdenFranja(s.franja || franjaDeHorario(s.horario));
+  return slotsDe(c).filter(s => s.fecha === f).map(s => Object.assign({}, tgSlot(c, s.id) || {}, s)).sort((a, b) => ord(a) - ord(b) || String(a.horario || '').localeCompare(String(b.horario || '')));
+}
+function twaDiaTexto(c, f, resumen) {
+  const nombreDe = x => { const p = personaPorId(x.personaId); return nombrePropio((p && p.nombre) || x.nombre || ''); };
+  const d = new Date(f + 'T12:00:00'), dia = isNaN(d) ? f : d.toLocaleDateString('es-AR', { weekday: 'long' }) + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
+  const turnos = twaTurnosDelDia(c, f), deGrilla = turnos.some(t => t.nombre);
+  const lineas = ['*' + dia.charAt(0).toUpperCase() + dia.slice(1) + '*' + (c.venue ? ' · ' + c.venue : ''), ''];
+  let total = 0;
+  if (deGrilla) {
+    // Cada turno con su horario y los asignados (sin los que avisaron que no pueden).
+    turnos.forEach(t => {
+      const gente = listaConvocados().filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').map(nombreDe).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
+      total += gente.length;
+      const cab = (t.nombre || 'Turno') + (t.horario && t.horario !== t.nombre ? ' · ' + t.horario : '');
+      if (resumen) { lineas.push('• ' + cab + ': ' + gente.length); return; }
+      lineas.push('*' + cab + '* (' + gente.length + ')');
+      if (gente.length) gente.forEach((n, i) => lineas.push((i + 1) + '. ' + n)); else lineas.push('Sin asignar');
+      lineas.push('');
+    });
+  } else {
+    // Sin la grilla: los aprobados de cada puesto, con el horario (o los horarios) del día.
+    const todos = listaConvocados().filter(esAprobado);
+    const hs = [...new Set(turnos.map(t => t.horario).filter(Boolean))];
+    lineas.splice(1, 0, 'Horario: ' + (hs.length ? hs.join(' / ') : (c.horario || 'a confirmar')));
+    const sectores = (c.puestos || []).map(p => ({ id: p.id, nombre: p.nombre }));
+    if (todos.some(x => !sectores.some(p => p.id === x.puestoId))) sectores.push({ id: null, nombre: 'Sin puesto' });
+    sectores.forEach(sec => {
+      const gente = todos.filter(x => sec.id ? x.puestoId === sec.id : !sectores.some(p => p.id && p.id === x.puestoId)).map(nombreDe).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
+      if (!gente.length) return;
+      total += gente.length;
+      if (resumen) { lineas.push('• ' + sec.nombre + ': ' + gente.length); return; }
+      lineas.push('*' + sec.nombre + ' (' + gente.length + ')*'); gente.forEach((n, i) => lineas.push((i + 1) + '. ' + n)); lineas.push('');
+    });
+  }
+  if (resumen) lineas.push('');
+  lineas.push('Total del día: ' + total);
+  return lineas.join('\n');
 }
 function textoTurnosWa() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return '';
-  const sl = slotsDe(c).find(x => x.id === document.getElementById('twaSlot').value) || slotsDe(c)[0]; if (!sl) return '';
-  const resumen = document.getElementById('twaModo').value === 'resumen';
-  // Un turno de la grilla de turnos: sólo los asignados a ese turno (no los del resto del evento).
-  const deGrilla = !!(tgSlot(c, sl.id) || {}).nombre;
-  const todos = listaConvocados().filter(x => deGrilla ? asignacionesDe(x)[sl.id] && asignacionesDe(x)[sl.id] !== 'rechazado' : esAprobado(x)), nombreDe = x => { const p = personaPorId(x.personaId); return nombrePropio((p && p.nombre) || x.nombre || ''); };
-  const d = new Date(sl.fecha + 'T12:00:00'), dia = isNaN(d) ? sl.fecha : d.toLocaleDateString('es-AR', { weekday: 'long' }) + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
-  const lineas = ['*' + String(c.nombre || '').toUpperCase() + '*', dia.charAt(0).toUpperCase() + dia.slice(1) + (c.venue ? ' · ' + c.venue : ''), (deGrilla ? 'Turno: ' + sl.nombre + ' · ' : '') + 'Horario: ' + (sl.horario || c.horario || 'a confirmar'), ''];
-  const sectores = (c.puestos || []).map(p => ({ id: p.id, nombre: p.nombre }));
-  if (todos.some(x => !sectores.some(p => p.id === x.puestoId))) sectores.push({ id: null, nombre: 'Sin puesto' });
-  sectores.forEach(sec => {
-    const gente = todos.filter(x => sec.id ? x.puestoId === sec.id : !sectores.some(p => p.id && p.id === x.puestoId)).map(nombreDe).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
-    if (!gente.length) return;
-    if (resumen) { lineas.push('• ' + sec.nombre + ': ' + gente.length); return; }
-    lineas.push('*' + sec.nombre + ' (' + gente.length + ')*'); gente.forEach((n, i) => lineas.push((i + 1) + '. ' + n)); lineas.push('');
-  });
-  if (resumen) lineas.push('');
-  lineas.push('Total: ' + todos.length);
-  return lineas.join('\n');
+  const v = document.getElementById('twaSlot').value, resumen = document.getElementById('twaModo').value === 'resumen';
+  const dias = [...new Set(slotsDe(c).map(s => s.fecha))].sort();
+  const elegidos = v === '*' ? dias : [dias.includes(v) ? v : dias[0]].filter(Boolean);
+  return ['*' + String(c.nombre || '').toUpperCase() + '*', ''].concat(elegidos.map(f => twaDiaTexto(c, f, resumen)).join('\n\n— — —\n\n')).join('\n');
 }
 function renderTurnosWa() { document.getElementById('twaTexto').value = textoTurnosWa(); }
 async function copiarTurnosWa() {
@@ -11072,7 +11144,7 @@ async function copiarTurnosWa() {
 }
 function bajarTurnosWa() {
   const c = convs.find(x => x.id === currentConvId) || {}, sl = document.getElementById('twaSlot');
-  const fecha = (slotsDe(c).find(x => x.id === sl.value) || {}).fecha || '';
+  const fecha = sl.value === '*' ? 'todos' : sl.value || '';
   bajarArchivo('turnos-' + String(c.nombre || 'show').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + (fecha ? '-' + fecha : '') + '.txt', new Blob([document.getElementById('twaTexto').value], { type: 'text/plain;charset=utf-8' }));
 }
 
@@ -11749,43 +11821,51 @@ async function exportPresentes() {
   const viandas = [todos.length].concat(TIPOS_VIANDA.map(([, v]) => todos.filter(x => alimentacionDe(x) === v).length),
     [todos.filter(x => /^Otra: /.test(alimentacionDe(x))).length, todos.filter(x => !alimentacionDe(x)).length]);
 
-  const hojas = slots.map(sl => {
-    const marca = x => ({ presente: 'P', ausente: 'A' })[presentesDe(x)[sl.id]] || '';
-    const asistencias = todos.filter(x => marca(x) === 'P').length;
-    const ausentes = todos.filter(x => marca(x) === 'A').length;
+  // Una hoja por día (1-dic). Con la grilla de Turnos, cada persona con su turno y horario; sin ella, como siempre.
+  const dias = [...new Set(slots.map(s => s.fecha))].sort();
+  const hojas = dias.map(f => {
+    const turnos = twaTurnosDelDia(c, f), grilla = turnos.some(t => t.nombre);
+    const entradas = grilla
+      ? [].concat(...turnos.filter(t => t.nombre).map(t => todos.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').map(x => ({ x, t }))))
+      : todos.map(x => ({ x, t: null }));
+    const marca = en => { const pr = presentesDe(en.x), v = (en.t ? [en.t.id] : turnos.map(z => z.id)).map(id => pr[id]).filter(Boolean); return v.includes('presente') ? 'P' : v.includes('ausente') ? 'A' : ''; };
+    const asistencias = entradas.filter(en => marca(en) === 'P').length;
+    const ausentes = entradas.filter(en => marca(en) === 'A').length;
+    const horarios = grilla ? turnos.filter(t => t.nombre).map(t => t.nombre + (t.horario ? ' ' + t.horario : '')).join(' · ') : [...new Set(turnos.map(t => t.horario).filter(Boolean))].join(' / ');
     const filas = [
-      ['PLANILLA DE PRESENTES', c.nombre || '', c.venue || '', fechaLinda(sl.fecha) + (sl.horario ? ' · ' + sl.horario : '')],
+      ['PLANILLA DE PRESENTES', c.nombre || '', c.venue || '', fechaLinda(f) + (horarios ? ' · ' + horarios : '')],
       [],
       ['PEDIDO', 'ASISTENCIAS', 'EXTRAS', 'AUSENTES'],
-      [pedido, asistencias, Math.max(0, asistencias - pedido), ausentes],
+      [grilla ? turnos.filter(t => t.nombre).reduce((s, t) => s + (Number(t.cupo) || 1), 0) : pedido, asistencias, Math.max(0, asistencias - (grilla ? turnos.filter(t => t.nombre).reduce((s, t) => s + (Number(t.cupo) || 1), 0) : pedido)), ausentes],
       [],
       ['VIANDAS'].concat(TIPOS_VIANDA.map(([t]) => t), ['OTRA', 'SIN DATO']),
       viandas,
       []
     ];
     const cabeceras = [2, 5]; // las filas de encabezado: los totales, las viandas y cada tabla por sector
-    // Una tabla por sector, en el orden en que están cargados los puestos.
+    // Una tabla por sector, en el orden en que están cargados los puestos; adentro, por turno y apellido.
     // Quien está aprobado sin puesto va al final, en "SIN PUESTO".
     const sectores = (c.puestos || []).map(p => ({ id: p.id, nombre: p.nombre }));
-    if (todos.some(x => !sectores.some(p => p.id === x.puestoId))) sectores.push({ id: null, nombre: 'Sin puesto' });
+    if (entradas.some(en => !sectores.some(p => p.id === en.x.puestoId))) sectores.push({ id: null, nombre: 'Sin puesto' });
+    const ordT = t => t ? tgOrdenFranja(t.franja || franjaDeHorario(t.horario)) : 0;
     sectores.forEach(sec => {
-      const gente = todos.filter(x => sec.id ? x.puestoId === sec.id : !sectores.some(p => p.id && p.id === x.puestoId))
-        .sort((a, b) => apellidoYNombre(a.nombre).apellido.localeCompare(apellidoYNombre(b.nombre).apellido, 'es'));
+      const gente = entradas.filter(en => sec.id ? en.x.puestoId === sec.id : !sectores.some(p => p.id && p.id === en.x.puestoId))
+        .sort((a, b) => ordT(a.t) - ordT(b.t) || String((a.t || {}).horario || '').localeCompare(String((b.t || {}).horario || '')) || apellidoYNombre(a.x.nombre).apellido.localeCompare(apellidoYNombre(b.x.nombre).apellido, 'es'));
       if (!gente.length) return;
       cabeceras.push(filas.length);
-      filas.push([String(sec.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELEFONO', 'CONFIRMÓ', 'PRESENTES', 'HORARIO', 'OBSERVACIÓN', 'BREAK', 'ALIMENTACIÓN', 'NUEVO']);
-      gente.forEach((x, i) => {
-        const pers = personaDe(x);
+      filas.push([String(sec.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELEFONO', 'CONFIRMÓ', 'PRESENTES'].concat(grilla ? ['TURNO'] : [], ['HORARIO', 'OBSERVACIÓN', 'BREAK', 'ALIMENTACIÓN', 'NUEVO']));
+      gente.forEach((en, i) => {
+        const x = en.x, pers = personaDe(x);
         const nm = apellidoYNombre(x.nombre || (pers && pers.nombre) || '');
         // 22-nov: a los nuevos el feedback es obligatorio (su primer show, o su primer mes en el área).
-        const nuevo = rotuloNuevo(trayectoriaDe(pers || { id: x.personaId || '', cuit: x.cuit || '' }, areaDeShow(c.area), sl.fecha, c.id));
-        filas.push([i + 1, nm.apellido, nm.nombre, (pers && pers.cuit) || x.cuit || '', (pers && pers.tel) || '', confirmoDe(x),
-                    marca(x), sl.horario || '', x.notas || '', '', alimentacionDe(x), nuevo]);
+        const nuevo = rotuloNuevo(trayectoriaDe(pers || { id: x.personaId || '', cuit: x.cuit || '' }, areaDeShow(c.area), f, c.id));
+        filas.push([i + 1, nm.apellido, nm.nombre, (pers && pers.cuit) || x.cuit || '', (pers && pers.tel) || '', grilla ? (asignacionesDe(x)[en.t.id] === 'confirmado' ? 'Sí' : 'Sin responder') : confirmoDe(x),
+                    marca(en)].concat(grilla ? [en.t.nombre] : [], [en.t ? (en.t.horario || '') : horarios, x.notas || '', '', alimentacionDe(x), nuevo]));
       });
       filas.push([]);
     });
-    return { nombre: fechaLinda(sl.fecha).slice(0, 5) + (sl.horario ? ' ' + sl.horario : ''), filas, cabeceras, negritas: [0],
-             titulo: 'Planilla de presentes · ' + (c.nombre || ''), subtitulo: fechaLinda(sl.fecha) + (sl.horario ? ' · ' + sl.horario : '') + (c.venue ? ' · ' + c.venue : '') + ' · NUEVO o PRIMERA VEZ: el feedback es obligatorio' };
+    return { nombre: fechaLinda(f).slice(0, 5), filas, cabeceras, negritas: [0],
+             titulo: 'Planilla de presentes · ' + (c.nombre || ''), subtitulo: fechaLinda(f) + (horarios ? ' · ' + horarios : '') + (c.venue ? ' · ' + c.venue : '') + ' · NUEVO o PRIMERA VEZ: el feedback es obligatorio' };
   });
 
   descargarLibro(`supervisores-${(c.nombre || 'convocatoria').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase()}.xlsx`, hojas);
@@ -11832,10 +11912,13 @@ function openImportAsistencia() {
   const slots = c ? slotsDe(c) : [];
   const sel = document.getElementById('asistenciaSlot');
   if (sel) {
-    sel.innerHTML = slots.map(sl => `<option value="${e(sl.id)}">${fmtFecha(sl.fecha)}${sl.nombre ? ' · ' + e(sl.nombre) : ''}${sl.horario ? ' · ' + e(sl.horario) : ''}</option>`).join('');
-    const hoy = hoyLocalISO();
-    const elegido = slots.filter(x => x.fecha === hoy)[0] || slots.filter(x => x.fecha >= hoy)[0] || slots[slots.length - 1];
-    if (elegido) sel.value = elegido.id;
+    // Por día (1-dic); en un día sin grilla con varios turnos, cada turno aparte (no hay a quién asignar a cada uno).
+    const dias = [...new Set(slots.map(s => s.fecha))].sort(), ops = [];
+    dias.forEach(f => { const ts = twaTurnosDelDia(c, f); if (!ts.some(t => t.nombre) && ts.length > 1) ts.forEach(t => ops.push({ v: t.id, t: fmtFecha(f) + ' · ' + (t.horario || t.nombre || 'turno') })); else ops.push({ v: 'dia:' + f, t: fmtFecha(f) }); });
+    sel.innerHTML = ops.map(o => `<option value="${e(o.v)}">${e(o.t)}</option>`).join('');
+    const hoy = hoyLocalISO(), f0 = dias.find(f => f === hoy) || dias.find(f => f >= hoy) || dias[dias.length - 1];
+    const el0 = ops.find(o => o.v === 'dia:' + f0) || ops.find(o => o.t.startsWith(fmtFecha(f0)));
+    if (el0) sel.value = el0.v;
   }
   document.getElementById('asistenciaCsv').value = '';
   document.getElementById('asistenciaPrev').textContent = '';
@@ -11874,7 +11957,9 @@ async function doImportAsistencia() {
   // así una cosa no borra la otra.
   const sel = document.getElementById('asistenciaSlot');
   const slotId = sel && sel.value;
-  if (!slotId) { toast('Elegí de qué turno es la planilla'); return; }
+  if (!slotId) { toast('Elegí de qué día es la planilla'); return; }
+  // Un día: cada persona entra en el turno al que está asignada ese día (o en el único del día).
+  const porDia = slotId.startsWith('dia:') ? slotId.slice(4) : null, turnosDia = porDia ? twaTurnosDelDia(c, porDia) : [];
   const myPosts = posts.filter(x => x.convId === currentConvId);
   const cambios = [];
   for (const row of rows) {
@@ -11882,7 +11967,10 @@ async function doImportAsistencia() {
     const post = (pers && myPosts.find(x => x.personaId === pers.id)) || myPosts.find(x => docNucleo(x.cuit) === row.cuil);
     if (!post) continue;
     const pr = Object.assign({}, presentesDe(post));
-    pr[slotId] = row.asistio ? 'presente' : 'ausente';
+    const suyos = porDia ? turnosDia.filter(t => t.nombre && asignacionesDe(post)[t.id] && asignacionesDe(post)[t.id] !== 'rechazado').map(t => t.id) : [];
+    const ids = porDia ? (suyos.length ? suyos : turnosDia.length === 1 ? [turnosDia[0].id] : []) : [slotId];
+    if (!ids.length) continue;   // está convocado pero no asignado a ningún turno de ese día
+    ids.forEach(id => { pr[id] = row.asistio ? 'presente' : 'ausente'; });
     post.presentes = pr;
     post.asistencia = resumenAsistencia(pr);
     cambios.push({ id: post.id, presentes: pr, asistencia: post.asistencia });
