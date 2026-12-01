@@ -1485,9 +1485,9 @@ tr:hover td{background:#f9f9fb}
     <div class="login-title">Gestión Recital</div>
     <div class="login-sub">Panel de administración</div>
     <label class="lbl">Email</label>
-    <input type="email" id="loginEmail" class="l-in" placeholder="admin@empresa.com" onkeydown="if(event.key==='Enter')doLogin()">
+    <input type="email" id="loginEmail" class="l-in" placeholder="admin@empresa.com" autocomplete="username" onpaste="pegarAcceso(event,'loginEmail','loginPass')" onkeydown="if(event.key==='Enter')doLogin()">
     <label class="lbl">Contraseña</label>
-    <div class="clave-caja"><input type="password" id="loginPass" class="l-in" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()"><button type="button" class="clave-ver" onclick="verClave(this)" aria-label="Mostrar contraseña" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+    <div class="clave-caja"><input type="password" id="loginPass" class="l-in" placeholder="••••••••" autocomplete="current-password" onpaste="pegarAcceso(event,'loginEmail','loginPass')" onkeydown="if(event.key==='Enter')doLogin()"><button type="button" class="clave-ver" onclick="verClave(this)" aria-label="Mostrar contraseña" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
     <div class="l-err" id="loginErr"></div>
     <button class="l-btn" id="loginBtn" onclick="doLogin()">Ingresar</button>
     <div style="text-align:center;margin-top:14px"><a href="#" id="olvideLink" onclick="event.preventDefault();mandarRecupero()" style="font-size:12px;color:#534AB7;text-decoration:none">Olvidé mi contraseña</a></div>
@@ -3447,10 +3447,23 @@ async function doLogin() {
   const pass  = document.getElementById('loginPass').value;
   err.style.display = 'none';
   btn.disabled = true; btn.textContent = 'Ingresando...';
-  const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
+  let { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
+  // Con un espacio o un salto de línea en las puntas (copiado de un mensaje), se prueba también sin eso.
+  if (error && pass.trim() && pass.trim() !== pass) ({ data, error } = await sb.auth.signInWithPassword({ email, password: pass.trim() }));
   btn.disabled = false; btn.textContent = 'Ingresar';
   if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'Email o contraseña incorrectos' : error.message; err.style.display = 'block'; return; }
   showApp(data.user);
+}
+// Pegar el acceso (1-dic, Thomas: "cuando copiás y pegás la contraseña salta contraseña incorrecta"). Lo pegado en la
+// contraseña reemplaza lo que hubiera (el navegador suele dejar puesta la guardada y lo pegado se sumaba al final) y va
+// sin espacios en las puntas. Si se pega el mensaje entero de "Copiar para mandar" ("Usuario: … Contraseña: …"), en
+// cualquiera de los dos campos, se toma cada cosa.
+function pegarAcceso(ev, idMail, idClave) {
+  const t = String(((ev.clipboardData || window.clipboardData) || { getData: () => '' }).getData('text') || '');
+  const mail = document.getElementById(idMail), clave = document.getElementById(idClave);
+  const u = t.match(/Usuario:\s*(\S+)/i), c = t.match(/Contrase(?:ñ|n)a:\s*(\S+)/i);
+  if (u || c) { ev.preventDefault(); if (u) mail.value = u[1]; if (c) clave.value = c[1]; (c ? clave : mail).focus(); return; }
+  if (ev.target === clave && t.trim()) { ev.preventDefault(); clave.value = t.trim(); }
 }
 
 async function showApp(user) {

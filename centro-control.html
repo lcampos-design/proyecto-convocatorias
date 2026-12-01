@@ -356,9 +356,9 @@ button:focus-visible,.show:focus-visible{outline:2px solid var(--tinta);outline-
       <div class="login-marcas"><img class="login-logo" src="logo-sbs-calado.png" alt="SBS"><svg class="login-y" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 2.5 15.5 15.5M15.5 2.5 2.5 15.5"/></svg><img class="login-m" src="logo-movistar-m.png" alt="Movistar Arena"></div>
       <div class="login-t">Centro de Control<span class="mano">Sala en vivo</span></div>
       <label class="lbl" for="lgEmail">Email</label>
-      <input class="in" type="email" id="lgEmail" autocomplete="username" placeholder="tu@email.com" onkeydown="if(event.key==='Enter')ingresar()">
+      <input class="in" type="email" id="lgEmail" autocomplete="username" placeholder="tu@email.com" onpaste="pegarAcceso(event,'lgEmail','lgPass')" onkeydown="if(event.key==='Enter')ingresar()">
       <label class="lbl" for="lgPass">Contraseña</label>
-      <div class="clave-caja"><input class="in" type="password" id="lgPass" autocomplete="current-password" placeholder="••••••••" onkeydown="if(event.key==='Enter')ingresar()"><button type="button" class="clave-ver" onclick="verClave(this)" aria-label="Mostrar contraseña" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+      <div class="clave-caja"><input class="in" type="password" id="lgPass" autocomplete="current-password" placeholder="••••••••" onpaste="pegarAcceso(event,'lgEmail','lgPass')" onkeydown="if(event.key==='Enter')ingresar()"><button type="button" class="clave-ver" onclick="verClave(this)" aria-label="Mostrar contraseña" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
       <div class="err" id="lgErr"></div>
       <button class="btn-ok" id="lgBtn" onclick="ingresar()">Ingresar</button>
     </div>
@@ -3670,10 +3670,23 @@ function verClave(btn) {
 async function ingresar() {
   const err = document.getElementById('lgErr'), btn = document.getElementById('lgBtn');
   err.style.display = 'none'; btn.disabled = true; btn.textContent = 'Ingresando…';
-  const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('lgEmail').value.trim(), password: document.getElementById('lgPass').value });
+  const email = document.getElementById('lgEmail').value.trim(), pass = document.getElementById('lgPass').value;
+  let { error } = await sb.auth.signInWithPassword({ email, password: pass });
+  // Con un espacio o un salto de línea en las puntas (copiado de un mensaje), se prueba también sin eso.
+  if (error && pass.trim() && pass.trim() !== pass) ({ error } = await sb.auth.signInWithPassword({ email, password: pass.trim() }));
   btn.disabled = false; btn.textContent = 'Ingresar';
   if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'Email o contraseña incorrectos' : error.message; err.style.display = 'block'; return; }
   entrar();
+}
+// Pegar el acceso (1-dic, Thomas: "cuando copiás y pegás la contraseña salta contraseña incorrecta"). Lo pegado en la
+// contraseña reemplaza lo que hubiera (el navegador suele dejar puesta la guardada y lo pegado se sumaba al final) y va
+// sin espacios en las puntas. Si se pega el mensaje entero ("Usuario: … Contraseña: …"), se toma cada cosa.
+function pegarAcceso(ev, idMail, idClave) {
+  const t = String(((ev.clipboardData || window.clipboardData) || { getData: () => '' }).getData('text') || '');
+  const mail = document.getElementById(idMail), clave = document.getElementById(idClave);
+  const u = t.match(/Usuario:\s*(\S+)/i), c = t.match(/Contrase(?:ñ|n)a:\s*(\S+)/i);
+  if (u || c) { ev.preventDefault(); if (u) mail.value = u[1]; if (c) clave.value = c[1]; (c ? clave : mail).focus(); return; }
+  if (ev.target === clave && t.trim()) { ev.preventDefault(); clave.value = t.trim(); }
 }
 async function salir() { clearInterval(timer); await sb.auth.signOut({ scope: 'local' }); location.reload(); }
 // El tema, como en WhatsApp: Automático (el del celular o la compu), Claro u Oscuro. Se
