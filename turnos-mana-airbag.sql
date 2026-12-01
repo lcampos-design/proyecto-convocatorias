@@ -59,8 +59,8 @@ declare
 begin
   select c.id, coalesce(c.turnos, '[]'::jsonb) into v_id, v_turnos
     from public.convocatorias c
-   where c.nombre ilike '%airbag%' and coalesce(c.disp_general, false) = false
-   order by c.created_at desc limit 1;
+   where c.nombre ilike '%airbag%'
+   order by coalesce(c.disp_general, false) asc, c.created_at desc limit 1;
   if v_id is null then raise exception 'No encontré la convocatoria Maná y Airbag'; end if;
 
   -- 1) Cada turno de la grilla: si ya está ese día (mismo nombre, o mismo horario con o sin ECSA según
