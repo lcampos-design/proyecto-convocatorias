@@ -436,6 +436,9 @@ tr:hover td{background:#fafaf8}
 .dp-seg button b{font-weight:700;margin-left:4px}
 .dp-ayuda{font-size:12.5px;color:var(--r-ink2);margin-top:6px}
 .dp-ayuda-sola{margin:0 0 12px}
+.dp-fuente-fila{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dp-otra{max-width:280px}
+.dp-quitar{border:none;background:none;padding:0;margin-left:8px;font:inherit;font-size:12px;color:#B91C1C;text-decoration:underline;cursor:pointer}
 .dp-jornadas{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 12px;font-size:12px;color:var(--r-muted)}
 .dp-jornadas button{border:1px solid var(--r-line);background:#fff;border-radius:999px;padding:4px 12px;font:500 12px Poppins,sans-serif;color:var(--r-ink2);cursor:pointer}
 .dp-link{display:flex;align-items:center;gap:14px;border:1px solid var(--r-line);border-radius:12px;padding:12px 16px;margin-bottom:14px;background:#fff}
@@ -3806,6 +3809,8 @@ async function loadAll() {
   if (plCfg && plCfg.value && typeof plCfg.value === 'object') contratoPlantillas = plCfg.value;
   const empCfg = (cfgData || []).find(c => c.key === 'contrato_empresas');
   contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
+  const vincCfg = (cfgData || []).find(c => c.key === 'dispo_vinculos');
+  dispoVinculos = (vincCfg && vincCfg.value && typeof vincCfg.value === 'object') ? vincCfg.value : {};
   const docsCfg = (cfgData || []).find(c => c.key === 'documentos_firma');
   documentosFirma = Array.isArray(docsCfg && docsCfg.value) ? docsCfg.value : [];
   cargarAnexosContratos();
@@ -11093,7 +11098,9 @@ async function openTurnosAcr() {
   for (const g of dispGeneralesPara(c)) {
     try {
       const slotDe = new Map(tgTurnos(g).map(s => [s.id, s])); slotsDe(g).forEach(s => { if (!slotDe.has(s.id)) slotDe.set(s.id, s); });
-      (await traer(g.id)).forEach(r => { const dias = new Set(); (r.fechas || []).forEach(id => { const s = slotDe.get(id); if (!s || !s.fecha) return; dias.add(TG_FRANJAS.includes(s.franja) ? s.fecha + '|' + s.franja : s.fecha); }); tgDispoGen.push({ cuit: r.cuit, dias }); });
+      // Una elegida a mano en la Disponibilidad (config.dispo_vinculos): su gente aparece aunque no haya marcado ese día.
+      const manual = dispVinculadas(c).includes(g.id);
+      (await traer(g.id)).forEach(r => { const dias = new Set(); (r.fechas || []).forEach(id => { const s = slotDe.get(id); if (!s || !s.fecha) return; dias.add(TG_FRANJAS.includes(s.franja) ? s.fecha + '|' + s.franja : s.fecha); }); tgDispoGen.push({ cuit: r.cuit, dias, manual, gen: g.nombre }); });
     } catch (_) {}
   }
   renderTurnosAcr();
@@ -11153,7 +11160,7 @@ function tgGrillaHTML(c) {
     const cards = en.map(x => { const conf = asignacionesDe(x)[t.id] === 'confirmado', recien = !!tgRecien && tgRecien.post === x.id && tgRecien.slot === t.id;
       // Recién asignada o recién confirmada: dice el estado (como en el video); si no, el horario.
       return `<button type="button" class="tg-c ${conf ? 'conf' : 'falta'}${recien ? ' recien' : ''}" onclick="tgMenu(event,'${x.id}','${e(t.id)}')" title="${e(tgNombreDe(x) + ' · ' + (conf ? 'Confirmado' : 'Falta confirmar'))}"><b>${e(tgApellido(x))}</b><span>${recien ? (conf ? 'Confirmado' : 'Falta confirmar') : e(t.horario || '')}</span></button>`; }).join('');
-    const nDispo = libres ? tgCandidatos(c, t).filter(z => z.fuente !== 'nomina').length : 0;
+    const nDispo = libres ? tgCandidatos(c, t).filter(z => z.fuente !== 'nomina' && z.fuente !== 'general').length : 0;
     const lib = Array.from({ length: libres }, () => `<div class="tg-c libre${tgSlotElegido === t.id ? ' on' : ''}" role="button" tabindex="0" onclick="tgElegir('${e(t.id)}',this)" onkeydown="if(event.key==='Enter')tgElegir('${e(t.id)}',this)"><b>Libre</b>${nDispo ? `<span>${nDispo} con dispo</span>` : `<span class="tg-hor" onclick="tgEditarHor(event,'${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'sin horario')}</span>`}</div>`).join('');
     // El aviso al lado de la tarjeta ("Abril confirmó desde el celular"), si la celda de al lado está vacía.
     let al = '';
@@ -11328,10 +11335,11 @@ function tgCandidatos(c, t) {
   // La dispo del mes de acreditaciones: ese día y esa franja; una general sin franjas, ese día.
   tgDispoGen.forEach(r => { if (t.franja && r.dias.has(t.fecha + '|' + t.franja)) add(tgPorDoc.get(docNucleo(r.cuit)), 'franja'); });
   tgDispoGen.forEach(r => { if (r.dias.has(t.fecha)) add(tgPorDoc.get(docNucleo(r.cuit)), 'dia'); });
+  tgDispoGen.forEach(r => { if (r.manual) { const per = tgPorDoc.get(docNucleo(r.cuit)); if (per && !res.has(per.id)) res.set(per.id, { per, fuente: 'general', gen: r.gen }); } });
   const q = nomPelar(tgBusca).trim(), qd = String(tgBusca || '').replace(/\D/g, '');
   if (q.length >= 3 || qd.length >= 6) people.filter(p => (q.length >= 3 && nomPelar(p.nombre).includes(q)) || (qd.length >= 6 && String(p.cuit || '').replace(/\D/g, '').includes(qd))).slice(0, 30).forEach(p => add(p, 'nomina'));
   const yaEn = new Set(tgActivos(c.id, t.id).map(x => x.personaId)), dijoNo = new Set(tgEnTurno(c.id, t.id).filter(x => asignacionesDe(x)[t.id] === 'rechazado').map(x => x.personaId));
-  const orden = { turno: 0, franja: 0, dia: 1, nomina: 2 };
+  const orden = { turno: 0, franja: 0, dia: 1, general: 2, nomina: 3 };
   return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => Object.assign(x, tgAvisos(c, t, x.per), { dijoNo: dijoNo.has(x.per.id) }))
     .filter(x => !q || x.fuente === 'nomina' || nomPelar(x.per.nombre).includes(q) || (qd && String(x.per.cuit || '').includes(qd)))
     .sort((a, b) => (a.dijoNo - b.dijoNo) || (orden[a.fuente] - orden[b.fuente]) || a.avisos.length - b.avisos.length || ((b.descanso == null ? 99 : b.descanso) - (a.descanso == null ? 99 : a.descanso)) || tgApNom(a.per.nombre).localeCompare(tgApNom(b.per.nombre), 'es'));
@@ -11365,6 +11373,7 @@ function tgPintarLista() {
     if (x.dijoNo) return '<span class="no">Avisó que no puede este turno</span>';
     if (x.avisos.length) return '<span class="warn">' + e(x.avisos.join(' · ')) + '</span>';
     if (x.fuente === 'nomina') return '<span class="no">Sin dispo para este turno</span>';
+    if (x.fuente === 'general') return '<span>Anotada en «' + e(x.gen || 'la disponibilidad') + '» (no marcó este día)</span>';
     const d = x.descanso > 0 ? 'Libre, con ' + x.descanso + ' día' + (x.descanso === 1 ? '' : 's') + ' de descanso' : 'Libre, sin círculo rojo';
     return '<span>' + d + (x.fuente === 'dia' ? ' · dispo del día' : '') + '</span>';
   };
@@ -15846,10 +15855,47 @@ function waLink(tel) {
 // sin la marca en la base, si se llama así.
 function esGeneral(c) { return !!c && (c.disp_general === true || (c.disp_general == null && /disponibilidad general/i.test(c.nombre || ''))); }
 // Las generales que tienen días de esta convocatoria (ahí puede estar la gente que se anotó para estas fechas).
+// Además, las elegidas a mano (1-dic, Thomas: "necesito que se tome la dispo de esta, estoy en Maná y Airbag y no me
+// toma esta disponibilidad"): config.dispo_vinculos { id de la convocatoria: [ids de disponibilidades] }, aunque no
+// tengan días en común (entonces se ve cuántos días marcó cada uno, en vez de los días).
+let dispoVinculos = {};
+function dispVinculadas(c) { return (c && Array.isArray(dispoVinculos[c.id]) ? dispoVinculos[c.id] : []).filter(id => id !== c.id && convs.some(g => g.id === id)); }
 function dispGeneralesPara(c) {
-  if (!c || esGeneral(c)) return [];
+  if (!c) return [];
+  const manual = dispVinculadas(c).map(id => convs.find(g => g.id === id)).filter(Boolean);
+  if (esGeneral(c)) return manual;
   const dias = new Set(slotsDe(c).map(s => s.fecha));
-  return convs.filter(g => g.id !== c.id && !g.archivada && esGeneral(g) && slotsDe(g).some(s => dias.has(s.fecha)));
+  const auto = convs.filter(g => g.id !== c.id && !g.archivada && esGeneral(g) && slotsDe(g).some(s => dias.has(s.fecha)));
+  return auto.concat(manual.filter(g => !auto.includes(g)));
+}
+// Las disponibilidades que se pueden elegir a mano: las generales que no estén archivadas, las más nuevas primero.
+function dispElegibles(c) {
+  const ya = new Set([c.id].concat(dispGeneralesPara(c).map(g => g.id)));
+  const ult = g => { const s = slotsDe(g); return (s[s.length - 1] || {}).fecha || ''; };
+  return convs.filter(g => !ya.has(g.id) && !g.archivada && esGeneral(g)).sort((a, b) => ult(b).localeCompare(ult(a)));
+}
+async function dispGuardarVinculos(mapa) {
+  const { data, error } = await sb.from('config').select('value').eq('key', 'dispo_vinculos').maybeSingle();
+  if (error) throw error;
+  const base = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {});
+  Object.keys(mapa).forEach(k => { if (mapa[k] && mapa[k].length) base[k] = mapa[k]; else delete base[k]; });
+  const r = await sb.from('config').upsert({ key: 'dispo_vinculos', value: base, updated_at: new Date().toISOString() });
+  if (r.error) throw r.error;
+  dispoVinculos = base;
+}
+async function dispVincular(id) {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !id) return;
+  try { await dispGuardarVinculos({ [c.id]: [...new Set(dispVinculadas(c).concat([id]))] }); } catch (err) { toast('No se pudo guardar: ' + (err.message || err)); renderDispBody(); return; }
+  await cargarConteosDisp([id]);
+  toast('Listo: esta convocatoria usa también esa disponibilidad');
+  dispVerFuente(id);
+}
+async function dispDesvincular(id) {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const g = convs.find(x => x.id === id);
+  if (!confirm('¿Dejar de usar «' + ((g && g.nombre) || 'esa disponibilidad') + '» en esta convocatoria? La gente sigue anotada ahí.')) return;
+  try { await dispGuardarVinculos({ [c.id]: dispVinculadas(c).filter(x => x !== id) }); } catch (err) { toast('No se pudo guardar: ' + (err.message || err)); return; }
+  dispVerFuente(c.id);
 }
 // Cuántos se anotaron en cada ronda (sin traer las filas).
 let dispConteos = new Map();
@@ -15866,14 +15912,15 @@ function dispSlotsVista() {
   const c = convs.find(x => x.id === currentConvId), f = dispConvFuente() || c; if (!f) return [];
   const todos = slotsDe(f); if (!c || f.id === c.id) return todos;
   const dias = new Set(slotsDe(c).map(x => x.fecha)), deEsos = todos.filter(x => dias.has(x.fecha));
-  return deEsos.length ? deEsos : todos;
+  // Una elegida a mano sin días en común: sin columnas de días (se ve cuántos marcó cada uno).
+  return deEsos.length ? deEsos : dispVinculadas(c).includes(f.id) ? [] : todos;
 }
 async function dispCargarFilas() {
   const f = dispConvFuente(); dispRows = [];
   if (!f) return;
   try { const { data } = await sb.from('disponibilidad').select('*').eq('conv_id', f.id).order('updated_at', { ascending: false }); dispRows = data || []; } catch (_) { dispRows = []; }
   // De una general vista desde una convocatoria: sólo los que pueden algún día de esta convocatoria.
-  if (f.id !== currentConvId) { const ids = new Set(dispSlotsVista().map(x => x.id)); dispRows = dispRows.filter(r => Array.isArray(r.fechas) && r.fechas.some(id => ids.has(id))); }
+  if (f.id !== currentConvId) { const ids = new Set(dispSlotsVista().map(x => x.id)); if (ids.size) dispRows = dispRows.filter(r => Array.isArray(r.fechas) && r.fechas.some(id => ids.has(id))); }
 }
 // Las convocatorias de las jornadas de una general (para ir a sumar a la gente a sus puestos).
 function dispConvsDeLaGeneral(g) {
@@ -15907,13 +15954,20 @@ async function dispVerFuente(id) {
 // que dice qué es; en una general, las convocatorias de sus jornadas.
 function dispQueEsHTML(c, f) {
   const ajena = f.id !== c.id, gen = esGeneral(f), gens = dispGeneralesPara(c);
-  const nombreGen = g => String(g.nombre || '').replace(/^disponibilidad general\s*[·:—-]?\s*/i, '').replace(/\s*[—-]\s*disponibilidad general/i, '') || g.nombre;
-  const que = ajena ? 'Los que se anotaron en la disponibilidad general «' + f.nombre + '» y pueden algún día de esta convocatoria.'
+  const nombreGen = g => String(g.nombre || '').replace(/^disponibilidad(\s+general)?\s*[·:—-]?\s*/i, '').replace(/\s*[—-]\s*disponibilidad general/i, '') || g.nombre;
+  const manual = ajena && dispVinculadas(c).includes(f.id), sinDias = ajena && !dispSlotsVista().length;
+  const que = sinDias ? 'Los que se anotaron en «' + f.nombre + '». No tiene días de esta convocatoria: se ve cuántos días marcó cada uno.'
+    : ajena ? 'Los que se anotaron en la disponibilidad general «' + f.nombre + '» y pueden algún día de esta convocatoria.'
     : gen ? 'Es una disponibilidad general: cada uno marcó qué días puede. Para sumarlos a un puesto, entrá a la convocatoria de la jornada.'
     : 'Los que se anotaron con el link de esta convocatoria.';
+  // Elegir a mano otra disponibilidad (queda guardada para esta convocatoria, también en Turnos).
+  const otras = dispElegibles(c);
+  const elegir = otras.length ? '<select class="filt dp-otra" onchange="dispVincular(this.value)" title="Usar en esta convocatoria la gente de otra disponibilidad general (queda guardado)"><option value="">+ Usar otra disponibilidad…</option>'
+    + otras.map(g => '<option value="' + g.id + '">' + e(g.nombre) + '</option>').join('') + '</select>' : '';
+  const quitar = manual ? '<button type="button" class="dp-quitar" onclick="dispDesvincular(\'' + f.id + '\')" title="Dejar de usar esta disponibilidad en esta convocatoria">Quitar de esta convocatoria</button>' : '';
   let h = '';
-  if (gens.length) h += '<div class="dp-fuente"><div class="dp-lbl">Respuestas de</div><div class="cv-seg dp-seg">' + [c].concat(gens).map(x => '<button type="button" class="' + (x.id === f.id ? 'on' : '') + '" onclick="dispVerFuente(\'' + x.id + '\')" title="' + e(x.nombre) + '">'
-    + (x.id === c.id ? 'Esta convocatoria' : 'General: ' + e(nombreGen(x))) + (dispConteos.has(x.id) ? ' <b>' + dispConteos.get(x.id) + '</b>' : '') + '</button>').join('') + '</div><div class="dp-ayuda">' + e(que) + '</div></div>';
+  if (gens.length || otras.length) h += '<div class="dp-fuente"><div class="dp-lbl">Respuestas de</div><div class="dp-fuente-fila"><div class="cv-seg dp-seg">' + [c].concat(gens).map(x => '<button type="button" class="' + (x.id === f.id ? 'on' : '') + '" onclick="dispVerFuente(\'' + x.id + '\')" title="' + e(x.nombre) + '">'
+    + (x.id === c.id ? 'Esta convocatoria' : (esGeneral(x) ? 'General: ' : '') + e(nombreGen(x))) + (dispConteos.has(x.id) ? ' <b>' + dispConteos.get(x.id) + '</b>' : '') + '</button>').join('') + '</div>' + elegir + '</div><div class="dp-ayuda">' + e(que) + quitar + '</div></div>';
   else h += '<div class="dp-ayuda dp-ayuda-sola">' + e(que) + '</div>';
   const jornadas = !ajena && gen ? dispConvsDeLaGeneral(f) : [];
   if (jornadas.length) h += '<div class="dp-jornadas"><span>Convocatorias de estas jornadas:</span>' + jornadas.map(x => '<button type="button" onclick="dispIrAConv(\'' + x.id + '\', \'' + f.id + '\')" title="Abrir esa convocatoria con los de esta general que pueden ese día">' + e(x.nombre) + ' →</button>').join('') + '</div>';
@@ -15969,7 +16023,10 @@ function renderDispBody() {
   if (!dispRows.length) { html += dispVacioHTML(c, f); document.getElementById('dispBody').innerHTML = html; return; }
   const th = s => `<th class="dp-th">${s}</th>`;
   const diaCorto = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
-  const thDates = slots.map(s => `<th class="dp-th dp-th-dia" title="${e([s.nombre, s.horario].filter(Boolean).join(' · '))}"><div class="dp-dia">${e(diaCorto(s.fecha))}</div>${s.nombre || s.horario ? `<div class="dp-hor">${e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · '))}</div>` : ''}</th>`).join('');
+  // Una disponibilidad elegida a mano sin días de esta convocatoria: una sola columna con cuántos días marcó cada uno.
+  const resumen = !slots.length && f.id !== c.id, fechaDe = new Map(slotsDe(f).map(s => [s.id, s.fecha]));
+  const diasMarco = r => new Set((Array.isArray(r.fechas) ? r.fechas : []).map(id => fechaDe.get(id)).filter(Boolean)).size;
+  const thDates = resumen ? th('Días que marcó') : slots.map(s => `<th class="dp-th dp-th-dia" title="${e([s.nombre, s.horario].filter(Boolean).join(' · '))}"><div class="dp-dia">${e(diaCorto(s.fecha))}</div>${s.nombre || s.horario ? `<div class="dp-hor">${e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · '))}</div>` : ''}</th>`).join('');
   const q = String(dispBusqueda || '').toLowerCase().trim(), qd = q.replace(/\D/g, '');
   // Cada respuesta con su persona de la nómina (o su inscripción, si no está), para filtrar y ordenar por feedback y CV.
   const conPersona = dispRows.map(r => { const cn = docNucleo(r.cuit); return { r, per: people.find(p => docNucleo(p.cuit) === cn), sol: solicitudes.find(s => docNucleo(s.cuit) === cn) }; });
@@ -15990,7 +16047,7 @@ function renderDispBody() {
     const tel = per?.tel || sol?.tel || '';
     // Si ese día ya está en otro evento, la tilde va en naranja y dice dónde.
     const otros = ocupadoDisp(per || { id: '', cuit: r.cuit });
-    const cells = slots.map(s => {
+    const cells = resumen ? `<td class="dp-td">${diasMarco(r)} día${diasMarco(r) === 1 ? '' : 's'}</td>` : slots.map(s => {
       const ya = otros.filter(it => it.fechas.includes(s.fecha));
       const marca = rf.includes(s.id)
         ? (ya.length ? `<span class="dp-si oc" title="Puede, pero ese día ya está en: ${e(textoOcupado(ya))}">✓</span>` : '<span class="dp-si" title="Puede">✓</span>')
@@ -16021,7 +16078,7 @@ function renderDispBody() {
     </tr>`;
   }).join('');
   const counts = slots.map(s => dispRows.filter(r => Array.isArray(r.fechas) && r.fechas.includes(s.id)).length);
-  const foot = counts.map(n => `<td class="dp-tot">${n}</td>`).join('');
+  const foot = resumen ? '<td class="dp-tot"></td>' : counts.map(n => `<td class="dp-tot">${n}</td>`).join('');
   // Los que se ven y se pueden sumar (en la nómina o inscriptos, y todavía no en la convocatoria): los que elige el cuadradito de arriba.
   const elegible = x => !!(x.per || x.sol) && !(dispEnConvocatoria(x.per) && dispEnConvocatoria(x.per).estado !== 'rechazado');
   dispVisiblesElegibles = visibles.filter(elegible).map(x => docNucleo(x.r.cuit));
