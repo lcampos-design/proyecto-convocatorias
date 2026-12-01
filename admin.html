@@ -1138,6 +1138,14 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-dh{position:sticky;top:0;background:#fff;z-index:3}
 .tg-rh,.tg-mas{position:sticky;left:0;background:#fff;z-index:2}
 .tg-pie{flex:none}
+.tg-busq{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.tg-busq .fi{width:320px;max-width:100%;padding:8px 12px;font-size:13px;border-radius:9px;border:1px solid var(--tg-linea)}
+.tg-busq-res{font-size:12.5px;color:var(--tg-tinta);line-height:1.5}
+.tg-busq-res b{font-weight:650}
+.tg-c.tg-hit{outline:3px solid var(--tg-naranja);outline-offset:2px}
+.tg-c.tg-dim{opacity:.3}
+.tg-pl td.tg-hit{outline:3px solid var(--tg-naranja);outline-offset:-3px}
+.tg-pl td.tg-dim{opacity:.3}
 .tg-grid{display:grid;gap:8px;align-items:stretch;min-width:min-content}
 .tg-dh{font-size:13px;font-weight:600;color:var(--tg-gris);padding:0 2px 4px}
 .tg-rh{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:0 8px 0 0;border:none;background:none;text-align:left;font-family:inherit;cursor:pointer}
@@ -11428,10 +11436,41 @@ function renderTurnosAcr() {
   const el = document.getElementById('tgCuerpo');
   const faltaSql = asignacionesEnBase ? '' : '<div class="tg-aviso">Para asignar turnos falta correr <b>turnos-acreditaciones.sql</b> en Supabase.</div>';
   if (!tgTurnos(c).length) { el.innerHTML = '<div class="empty">Este evento todavía no tiene días. Cargalos en "Editar" (el calendario) y después armá los turnos acá.</div>'; return; }
-  if (tgVista === 'planilla') { el.innerHTML = tgPlanillaHTML(c); return; }
+  if (tgVista === 'planilla') { el.innerHTML = tgBusqHTML() + tgPlanillaHTML(c); tgAplicarBusq(); return; }
   if (tgVista === 'presentismo') { el.innerHTML = faltaSql + tgPresentismoHTML(c); return; }
   if (tgVista === 'liquidacion') { el.innerHTML = tgLiquidacionHTML(c); return; }
-  el.innerHTML = faltaSql + tgGrillaHTML(c);
+  el.innerHTML = faltaSql + tgBusqHTML() + tgGrillaHTML(c);
+  tgAplicarBusq();
+}
+// ── Buscar una persona en la grilla (1-dic) ──
+let tgBuscaPersona = '';
+function tgBusqHTML() {
+  return `<div class="tg-busq"><input type="text" class="fi" id="tgBusqIn" value="${e(tgBuscaPersona)}" placeholder="Buscar una persona por nombre o CUIL: ve sus turnos" oninput="tgBuscaPersona=this.value;tgAplicarBusq()" aria-label="Buscar una persona en la grilla">${tgBuscaPersona ? '<button type="button" class="tg-link" onclick="tgBuscaPersona=\'\';document.getElementById(\'tgBusqIn\').value=\'\';tgAplicarBusq()">Limpiar</button>' : ''}<span class="tg-busq-res" id="tgBusqRes"></span></div>`;
+}
+function tgAplicarBusq() {
+  const c = convs.find(x => x.id === tgConvId); if (!c) return;
+  const q = nomPelar(tgBuscaPersona).trim(), qd = String(tgBuscaPersona || '').replace(/\D/g, '');
+  const activa = q.length >= 2 || qd.length >= 4;
+  const ids = new Set();
+  if (activa) people.forEach(p => { if ((q.length >= 2 && nomPelar(p.nombre).includes(q)) || (qd.length >= 4 && String(p.cuit || '').replace(/\D/g, '').includes(qd))) ids.add(p.id); });
+  let primera = null;
+  document.querySelectorAll('#tgCuerpo [data-pid]').forEach(el => {
+    const hit = activa && ids.has(el.dataset.pid);
+    el.classList.toggle('tg-hit', hit); el.classList.toggle('tg-dim', activa && !hit);
+    if (hit && !primera) primera = el;
+  });
+  const res = document.getElementById('tgBusqRes'); if (!res) return;
+  if (!activa) { res.innerHTML = ''; return; }
+  // Qué turnos tiene cada persona encontrada (en este evento), en orden de fecha.
+  const delConv = posts.filter(x => x.convId === c.id && ids.has(x.personaId)), vistos = new Set(), lineas = [];
+  delConv.forEach(x => {
+    if (vistos.has(x.personaId)) return; vistos.add(x.personaId);
+    const ts = tgTurnos(c).filter(t => { const v = asignacionesDe(x)[t.id]; return v && v !== 'rechazado'; }).sort((a, b) => a.fecha.localeCompare(b.fecha) || tgOrdenFranja(a.franja || franjaDeHorario(a.horario)) - tgOrdenFranja(b.franja || franjaDeHorario(b.horario)));
+    lineas.push('<b>' + e(tgNombreCorto(x)) + '</b>: ' + (ts.length ? ts.map(t => e(tgDia(t.fecha)) + ' ' + e(t.nombre || 'turno') + (asignacionesDe(x)[t.id] === 'confirmado' ? ' ✓' : '')).join(' · ') + ' <span class="tg-gris">(' + ts.length + ')</span>' : 'sin turnos asignados'));
+  });
+  const sinTurnos = [...ids].filter(id => !vistos.has(id)).length;
+  res.innerHTML = lineas.length ? lineas.slice(0, 4).join('<br>') + (lineas.length > 4 ? '<br>… y ' + (lineas.length - 4) + ' más' : '') : ids.size ? (ids.size === 1 ? 'Está en la nómina, pero sin turnos en este evento' : ids.size + ' en la nómina, sin turnos en este evento') : 'Nadie con ese nombre o CUIL';
+  if (primera && primera.scrollIntoView) primera.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function tgGrillaHTML(c) {
   const g = tgGrilla(c), nd = g.dias.length, delConv = posts.filter(x => x.convId === c.id);
@@ -11445,7 +11484,7 @@ function tgGrillaHTML(c) {
     const cupo = Math.max(1, Number(t.cupo) || 1), libres = Math.max(0, cupo - en.length);
     const cards = en.map(x => { const conf = asignacionesDe(x)[t.id] === 'confirmado', recien = !!tgRecien && tgRecien.post === x.id && tgRecien.slot === t.id;
       // Recién asignada o recién confirmada: dice el estado (como en el video); si no, el horario.
-      return `<button type="button" class="tg-c ${conf ? 'conf' : 'falta'}${recien ? ' recien' : ''}" onclick="tgMenu(event,'${x.id}','${e(t.id)}')" title="${e(tgNombreDe(x) + ' · ' + (conf ? 'Confirmado' : 'Falta confirmar'))}"><b>${e(tgApellido(x))}</b><span>${recien ? (conf ? 'Confirmado' : 'Falta confirmar') : e(t.horario || '')}</span></button>`; }).join('');
+      return `<button type="button" class="tg-c ${conf ? 'conf' : 'falta'}${recien ? ' recien' : ''}" data-pid="${e(x.personaId || '')}" onclick="tgMenu(event,'${x.id}','${e(t.id)}')" title="${e(tgNombreDe(x) + ' · ' + (conf ? 'Confirmado' : 'Falta confirmar'))}"><b>${e(tgApellido(x))}</b><span>${recien ? (conf ? 'Confirmado' : 'Falta confirmar') : e(t.horario || '')}</span></button>`; }).join('');
     const nDispo = libres ? tgConDispo(c, t, en) : 0;
     const lib = Array.from({ length: libres }, () => `<div class="tg-c libre${tgSlotElegido === t.id ? ' on' : ''}" role="button" tabindex="0" onclick="tgElegir('${e(t.id)}',this)" onkeydown="if(event.key==='Enter')tgElegir('${e(t.id)}',this)"><b>Libre</b>${nDispo ? `<span>${nDispo} con dispo</span>` : `<span class="tg-hor" onclick="tgEditarHor(event,'${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'sin horario')}</span>`}</div>`).join('');
     // El aviso al lado de la tarjeta ("Abril confirmó desde el celular"), si la celda de al lado está vacía.
@@ -11481,7 +11520,7 @@ function tgPlanillaHTML(c) {
   if (!m.filas.length) return '<div class="empty">Todavía no hay turnos cargados: tocá las celdas en Turnos.</div>';
   const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th>' + e(tgDia(d)) + '</th>').join('');
   const filas = m.filas.map(f => '<tr><td class="tg-pl-c"><b>' + e(f.nombre) + '</b>' + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>'
-    + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : 'tg-pl-falta') + '" title="' + (x.conf ? 'Confirmado' : 'Falta confirmar') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + '</td>').join('') + '</tr>').join('');
+    + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : 'tg-pl-falta') + '" data-pid="' + e(x.x.personaId || '') + '" title="' + (x.conf ? 'Confirmado' : 'Falta confirmar') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + '</td>').join('') + '</tr>').join('');
   return `<div class="tg-pl-acc"><span class="tg-nota" style="margin:0">Una fila por lugar; en cada día, quien va (azul confirmado, durazno falta confirmar) o el horario si está libre.</span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()">↓ Excel de la grilla</button></div>
     <div class="tg-scroll"><table class="tg-pl"><thead><tr>${cab}</tr></thead><tbody>${filas}</tbody></table></div>`;
 }
