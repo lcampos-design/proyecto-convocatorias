@@ -174,6 +174,9 @@ tr:hover td{background:#fafaf8}
 .cv-tt-mas{border:none;background:none;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:var(--r-ink2);cursor:pointer}
 .cv-tt-mas:hover{text-decoration:underline}
 .cv-dia-c{font-size:11px;color:var(--r-muted);white-space:nowrap}
+.cv-dia-cupo{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--r-muted);white-space:nowrap}
+.cv-dia-cupo input{width:46px;border:1px solid var(--r-line);border-radius:7px;padding:5px 6px;font-size:12.5px;font-family:inherit;color:var(--r-ink);background:#fff;text-align:center}
+.cv-dia-cupo input:focus{outline:none;border-color:#18181B}
 /* Opciones: interruptores */
 .cv-op{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--r-line2);cursor:pointer;margin:0}
 .cv-op:first-of-type{border-top:none;padding-top:0}
@@ -10574,17 +10577,21 @@ function migrarTurnos(c) {
 function renderFechasList() {
   renderCal();
   const el = document.getElementById('fechasList'); if (!el) return;
-  const sorted = [...convTurnos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || String(a.horario || '').localeCompare(String(b.horario || '')));
+  const ordT = t => tgOrdenFranja(t.franja || franjaDeHorario(t.horario));
+  const sorted = [...convTurnos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || ordT(a) - ordT(b) || String(a.horario || '').localeCompare(String(b.horario || '')));
+  const conCupo = !cvEsArena();
   const dias = new Set(sorted.map(t => t.fecha)).size;
   const corta = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '').replace(',', ''); return s.charAt(0).toUpperCase() + s.slice(1); };
   el.innerHTML = sorted.length ? '<div class="cv-dias-t">Días elegidos <span>' + dias + ' día' + (dias === 1 ? '' : 's') + (sorted.length > dias ? ' · ' + sorted.length + ' turnos' : '') + '</span></div><div class="cv-dias">' + sorted.map(t => `
-    <div class="cv-dia"><span class="cv-dia-f">${e(corta(t.fecha))}</span>${t.nombre ? '<span class="cv-dia-n">' + e(t.nombre) + '</span>' : ''}${t.nombre && Number(t.cupo) > 1 ? '<span class="cv-dia-c" title="Personas para este turno">' + Number(t.cupo) + ' pers.</span>' : ''}
+    <div class="cv-dia"><span class="cv-dia-f">${e(corta(t.fecha))}</span>${t.nombre ? '<span class="cv-dia-n">' + e(t.nombre) + '</span>' : ''}
       <input type="text" value="${e(t.horario || '')}" oninput="setTurnoHorario('${t.id}', this.value)" placeholder="Horario (opcional)" aria-label="Horario del ${e(corta(t.fecha))}">
-      <button type="button" class="cv-dia-x" onclick="removeTurno('${t.id}')" title="Sacar este día" aria-label="Sacar">✕</button></div>`).join('') + '</div>'
+      ${conCupo && t.nombre ? `<label class="cv-dia-cupo" title="Cuántas personas necesitás en este turno, este día"><input type="number" min="1" value="${Math.max(1, Number(t.cupo) || 1)}" oninput="setTurnoCupo('${t.id}', this.value)" aria-label="Personas del ${e(t.nombre)} el ${e(corta(t.fecha))}"><span>pers.</span></label>` : ''}
+      <button type="button" class="cv-dia-x" onclick="removeTurno('${t.id}')" title="Sacar este turno de este día" aria-label="Sacar">✕</button></div>`).join('') + '</div>'
     : '<div class="cv-dias-vacio">Todavía no elegiste días.<br>Tocalos en el calendario: acá aparece cada uno, con su horario.</div>';
   cvNotaHorario();
 }
 function setTurnoHorario(id, val) { const t = convTurnos.find(x => x.id === id); if (t) t.horario = val; }
+function setTurnoCupo(id, val) { const t = convTurnos.find(x => x.id === id); if (t) t.cupo = Math.max(1, parseInt(val, 10) || 1); }
 // ── El calendario: se tocan los días ──
 let calMes = null;   // el primer día del mes que se muestra
 const isoDe = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -10638,15 +10645,34 @@ let cvTurnosFilas = [];
 const cvEsArena = () => (document.getElementById('cArea') || {}).value === 'movistar_arena';
 // La franja sale de la hora de entrada: antes de las 12, mañana; antes de las 19, tarde; si no, noche.
 function franjaDeHorario(hor) { const m = String(hor || '').match(/(\d{1,2})[:.h]?(\d{2})?/); if (!m) return ''; const hh = +m[1]; return hh < 12 ? 'Mañana' : hh < 19 ? 'Tarde' : 'Noche'; }
+// "TM: 07:00 a 16:00" → { nombre: 'TM', horario: '07:00 a 16:00' }; sin ese formato, el nombre sale de la hora ("Turno mañana").
+function cvPartirHorario(hor, i) {
+  const m = String(hor || '').match(/^\s*([^:]{1,24}):\s*(.+)$/);
+  if (m && !/^\d/.test(m[1])) return { nombre: m[1].trim(), horario: m[2].trim() };
+  const fr = franjaDeHorario(hor);
+  return { nombre: fr ? 'Turno ' + fr.toLowerCase() : 'Turno ' + (i + 1), horario: String(hor || '').trim() };
+}
+// Los turnos viejos (sin nombre, varios por día) pasan a ser de la grilla, con el mismo id: así la dispo y los presentes
+// que ya tienen siguen valiendo. Sólo si algún día tiene más de un turno y no es del Arena.
+function cvNormalizarTurnos() {
+  if (cvEsArena()) return;
+  const porDia = {}; convTurnos.forEach(t => { (porDia[t.fecha] = porDia[t.fecha] || []).push(t); });
+  if (!Object.values(porDia).some(l => l.length > 1)) return;
+  Object.values(porDia).forEach(l => {
+    const usados = new Set(l.filter(t => t.nombre).map(t => hiNorm(t.nombre)));
+    l.filter(t => !t.nombre).forEach((t, i) => {
+      const p = cvPartirHorario(t.horario, i); let n = p.nombre, k = 2; while (usados.has(hiNorm(n))) n = p.nombre + ' ' + k++; usados.add(hiNorm(n));
+      t.nombre = n; t.horario = p.horario; t.cupo = Math.max(1, Number(t.cupo) || 1);
+    });
+  });
+}
 function cvTurnosDesde(turnos) {
   const vistos = new Set(); cvTurnosFilas = [];
+  // Todos los turnos con nombre (la grilla), uno por nombre, con el cupo que más se repite.
   (turnos || []).filter(t => t.nombre).forEach(t => { const k = tgClave(t); if (vistos.has(k)) return; vistos.add(k); cvTurnosFilas.push({ nombre: t.nombre, horario: t.horario || '', cupo: Math.max(1, Number(t.cupo) || 1) }); });
-  if (!cvTurnosFilas.length) {
-    // Sin grilla: los horarios distintos de un mismo día (los turnos que se escribían antes, uno por renglón).
-    const porDia = {}; (turnos || []).forEach(t => { (porDia[t.fecha] = porDia[t.fecha] || []).push(t); });
-    const varios = Object.values(porDia).find(l => l.length > 1);
-    if (varios) varios.forEach(t => { const m = String(t.horario || '').match(/^\s*([^:]{1,24}):\s*(.+)$/); cvTurnosFilas.push(m && !/^\d/.test(m[1]) ? { nombre: m[1].trim(), horario: m[2].trim(), cupo: 1 } : { nombre: '', horario: t.horario || '', cupo: 1 }); });
-  }
+  // Y los que todavía no tienen nombre, si hay días con varios (los viejos, uno por renglón).
+  const porDia = {}; (turnos || []).filter(t => !t.nombre).forEach(t => { (porDia[t.fecha] = porDia[t.fecha] || []).push(t); });
+  Object.values(porDia).filter(l => l.length > 1 || cvTurnosFilas.length).forEach(l => l.forEach((t, i) => { const p = cvPartirHorario(t.horario, i), k = 'n:' + hiNorm(p.nombre); if (vistos.has(k) || !String(t.horario || '').trim()) return; vistos.add(k); cvTurnosFilas.push({ nombre: p.nombre, horario: p.horario, cupo: 1 }); }));
   if (!cvTurnosFilas.length) cvTurnosFilas = [{ nombre: '', horario: '', cupo: 1 }, { nombre: '', horario: '', cupo: 1 }];
   renderCvTurnos();
 }
@@ -10725,7 +10751,7 @@ function cvModo(nueva) {
   setTimeout(() => { const c = document.querySelector('#mConv .cv-cuerpo'); if (c) c.scrollTop = 0; }, 0);
 }
 function openAddConv() { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = false; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); showM('mConv'); }
-function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); showM('mConv'); }
+function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); showM('mConv'); }
 function editCurrentConv() { if (currentConvId) openEditConv(currentConvId); }
 
 async function saveConv() {
@@ -10905,12 +10931,15 @@ function listaFilasDia() {
   if (turnos.some(t => t.nombre)) {
     const out = [];
     turnos.filter(t => t.nombre).forEach(t => conv.forEach(x => { const a = asignacionesDe(x)[t.id]; if ((a && a !== 'rechazado') || presentesDe(x)[t.id]) out.push({ x, t }); }));
+    // Los convocados sin ningún turno asignado en todo el evento: se ven (sin botones), para que nadie desaparezca.
+    const ids = new Set(tgTurnos(c).map(t => t.id));
+    conv.filter(x => !Object.entries(asignacionesDe(x)).some(([k, v]) => ids.has(k) && v !== 'rechazado') && !Object.keys(presentesDe(x)).some(k => ids.has(k))).forEach(x => out.push({ x, t: null }));
     return out;
   }
   const t = turnos.find(z => z.id === listaSlotId) || turnos[0]; if (!t) return [];
   return conv.map(x => ({ x, t }));
 }
-const listaClave = en => en.x.id + '|' + en.t.id;
+const listaClave = en => en.x.id + '|' + (en.t ? en.t.id : '');
 function listaFilasPuesto() {
   const c = convs.find(x => x.id === currentConvId), todas = listaFilasDia();
   if (!listaPuestoId) return todas;
@@ -10935,26 +10964,27 @@ function renderLista() {
 
   // Las pestañas por puesto, con presentes/total en este día.
   const todas = listaFilasDia();
-  const marcaDe = en => presentesDe(en.x)[en.t.id] || '';
-  const cuenta = lista => ({ p: lista.filter(en => marcaDe(en) === 'presente').length, t: lista.length, marcados: lista.filter(marcaDe).length });
+  const marcaDe = en => en.t ? (presentesDe(en.x)[en.t.id] || '') : '';
+  const cuenta = l => { const con = l.filter(en => en.t); return { p: con.filter(en => marcaDe(en) === 'presente').length, t: con.length, marcados: con.filter(marcaDe).length }; };
   const chip = (id, nombre, lista) => { const n = cuenta(lista); return `<button class="puesto-chip${listaPuestoId === id ? ' on' : ''}${n.t && n.marcados === n.t ? ' listo' : ''}" onclick="elegirPuestoLista('${e(id)}')" title="${n.p} presentes de ${n.t} en este día">${e(nombre)} <span class="pc-n">${n.p}/${n.t}</span></button>`; };
   const sinPuesto = todas.filter(en => !(c.puestos || []).some(p => p.id === en.x.puestoId));
   document.getElementById('listaPuestos').innerHTML = chip('', 'Todos', todas)
     + (c.puestos || []).map(p => chip(p.id, p.nombre, todas.filter(en => en.x.puestoId === p.id))).join('')
     + (sinPuesto.length ? chip('_sin', 'Sin puesto', sinPuesto) : '');
 
-  const lista = listaFilasPuesto();
+  const lista = listaFilasPuesto(), sinTurno = lista.filter(en => !en.t).length;
   const pres = lista.filter(en => marcaDe(en) === 'presente').length;
   const aus = lista.filter(en => marcaDe(en) === 'ausente').length;
-  const sin = lista.length - pres - aus;
+  const sin = lista.length - sinTurno - pres - aus;
   const sinAprobar = lista.filter(en => !esAprobado(en.x)).length;
   const bt = document.getElementById('listaBtnTodos');
   if (bt) bt.textContent = '✓ ' + (sin ? sin + ' sin marcar → presentes' : 'Todos marcados') + (listaPuestoId ? ' (' + (listaPuestoId === '_sin' ? 'sin puesto' : puestoDe(listaPuestoId)) + ')' : '');
   document.getElementById('listaResumen').innerHTML =
-    `<span>${listaPuestoId ? e(listaPuestoId === '_sin' ? 'Sin puesto' : puestoDe(listaPuestoId)) : grilla ? 'Van este día' : 'Convocados'} <strong>${lista.length}</strong></span>
+    `<span>${listaPuestoId ? e(listaPuestoId === '_sin' ? 'Sin puesto' : puestoDe(listaPuestoId)) : grilla ? 'Van este día' : 'Convocados'} <strong>${lista.length - sinTurno}</strong></span>
      <span class="lr-p">Presentes <strong>${pres}</strong></span>
      <span class="lr-a">Faltaron <strong>${aus}</strong></span>
      <span class="lr-s">Sin marcar <strong>${sin}</strong></span>` +
+    (sinTurno ? `<span class="lr-n">${sinTurno} sin turno asignado (se asigna en Turnos)</span>` : '') +
     (sinAprobar ? `<span class="lr-n">${sinAprobar} todavía sin aprobar, pero convocado${sinAprobar !== 1 ? 's' : ''}</span>` : '');
 
   const q = (document.getElementById('listaSrch').value || '').toLowerCase().trim();
@@ -10973,7 +11003,7 @@ function renderLista() {
     return true;
   }).sort((a, b) => {
     // Por turno (mañana, tarde, noche), después por puesto y por nombre.
-    if (grilla && a.t.id !== b.t.id) return ordT(a.t) - ordT(b.t) || String(a.t.horario || '').localeCompare(String(b.t.horario || ''));
+    if (grilla && (a.t || {}).id !== (b.t || {}).id) return (a.t ? ordT(a.t) : 9) - (b.t ? ordT(b.t) : 9) || String((a.t || {}).horario || '').localeCompare(String((b.t || {}).horario || ''));
     const pa = puestoDe(a.x.puestoId), pb = puestoDe(b.x.puestoId);
     if (pa !== pb) return pa.localeCompare(pb, 'es');
     return String(a.x.nombre || '').localeCompare(String(b.x.nombre || ''), 'es');
@@ -10986,6 +11016,7 @@ function renderLista() {
     const x = en.x, t = en.t, k = listaClave(en);
     const pers = people.filter(p => p.id === x.personaId)[0];
     const marca = marcaDe(en);
+    if (!t) return `<tr data-id="${e(k)}"><td class="cn">${eN(x.nombre)}</td><td class="cm">${e(puestoDe(x.puestoId))}</td><td class="cm"><span class="lr-n">Sin turno asignado</span></td><td class="cm" style="font-size:11px">Asignalo en Turnos para pasarle lista</td></tr>`;
     const turno = grilla ? `<b>${e(t.nombre)}</b>${t.horario && t.horario !== t.nombre ? '<div class="lr-n" style="font-size:11px;white-space:nowrap">' + e(t.horario) + '</div>' : ''}` : e(t.horario || c.horario || '');
     return `<tr class="${listaSel.has(k) ? 'sel' : ''}" data-id="${e(k)}" onmousedown="listaDragInicio(event,'${e(k)}')" onmouseenter="listaDragSobre('${e(k)}')">
 <td class="cn">${eN(x.nombre)}${pers && pers.out_flag ? ` <span class="out-badge"><i class="ic ic-prohibido"></i> OUT</span>` : ''}${x.confirmacion === 'no' ? ' <span class="lr-n" style="font-size:10px">avisó que no venía</span>' : ''}${grilla && asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'confirmado' ? ' <span class="lr-n" style="font-size:10px">falta confirmar</span>' : ''}</td>
@@ -11042,7 +11073,7 @@ async function listaGuardarMarcas(entradas, valor) {
 // "Vino" / "Faltó" / sin marca para todos los seleccionados, cada uno en su turno de este día.
 async function listaMarcarSel(valor) {
   if (!listaSel.size) return;
-  const elegidos = listaFilasDia().filter(en => listaSel.has(listaClave(en)));
+  const elegidos = listaFilasDia().filter(en => en.t && listaSel.has(listaClave(en)));
   if (!elegidos.length) return;
   if (await listaGuardarMarcas(elegidos, valor)) toast(elegidos.length + (valor === 'presente' ? ' marcados presentes' : valor === 'ausente' ? ' marcados como que faltaron' : ' sin marca'));
 }
@@ -11063,7 +11094,7 @@ async function setPresente(postId, slotId, valor) {
 
 async function listaTodosPresentes() {
   // Sólo los que todavía no tienen marca, del puesto elegido (o de todos): no pisa a quien ya marcaron que faltó.
-  const sinMarcar = listaFilasPuesto().filter(en => !presentesDe(en.x)[en.t.id]);
+  const sinMarcar = listaFilasPuesto().filter(en => en.t && !presentesDe(en.x)[en.t.id]);
   if (!sinMarcar.length) { toast('En este día ya están todos marcados'); return; }
   const c = convs.find(x => x.id === currentConvId);
   const donde = listaPuestoId ? ' de ' + (listaPuestoId === '_sin' ? 'sin puesto' : (((c?.puestos || []).find(p => p.id === listaPuestoId) || {}).nombre || '')) : '';
