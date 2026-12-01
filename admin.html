@@ -1165,6 +1165,17 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-x:hover{color:#B91C1C;border-color:#FCA5A5}
 .tg-link.peligro{color:#B91C1C}
 .tg-al{position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);z-index:2;white-space:nowrap}
+.tg-pl-acc{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.tg-pl{border-collapse:collapse;font-size:12.5px;min-width:100%}
+.tg-pl th{position:sticky;top:0;background:#fff;text-align:left;font-size:12px;font-weight:600;color:var(--tg-gris);padding:6px 8px;border-bottom:1px solid var(--tg-linea);white-space:nowrap}
+.tg-pl td{padding:5px 8px;border:1px solid var(--tg-linea);white-space:nowrap;min-width:110px}
+.tg-pl .tg-pl-c{position:sticky;left:0;background:#fff;min-width:150px;border-left:none}
+.tg-pl .tg-pl-c b{display:block;font-size:12.5px;color:var(--tg-tinta)}.tg-pl .tg-pl-c span{font-size:11px;color:var(--tg-gris)}
+.tg-pl .tg-pl-no{background:#FAFAFA;border-color:#F0F0F0}
+.tg-pl .tg-pl-libre{color:var(--tg-gris);background:#fff}
+.tg-pl .tg-pl-conf{background:var(--tg-azul);color:#fff;font-weight:600}
+.tg-pl .tg-pl-falta{background:var(--tg-durazno);color:var(--tg-durazno-t);font-weight:600}
+.tg-pl td i{font-style:normal;font-size:10px;opacity:.8;margin-left:4px}
 .tg-pie{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:16px}
 .tg-avisar{margin-left:auto}
 .tg-ley{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--tg-tinta)}
@@ -2345,6 +2356,7 @@ tr:hover td{background:#f9f9fb}
       <div class="fg"><label>Área</label><select class="fi" id="puArea"><option value="">Sin especificar</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
     </div>
     <div class="fg"><label id="puRemuLbl">Remuneración por jornada</label><input type="text" class="fi" id="puRemu" placeholder="Ej: $47.682 — si queda vacío, vale la de la convocatoria"></div>
+    <div class="fg" id="puHorarioFg"><label>Horario</label><input type="text" class="fi" id="puHorario" placeholder="Ej: 13:00 a 22:00 — si queda vacío, vale el de la convocatoria"><div class="cv-ayuda">El mail de confirmación de este puesto lleva este horario, el monto y el nombre del puesto.</div></div>
     <label id="puAlConfirmarFg" style="display:none;align-items:flex-start;gap:8px;margin:0 0 12px;font-size:13px;color:#374151;cursor:pointer"><input type="checkbox" id="puAlConfirmar" style="width:16px;height:16px;margin-top:2px" onchange="puAlConfirmarCambio()"> <span>Contrato al confirmar <span style="font-weight:400;color:#9ca3af">— para coordinadores, operadores y otros de varios días: un solo contrato por todo el período, con la remuneración de arriba como total. No va en el mail de confirmación: sale solo cuando la persona toca ✓ CONFIRMO (y no espera la P de la planilla)</span></span></label>
     <div class="fg"><label>Descripción</label><textarea class="fi" id="puDesc" placeholder="Requisitos, horarios..."></textarea></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mPuesto')">Cancelar</button><button class="btn btn-primary" onclick="savePuesto()">Guardar</button></div>
@@ -3828,10 +3840,12 @@ async function loadAll() {
   const [{ data: cData }, { data: pData }, { data: postData }, { data: fbData }, { data: upData }, { data: scData }, { data: solData }, { data: cfgData }, { data: notifData }, { data: respData }, { data: ctData }] = await pResto;
   convs = (cData || []).map(c => ({
     ...c,
-    puestos: (pData || []).filter(p => p.conv_id === c.id).map(p => ({ id: p.id, nombre: p.nombre, cupos: p.cupos, area: p.area || '', desc: p.descripcion || '', remuneracion: p.remuneracion || '', alConfirmar: !!p.contrato_al_confirmar }))
+    puestos: (pData || []).filter(p => p.conv_id === c.id).map(p => ({ id: p.id, nombre: p.nombre, cupos: p.cupos, area: p.area || '', desc: p.descripcion || '', remuneracion: p.remuneracion || '', horario: p.horario || '', alConfirmar: !!p.contrato_al_confirmar }))
   }));
   // Contrato al confirmar (22-nov): la columna está si la trae algún puesto (contrato-al-confirmar.sql).
   puestosConAlConfirmar = (pData || []).some(p => Object.prototype.hasOwnProperty.call(p, 'contrato_al_confirmar'));
+  // El horario del puesto (1-dic, puestos-horario.sql): la columna está si la trae algún puesto.
+  puestosConHorario = !(pData || []).length || (pData || []).some(p => Object.prototype.hasOwnProperty.call(p, 'horario'));
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
@@ -10855,7 +10869,7 @@ async function archivarConv(id, val) {
 }
 function toggleArchivar(id) { const c = convs.find(x => x.id === id); if (c) archivarConv(id, !c.archivada); }
 
-function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu'].forEach(i => document.getElementById(i).value = ''); document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puAlConfirmarMostrar(false); showM('mPuesto'); }
+function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puAlConfirmarMostrar(false); showM('mPuesto'); }
 // Contrato al confirmar (22-nov, Externos): el tilde sólo en las convocatorias de Externos. Con el tilde, la
 // remuneración del puesto es el total del período (no por jornada).
 function puAlConfirmarMostrar(marcado) {
@@ -10876,7 +10890,7 @@ function alConfirmarDe(conv, puestoId) {
   return !!(p && p.alConfirmar);
 }
 let puestosConAlConfirmar = false;   // si la base ya tiene la columna (contrato-al-confirmar.sql)
-function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; puAlConfirmarMostrar(p.alConfirmar); showM('mPuesto'); }
+function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puAlConfirmarMostrar(p.alConfirmar); showM('mPuesto'); }
 
 async function savePuesto() {
   const nom = document.getElementById('puNombre').value.trim(), cupos = parseInt(document.getElementById('puCupos').value); if (!nom) { toast('El nombre es obligatorio'); return; } if (!cupos || cupos < 1) { toast('Los cupos deben ser mayor a 0'); return; }
@@ -10886,8 +10900,10 @@ async function savePuesto() {
   const alConf = document.getElementById('puAlConfirmarFg').style.display !== 'none' && document.getElementById('puAlConfirmar').checked;
   if (alConf && !puestosConAlConfirmar) { toast('Para el contrato al confirmar falta correr contrato-al-confirmar.sql en Supabase'); return; }
   if (puestosConAlConfirmar) d.contrato_al_confirmar = alConf;
-  if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.alConfirmar = alConf; } }
-  else { if (!c.puestos) c.puestos = []; c.puestos.push({ id: d.id, nombre: nom, cupos, area: d.area || '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', alConfirmar: alConf }); }
+  const horario = document.getElementById('puHorario').value.trim();
+  if (puestosConHorario) d.horario = horario || null; else if (horario) toast('Para guardar el horario del puesto falta correr puestos-horario.sql en Supabase');
+  if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.horario = horario; p.alConfirmar = alConf; } }
+  else { if (!c.puestos) c.puestos = []; c.puestos.push({ id: d.id, nombre: nom, cupos, area: d.area || '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', horario, alConfirmar: alConf }); }
   renderPuestos(); renderDetStats(); closeM('mPuesto');
   try { await sbUpsert('puestos', d); toast(editPuestoId ? 'Puesto actualizado' : 'Puesto agregado'); } catch (_) {}
 }
@@ -11260,6 +11276,7 @@ const TG_FRANJAS = ['Mañana', 'Tarde', 'Noche'];
 const TG_ESTADOS = { propuesto: 'Falta confirmar', avisado: 'Falta confirmar', confirmado: 'Confirmado', rechazado: 'No puede' };
 // Las filas con las que arranca un evento nuevo, como en el video.
 const TG_FILAS_BASE = [{ nombre: 'Operador TM', franja: 'Mañana', horario: '08:00 a 17:00' }, { nombre: 'Operador TT', franja: 'Tarde', horario: '14:00 a 23:00' }, { nombre: 'Operador TN', franja: 'Noche', horario: '22:30 a 07:30' }];
+let puestosConHorario = true;
 let asignacionesEnBase = true, tgConvId = null, tgDispo = [], tgDispoGen = [], tgPorDoc = new Map(), tgSolPorDoc = new Map(), tgSlotElegido = null, tgBusca = '';
 let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrores = {}, tgLiqPara = '', tgEnviada = '';
 // Las filas que todavía no tienen ningún día cargado (las tres de un evento nuevo y las de "+ Turno"), la que se está
@@ -11395,15 +11412,16 @@ function tgIrA(v) { tgVista = v; tgCerrarPop(); renderTurnosAcr(); }
 function renderTurnosAcr() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   const acr = /acredit/i.test(c.nombre || '') || tgTurnos(c).some(t => /operador/i.test(t.nombre || ''));
-  const titulo = { turnos: acr ? 'Turnos de acreditaciones' : 'Turnos', presentismo: 'Presentismo', liquidacion: 'Liquidación' }[tgVista];
+  const titulo = { turnos: acr ? 'Turnos de acreditaciones' : 'Turnos', planilla: 'Planilla', presentismo: 'Presentismo', liquidacion: 'Liquidación' }[tgVista];
   document.getElementById('tgTitulo').innerHTML = e(String(c.nombre || '').split(' — ')[0]) + ' · ' + titulo;
-  document.getElementById('tgTabs').innerHTML = [['turnos', 'Turnos'], ['presentismo', 'Presentismo'], ['liquidacion', 'Liquidación']]
+  document.getElementById('tgTabs').innerHTML = [['turnos', 'Turnos'], ['planilla', 'Planilla'], ['presentismo', 'Presentismo'], ['liquidacion', 'Liquidación']]
     .map(([k, t]) => `<button type="button" class="${tgVista === k ? 'on' : ''}" onclick="tgIrA('${k}')">${t}</button>`).join('');
   // Quién mira (en el video, la pastilla de arriba a la derecha): en el panel, RR. HH.
   document.getElementById('tgQuien').textContent = 'Vista de RRHH';
   const el = document.getElementById('tgCuerpo');
   const faltaSql = asignacionesEnBase ? '' : '<div class="tg-aviso">Para asignar turnos falta correr <b>turnos-acreditaciones.sql</b> en Supabase.</div>';
   if (!tgTurnos(c).length) { el.innerHTML = '<div class="empty">Este evento todavía no tiene días. Cargalos en "Editar" (el calendario) y después armá los turnos acá.</div>'; return; }
+  if (tgVista === 'planilla') { el.innerHTML = tgPlanillaHTML(c); return; }
   if (tgVista === 'presentismo') { el.innerHTML = faltaSql + tgPresentismoHTML(c); return; }
   if (tgVista === 'liquidacion') { el.innerHTML = tgLiquidacionHTML(c); return; }
   el.innerHTML = faltaSql + tgGrillaHTML(c);
@@ -11434,6 +11452,41 @@ function tgGrillaHTML(c) {
     <div class="tg-pie"><span class="tg-ley"><i class="conf"></i>Confirmado</span><span class="tg-ley"><i class="falta"></i>Falta confirmar</span><span class="tg-ley"><i class="libre"></i>Libre</span>
       ${tgAviso && !avisoPuesto ? pastilla(tgAviso) : ''}
       ${(n => n ? `<button type="button" class="btn btn-sec btn-sm tg-avisar" onclick="tgAvisarTodos()" title="Les manda por mail sus turnos con el botón para confirmar (a los que todavía no confirmaron)">✉ Mandar el mail a ${n === 1 ? '1 que falta' : n + ' que faltan'} confirmar</button>` : '')(tgFaltanConfirmar(c).length)}</div>`;
+}
+// ── Planilla (1-dic, Thomas: "que se vea en formato Excel, o bajar un Excel con toda la grilla para pasarla") ──
+// Como la planilla de RR. HH.: una fila por lugar de cada turno, los días en columnas; en cada celda, quien va (o el
+// horario, si el lugar está libre). Lo mismo se baja en Excel.
+function tgMatriz(c) {
+  const g = tgGrilla(c), delConv = posts.filter(x => x.convId === c.id), filas = [];
+  g.filas.filter(f => !f.virtual).forEach(f => {
+    const porDia = g.dias.map(d => { const t = g.celda(d, f.clave); if (!t) return null; const en = delConv.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').sort((a, b) => (asignacionesDe(a)[t.id] === 'confirmado' ? 0 : 1) - (asignacionesDe(b)[t.id] === 'confirmado' ? 0 : 1)); return { t, en, cupo: Math.max(1, Number(t.cupo) || 1) }; });
+    const alto = Math.max(1, ...porDia.map(x => x ? Math.max(x.cupo, x.en.length) : 0));
+    for (let i = 0; i < alto; i++) filas.push({ nombre: f.nombre, horario: f.horarioUnico ? f.horario : '', i, celdas: porDia.map(x => {
+      if (!x || (i >= x.cupo && i >= x.en.length)) return null;
+      const p = x.en[i]; if (!p) return { libre: true, texto: x.t.horario || '' };
+      return { x: p, conf: asignacionesDe(p)[x.t.id] === 'confirmado', presente: presentesDe(p)[x.t.id] === 'presente', texto: tgNombreCorto(p) };
+    }) });
+  });
+  return { dias: g.dias, filas };
+}
+function tgPlanillaHTML(c) {
+  const m = tgMatriz(c);
+  if (!m.filas.length) return '<div class="empty">Todavía no hay turnos cargados: tocá las celdas en Turnos.</div>';
+  const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th>' + e(tgDia(d)) + '</th>').join('');
+  const filas = m.filas.map(f => '<tr><td class="tg-pl-c"><b>' + e(f.nombre) + '</b>' + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>'
+    + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : 'tg-pl-falta') + '" title="' + (x.conf ? 'Confirmado' : 'Falta confirmar') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + '</td>').join('') + '</tr>').join('');
+  return `<div class="tg-pl-acc"><span class="tg-nota" style="margin:0">Una fila por lugar; en cada día, quien va (azul confirmado, durazno falta confirmar) o el horario si está libre.</span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()">↓ Excel de la grilla</button></div>
+    <div class="tg-scroll"><table class="tg-pl"><thead><tr>${cab}</tr></thead><tbody>${filas}</tbody></table></div>`;
+}
+async function tgExcelGrilla() {
+  const c = convs.find(x => x.id === tgConvId); if (!c) return;
+  const m = tgMatriz(c); if (!m.filas.length) { toast('Todavía no hay turnos cargados'); return; }
+  const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('es-AR', { weekday: 'long' }).toUpperCase() + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
+  const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(dia))];
+  m.filas.forEach(f => filas.push([f.nombre, f.horario].concat(f.celdas.map(x => !x ? '' : x.libre ? x.texto : x.texto + (x.conf ? '' : ' (falta confirmar)')))));
+  const nombre = String(c.nombre || 'evento').split(' — ')[0];
+  await descargarLibro('grilla-' + nombre.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.xlsx',
+    [{ nombre: 'Grilla', filas, cabeceras: [0], negritas: [0], titulo: 'Grilla de turnos · ' + nombre, subtitulo: (c.venue ? c.venue + ' · ' : '') + m.dias.length + ' días · quien va en cada lugar, o el horario si está libre' }]);
 }
 // Tocar una celda vacía carga ese turno ese día (con lo de la fila: horario, cupo, monto y puesto). Si ese día tiene el
 // turno del calendario (sin nombre), pasa a ser éste: así no pierde su disponibilidad ni sus presentes.
@@ -13509,6 +13562,9 @@ function prepMailTemplate(area) {
   const fechas = conv?.fecha ? conv.fecha.split(',').map(f => fmtFecha(f.trim())).join(' y ') : '[COMPLETAR FECHA]';
   const convNombre = conv?.nombre || '[EVENTO]';
 
+  // 1-dic (Thomas): el mail toma del puesto el nombre, el monto y el horario; si al puesto le falta, el de la convocatoria.
+  const puestoDeMail = (conv?.puestos || []).find(p => p.nombre === puesto) || null;
+  const horarioMail = (puestoDeMail && puestoDeMail.horario) || conv?.horario || '', montoMail = (puestoDeMail && remuneracionDe(conv, puestoDeMail.id)) || conv?.remuneracion || '';
   const mvFields = document.getElementById('mailMvFields');
   const extraFields = document.getElementById('mailExtraFields');
   mailNombreCtx = nombre;
@@ -13518,13 +13574,13 @@ function prepMailTemplate(area) {
   if (area === 'movistar') {
     document.getElementById('mailSubject').value = `Confirmación - ${convNombre} - Movistar Arena`;
     mailFechaLimiteCtx = conv?.fecha_limite || '[COMPLETAR FECHA LÍMITE]';
-    document.getElementById('mailFHorario').value = conv?.horario || '13:00 HS a 22hs.';
-    document.getElementById('mailFMonto').value = conv?.remuneracion || '$47.682 por jornada efectivamente realizada.';
+    document.getElementById('mailFHorario').value = horarioMail || '13:00 HS a 22hs.';
+    document.getElementById('mailFMonto').value = montoMail || '$47.682 por jornada efectivamente realizada.';
     extraFields.style.display = 'none';
   } else {
     document.getElementById('mailSubject').value = `Confirmación - ${convNombre}`;
-    document.getElementById('mailFHorario').value = conv?.horario || '[COMPLETAR HORARIO]';
-    document.getElementById('mailFMonto').value = conv?.remuneracion || '[COMPLETAR REMUNERACIÓN]';
+    document.getElementById('mailFHorario').value = horarioMail || '[COMPLETAR HORARIO]';
+    document.getElementById('mailFMonto').value = montoMail || '[COMPLETAR REMUNERACIÓN]';
     document.getElementById('mailFVenue').value = conv?.venue || '[COMPLETAR VENUE]';
     document.getElementById('mailFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
     extraFields.style.display = 'flex';
@@ -13898,13 +13954,13 @@ function prepBulkTemplate(area) {
   if (area === 'movistar') {
     document.getElementById('bmSubject').value = `Confirmación - ${convNombre} - Movistar Arena`;
     bmFechaLimiteCtx = conv?.fecha_limite || '[COMPLETAR FECHA LÍMITE]';
-    document.getElementById('bmFHorario').value = conv?.horario || '13:00 HS a 22hs.';
-    document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (conv?.remuneracion || '$47.682 por jornada efectivamente realizada.');
+    document.getElementById('bmFHorario').value = (!bmModoConv && puestoObj && puestoObj.horario) || conv?.horario || '13:00 HS a 22hs.';
+    document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (remuneracionDe(conv, currentPuestoId) || conv?.remuneracion || '$47.682 por jornada efectivamente realizada.');
     bmExtra.style.display = 'none';
   } else {
     document.getElementById('bmSubject').value = `Confirmación - ${convNombre}`;
-    document.getElementById('bmFHorario').value = conv?.horario || '[COMPLETAR HORARIO]';
-    document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (conv?.remuneracion || '[COMPLETAR REMUNERACIÓN]');
+    document.getElementById('bmFHorario').value = (!bmModoConv && puestoObj && puestoObj.horario) || conv?.horario || '[COMPLETAR HORARIO]';
+    document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (remuneracionDe(conv, currentPuestoId) || conv?.remuneracion || '[COMPLETAR REMUNERACIÓN]');
     document.getElementById('bmFVenue').value = conv?.venue || '[COMPLETAR VENUE]';
     document.getElementById('bmFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
     bmExtra.style.display = 'flex';
