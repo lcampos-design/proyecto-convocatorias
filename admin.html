@@ -1114,7 +1114,7 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-tabs button.on{color:var(--tg-azul);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
 .tg-quien{display:inline-flex;align-items:center;background:var(--tg-pastilla);color:var(--tg-azul);border-radius:999px;padding:5px 14px;font-size:12.5px;font-weight:600;white-space:nowrap}
 .tg-cuerpo{padding:18px 22px 20px;overflow:auto;min-height:0;flex:1}
-.tg-scroll{overflow:auto}
+.tg-scroll{overflow:auto;padding:8px 10px 0 0;margin-top:-8px}
 .tg-grid{display:grid;gap:8px;align-items:stretch;min-width:min-content}
 .tg-dh{font-size:13px;font-weight:600;color:var(--tg-gris);padding:0 2px 4px}
 .tg-rh{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:0 8px 0 0;border:none;background:none;text-align:left;font-family:inherit;cursor:pointer}
@@ -1142,6 +1142,11 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-c.vacio:hover{border-color:#A1A1AA}
 /* Al pasar por una celda vacía, un + chiquito: tocándola se carga ese turno ese día. */
 .tg-c.vacio{align-items:center}.tg-c.vacio:hover::before{content:"+";font-size:20px;line-height:1;color:#A1A1AA}
+/* Borrar el turno de un día (1-dic): una cruz chiquita arriba a la derecha de la celda, al pasar por ella. */
+.tg-x{position:absolute;top:-8px;right:-8px;z-index:3;width:22px;height:22px;border-radius:50%;border:1px solid var(--tg-linea);background:#fff;color:var(--tg-gris);font-family:inherit;font-size:15px;line-height:1;display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.tg-celda:hover .tg-x,.tg-x:focus-visible{display:flex}
+.tg-x:hover{color:#B91C1C;border-color:#FCA5A5}
+.tg-link.peligro{color:#B91C1C}
 .tg-al{position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);z-index:2;white-space:nowrap}
 .tg-pie{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:16px}
 .tg-ley{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--tg-tinta)}
@@ -11153,7 +11158,8 @@ function tgGrillaHTML(c) {
     // El aviso al lado de la tarjeta ("Abril confirmó desde el celular"), si la celda de al lado está vacía.
     let al = '';
     if (tgAviso && tgAviso.slot === t.id && i < nd - 1 && !g.celda(g.dias[i + 1], f.clave)) { al = pastilla(tgAviso).replace('class="tg-pill', 'class="tg-pill tg-al'); avisoPuesto = true; }
-    return `<div class="tg-celda">${cards}${lib}${al}</div>`;
+    const x = `<button type="button" class="tg-x" onclick="tgQuitarCelda('${e(t.id)}')" title="Borrar ${e(f.nombre || 'el turno')} del ${e(tgDia(d))}" aria-label="Borrar ${e(f.nombre || 'el turno')} del ${e(tgDia(d))}">×</button>`;
+    return `<div class="tg-celda">${cards}${lib}${al}${x}</div>`;
   }).join('')).join('');
   const mas = `<button type="button" class="tg-mas" onclick="tgFila(event,'')" title="Sumar otro turno a la grilla (por ejemplo, uno de 12 horas)">+ Turno</button>`;
   return `<div class="tg-scroll"><div class="tg-grid" style="grid-template-columns:150px repeat(${nd},minmax(150px,1fr))">${cab}${filas}${mas}</div></div>
@@ -11171,13 +11177,48 @@ async function tgCrearCelda(dia, clave) {
   try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
   renderTurnosAcr();
 }
+// Borrar turnos (1-dic, Thomas: "sumar posibilidad de borrar turnos de acreditaciones"): el de un día (la cruz de la
+// celda o "Borrar este día") o el de todos sus días (tocando el nombre de la fila). Con gente asignada se borra igual,
+// después de decir a quiénes saca; con presentes no: es una jornada trabajada, con su contrato y su liquidación.
+// Un día que se queda sin turnos sigue en el evento (vuelve a ser el día del calendario): la columna queda y se puede
+// volver a cargar tocando la celda.
+async function tgBorrarTurnos(c, ids, titulo) {
+  const set = new Set(ids);
+  const conP = posts.some(x => x.convId === c.id && ids.some(k => presentesDe(x)[k] === 'presente'));
+  const conCt = contratos.some(z => z.conv_id === c.id && set.has(z.turno_id) && z.estado !== 'anulado');
+  if (conP || conCt) { toast('Ese turno tiene presentes (jornadas trabajadas, con su contrato): para borrarlo, sacá primero la P en Presentismo'); return false; }
+  const afect = posts.filter(x => x.convId === c.id && ids.some(k => asignacionesDe(x)[k] || presentesDe(x)[k]));
+  const confirmo = x => ids.some(k => asignacionesDe(x)[k] === 'confirmado');
+  let msg = '¿Borrar ' + titulo + '?';
+  if (afect.length) msg += '\n\nSe saca del turno a ' + (afect.length === 1 ? '1 persona' : afect.length + ' personas') + ': ' + afect.map(x => tgNombreCorto(x) + (confirmo(x) ? ' (confirmado)' : '')).join(' · ') + '.'
+    + (afect.some(confirmo) ? '\nA quien ya confirmó, avisale que ese turno se canceló.' : '');
+  if (!confirm(msg)) return false;
+  for (const x of afect) {
+    const a = Object.assign({}, asignacionesDe(x)), pr = Object.assign({}, presentesDe(x));
+    ids.forEach(k => { delete a[k]; delete pr[k]; });
+    try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
+  }
+  const todos = tgTurnos(c), vivos = new Set(todos.filter(t => !set.has(t.id)).map(t => t.fecha)), dejados = new Set();
+  const nuevos = todos.flatMap(t => {
+    if (!set.has(t.id)) return [t];
+    if (vivos.has(t.fecha) || dejados.has(t.fecha)) return [];
+    dejados.add(t.fecha); return [{ id: t.id, fecha: t.fecha, horario: '' }];
+  });
+  try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return false; }
+  if (tgAviso && set.has(tgAviso.slot)) tgAviso = null;
+  if (tgRecien && set.has(tgRecien.slot)) tgRecien = null;
+  try { renderPuestos(); renderDetStats(); } catch (_) {}
+  return true;
+}
 async function tgQuitarCelda(slotId) {
   const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, slotId); if (!t) return;
-  if (posts.some(x => x.convId === c.id && (asignacionesDe(x)[slotId] || presentesDe(x)[slotId]))) { toast('Ese turno tiene gente asignada: sacala primero'); return; }
-  if (!confirm('¿Sacar ' + (t.nombre || 'este turno') + ' del ' + tgDia(t.fecha) + '?')) return;
-  const nuevos = tgTurnos(c).filter(x => x.id !== slotId);
-  try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
-  tgCerrarPop(); renderTurnosAcr();
+  tgCerrarPop();
+  const k = t.nombre ? tgClave(t) : '', fila = k ? tgGrilla(c).filas.find(f => f.clave === k) : null;
+  if (!(await tgBorrarTurnos(c, [slotId], (t.nombre || 'este turno') + ' del ' + tgDia(t.fecha)))) return;
+  // Si era el único día de esa fila, la fila queda (vacía) para volver a cargarla.
+  if (fila && !tgTurnos(c).some(x => x.nombre && tgClave(x) === k) && !tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === k))
+    tgFilasExtra.push({ convId: c.id, nombre: fila.nombre, franja: fila.franja, horario: fila.horario, cupo: fila.cupo, monto: fila.monto, puestoId: fila.puestoId });
+  renderTurnosAcr();
 }
 // El horario de un día, ahí mismo en la tarjeta Libre (paso 2 del video: "editan los horarios").
 function tgEditarHor(ev, slotId) {
@@ -11225,7 +11266,7 @@ function tgFila(ev, clave) {
     <div class="tg-dos"><label class="tg-cpo">Monto por jornada<input class="fi" id="tgfMonto" inputmode="decimal" value="${val('monto', '')}" placeholder="Según tarifario"></label>
       <label class="tg-cpo">Puesto (contrato)<select class="fi" id="tgfPue">${pues.length ? pues.map(p => `<option value="${p.id}"${p.id === ((f && f.puestoId) || (pues[0] || {}).id) ? ' selected' : ''}>${e(p.nombre)}</option>`).join('') : '<option value="">—</option>'}</select></label></div>
     ${pues.length ? '' : '<div class="tg-aviso" style="margin:0">El evento no tiene puestos: creá uno (por ejemplo, "Operador de acreditaciones") para que el contrato diga el puesto.</div>'}
-    <div class="tg-acc">${f ? `<button type="button" class="tg-link" onclick="tgFilaSacar()">Sacar este turno</button>` : ''}<span style="flex:1"></span>
+    <div class="tg-acc">${f ? `<button type="button" class="tg-link peligro" onclick="tgFilaSacar()" title="Borrar esta fila con todos sus días">Borrar este turno</button>` : ''}<span style="flex:1"></span>
       <button type="button" class="btn btn-sec btn-sm" onclick="tgCerrarPop()">Cancelar</button><button type="button" class="btn btn-primary btn-sm" onclick="tgFilaGuardar()">Guardar</button></div>`;
   tgUbicarPop(ev.currentTarget);
   if (!f) setTimeout(() => { const i = document.getElementById('tgfNom'); if (i) i.focus(); }, 30);
@@ -11252,10 +11293,8 @@ async function tgFilaGuardar() {
 async function tgFilaSacar() {
   const c = convs.find(x => x.id === tgConvId), st = tgFilaEdit; if (!c || !st) return;
   const ts = tgTurnos(c).filter(t => t.nombre && tgClave(t) === st.clave);
-  if (ts.some(t => posts.some(x => x.convId === c.id && (asignacionesDe(x)[t.id] || presentesDe(x)[t.id])))) { toast('Ese turno tiene gente asignada: sacala primero de cada día'); return; }
-  if (ts.length && !confirm('¿Sacar este turno de los ' + ts.length + ' día' + (ts.length === 1 ? '' : 's') + '?')) return;
+  if (ts.length && !(await tgBorrarTurnos(c, ts.map(t => t.id), ts[0].nombre + (ts.length === 1 ? ' (su único día)' : ' de los ' + ts.length + ' días')))) return;
   tgFilasExtra = tgFilasExtra.filter(f => !(f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave));
-  if (ts.length) { const ids = new Set(ts.map(t => t.id)), nuevos = tgTurnos(c).filter(t => !ids.has(t.id)); try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; } }
   tgFilaEdit = null; tgCerrarPop(); renderTurnosAcr();
 }
 
@@ -11310,7 +11349,7 @@ function tgElegir(slotId, el) {
     <div class="tg-pop-lista" id="tgPopLista"></div>
     <input type="text" class="fi tg-busca" id="tgBusca" style="display:none" placeholder="Buscar en la nómina por nombre o CUIL…" oninput="tgBusca=this.value;tgPintarLista()">
     <div class="tg-pop-pie"><button type="button" class="tg-link" id="tgOtra" onclick="tgOtraPersona()">Otra persona de la nómina</button>
-      <span><button type="button" class="tg-link" onclick="tgHorario('${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'Horario')}</button> · <button type="button" class="tg-link" onclick="tgQuitarCelda('${e(t.id)}')">Sacar este día</button></span></div>`;
+      <span><button type="button" class="tg-link" onclick="tgHorario('${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'Horario')}</button> · <button type="button" class="tg-link peligro" onclick="tgQuitarCelda('${e(t.id)}')">Borrar este día</button></span></div>`;
   tgPintarLista();
   tgUbicarPop(document.querySelector('.tg-c.libre.on') || el);
 }
