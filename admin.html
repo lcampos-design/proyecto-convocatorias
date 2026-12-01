@@ -1189,7 +1189,8 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-x:hover{color:#B91C1C;border-color:#FCA5A5}
 .tg-link.peligro{color:#B91C1C}
 .tg-al{position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);z-index:2;white-space:nowrap}
-.tg-pl-acc{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.tg-pl-acc{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.tg-pl-dias{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;color:var(--tg-gris)}
 .tg-pl{border-collapse:collapse;font-size:12.5px;min-width:100%}
 .tg-pl th{position:sticky;top:0;background:#fff;text-align:left;font-size:12px;font-weight:600;color:var(--tg-gris);padding:6px 8px;border-bottom:1px solid var(--tg-linea);white-space:nowrap}
 .tg-pl td{padding:5px 8px;border:1px solid var(--tg-linea);white-space:nowrap;min-width:110px}
@@ -5949,6 +5950,9 @@ function armarHoja(libro, h, nombre, idLogo) {
         c.font = fuente({ bold: negritas.has(i) });
         c.alignment = { vertical: 'middle' };
       }
+      // El color de una celda (la planilla de turnos: azul confirmó, naranja mail enviado…).
+      const cs = h.celdas && h.celdas[i + ',' + j];
+      if (cs) { if (cs.fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: cs.fill } }; c.font = fuente({ bold: !!cs.bold, color: { argb: cs.color || 'FF000000' } }); }
       c.border = { top: borde, bottom: borde, left: borde, right: borde };
     }
     fila.height = esCab ? 22 : 18;
@@ -11559,24 +11563,69 @@ function tgMatriz(c) {
   });
   return { dias: g.dias, filas };
 }
+// Los días elegidos para la planilla (ninguno = todos).
+let tgPlDias = new Set();
+function tgPlToggleDia(d) { if (d === '*') tgPlDias = new Set(); else if (tgPlDias.has(d)) tgPlDias.delete(d); else tgPlDias.add(d); renderTurnosAcr(); }
+function tgPlSeleccion(m) {
+  const dias = tgPlDias.size ? m.dias.filter(d => tgPlDias.has(d)) : m.dias.slice();
+  const idx = dias.map(d => m.dias.indexOf(d));
+  return { dias, filas: m.filas.map(f => Object.assign({}, f, { celdas: idx.map(i => f.celdas[i]) })).filter(f => f.celdas.some(x => x)) };
+}
+const TG_PL_COLOR = { conf: { fill: 'FF1B3A6B', color: 'FFFFFFFF', bold: true }, falta: { fill: 'FFFBE6C9', color: 'FF7C4A03', bold: true }, prop: { fill: 'FFFFFFFF', color: 'FF111111', bold: true }, libre: { fill: 'FFF7F7F8', color: 'FF6B7280' } };
+const tgPlEstado = x => x.libre ? 'libre' : x.conf ? 'conf' : x.estado === 'avisado' ? 'falta' : 'prop';
 function tgPlanillaHTML(c) {
-  const m = tgMatriz(c);
-  if (!m.filas.length) return '<div class="empty">Todavía no hay turnos cargados: tocá las celdas en Turnos.</div>';
+  const todo = tgMatriz(c);
+  if (!todo.filas.length) return '<div class="empty">Todavía no hay turnos cargados: tocá las celdas en Turnos.</div>';
+  const m = tgPlSeleccion(todo);
+  const chips = '<div class="tg-pl-dias"><span>Días:</span><button type="button" class="turno-chip chico' + (tgPlDias.size ? '' : ' on') + '" onclick="tgPlToggleDia(\'*\')">Todos</button>'
+    + todo.dias.map(d => '<button type="button" class="turno-chip chico' + (tgPlDias.has(d) ? ' on' : '') + '" onclick="tgPlToggleDia(\'' + e(d) + '\')">' + e(tgDia(d)) + '</button>').join('') + '</div>';
   const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th>' + e(tgDia(d)) + '</th>').join('');
   const filas = m.filas.map(f => '<tr><td class="tg-pl-c"><b>' + e(f.nombre) + '</b>' + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>'
     + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : x.estado === 'avisado' ? 'tg-pl-falta' : 'tg-pl-prop') + '" data-pid="' + e(x.x.personaId || '') + '" title="' + (TG_ESTADOS[x.estado] || '') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + '</td>').join('') + '</tr>').join('');
-  return `<div class="tg-pl-acc"><span class="tg-nota" style="margin:0">Una fila por lugar; en cada día, quien va (blanco sin mail, naranja mail enviado, azul confirmó) o el horario si está libre.</span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()">↓ Excel de la grilla</button></div>
+  return `<div class="tg-pl-acc">${chips}<span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()" title="Baja en Excel los días elegidos, con los colores">↓ Excel</button> <button type="button" class="btn btn-sec btn-sm" onclick="tgPdfGrilla()" title="Abre la planilla de los días elegidos para guardarla en PDF o imprimirla">↓ PDF</button></span></div>
+    <div class="tg-nota" style="margin:0 0 10px">Una fila por lugar; en cada día, quien va (blanco sin mail, naranja mail enviado, azul confirmó) o el horario si está libre.${tgPlDias.size ? ' Se ven ' + m.dias.length + ' de ' + todo.dias.length + ' días.' : ''}</div>
     <div class="tg-scroll"><table class="tg-pl"><thead><tr>${cab}</tr></thead><tbody>${filas}</tbody></table></div>`;
+}
+// Las filas de la planilla para Excel o PDF (los días elegidos), con el color de cada celda.
+function tgPlFilas(c) {
+  const m = tgPlSeleccion(tgMatriz(c));
+  const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('es-AR', { weekday: 'long' }).toUpperCase() + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
+  const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(dia))], celdas = {};
+  m.filas.forEach((f, i) => {
+    filas.push([f.nombre, f.horario].concat(f.celdas.map(x => !x ? '' : x.libre ? x.texto : x.texto + (x.conf ? '' : x.estado === 'avisado' ? ' (falta confirmar)' : ' (sin mail)'))));
+    f.celdas.forEach((x, j) => { if (x) celdas[(i + 1) + ',' + (j + 2)] = TG_PL_COLOR[tgPlEstado(x)]; });
+  });
+  return { m, filas, celdas };
 }
 async function tgExcelGrilla() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
-  const m = tgMatriz(c); if (!m.filas.length) { toast('Todavía no hay turnos cargados'); return; }
-  const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('es-AR', { weekday: 'long' }).toUpperCase() + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
-  const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(dia))];
-  m.filas.forEach(f => filas.push([f.nombre, f.horario].concat(f.celdas.map(x => !x ? '' : x.libre ? x.texto : x.texto + (x.conf ? '' : x.estado === 'avisado' ? ' (falta confirmar)' : ' (sin mail)')))));
+  const { m, filas, celdas } = tgPlFilas(c); if (!m.filas.length) { toast('Todavía no hay turnos cargados'); return; }
   const nombre = String(c.nombre || 'evento').split(' — ')[0];
-  await descargarLibro('grilla-' + nombre.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.xlsx',
-    [{ nombre: 'Grilla', filas, cabeceras: [0], negritas: [0], titulo: 'Grilla de turnos · ' + nombre, subtitulo: (c.venue ? c.venue + ' · ' : '') + m.dias.length + ' días · quien va en cada lugar, o el horario si está libre' }]);
+  await descargarLibro('grilla-' + nombre.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + (tgPlDias.size ? '-' + m.dias.join('_') : '') + '.xlsx',
+    [{ nombre: 'Grilla', filas, celdas, cabeceras: [0], negritas: [0], titulo: 'Grilla de turnos · ' + nombre, subtitulo: (c.venue ? c.venue + ' · ' : '') + m.dias.length + ' día' + (m.dias.length === 1 ? '' : 's') + ' · azul confirmó, naranja mail enviado, blanco sin mail, gris libre' }]);
+}
+// La planilla en PDF: se abre en una pestaña, con los colores, lista para "Guardar como PDF" o imprimir (apaisada).
+function tgPdfGrilla() {
+  const c = convs.find(x => x.id === tgConvId); if (!c) return;
+  const { m } = tgPlFilas(c); if (!m.filas.length) { toast('Todavía no hay turnos cargados'); return; }
+  const nombre = String(c.nombre || 'evento').split(' — ')[0];
+  const col = { conf: 'background:#1B3A6B;color:#fff', falta: 'background:#FBE6C9;color:#7C4A03', prop: 'background:#fff;color:#111', libre: 'background:#F7F7F8;color:#6B7280;font-weight:400' };
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Grilla de turnos · ${e(nombre)}</title><style>
+    @page{size:A4 landscape;margin:12mm} body{font-family:Poppins,Arial,sans-serif;color:#111;margin:0;padding:16px}
+    h1{font-size:16px;margin:0 0 2px} .sub{font-size:11px;color:#6B7280;margin:0 0 12px}
+    table{border-collapse:collapse;width:100%;font-size:11px;page-break-inside:auto} tr{page-break-inside:avoid}
+    th{background:#111;color:#fff;text-align:left;padding:6px 8px;font-weight:600;font-size:10px} td{border:1px solid #D4D4D8;padding:5px 8px;font-weight:600;white-space:nowrap}
+    td.c{font-weight:600;background:#fff} td.c span{display:block;font-size:9px;font-weight:400;color:#6B7280} td.v{background:#FAFAFA}
+    .ley{display:flex;gap:14px;font-size:10px;color:#333;margin:10px 0 0} .ley i{display:inline-block;width:14px;height:10px;border:1px solid #D4D4D8;vertical-align:middle;margin-right:4px}
+    @media print{body{padding:0}}
+  </style></head><body><h1>Grilla de turnos · ${e(nombre)}</h1><div class="sub">${c.venue ? e(c.venue) + ' · ' : ''}${m.dias.length} día${m.dias.length === 1 ? '' : 's'} · Show Business Solutions · ${new Date().toLocaleDateString('es-AR')}</div>
+  <table><thead><tr><th>Cargo</th>${m.dias.map(d => '<th>' + e(tgDia(d)) + '</th>').join('')}</tr></thead><tbody>
+  ${m.filas.map(f => '<tr><td class="c">' + e(f.nombre) + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>' + f.celdas.map(x => !x ? '<td class="v"></td>' : '<td style="' + col[tgPlEstado(x)] + '">' + e(x.libre ? x.texto : tgApellido(x.x) + (x.presente ? ' · P' : '')) + '</td>').join('') + '</tr>').join('')}
+  </tbody></table>
+  <div class="ley"><span><i style="background:#1B3A6B"></i>Confirmó</span><span><i style="background:#FBE6C9"></i>Mail enviado</span><span><i style="background:#fff"></i>Sin mail</span><span><i style="background:#F7F7F8"></i>Libre (horario)</span></div>
+  <script>setTimeout(function(){ window.print(); }, 300);<\/script></body></html>`;
+  const w = window.open('', '_blank'); if (!w) { toast('El navegador bloqueó la pestaña: permití las ventanas emergentes para este sitio'); return; }
+  w.document.write(html); w.document.close(); try { w.focus(); } catch (_) {}
 }
 // Tocar una celda vacía carga ese turno ese día (con lo de la fila: horario, cupo, monto y puesto). Si ese día tiene el
 // turno del calendario (sin nombre), pasa a ser éste: así no pierde su disponibilidad ni sus presentes.
