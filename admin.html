@@ -15943,6 +15943,14 @@ function slotsDe(c) {
   const hpf = (c.horarios_por_fecha && typeof c.horarios_por_fecha === 'object') ? c.horarios_por_fecha : {};
   return fs.map(f => ({ id: f, fecha: f, horario: hpf[f] || c.horario || '' }));
 }
+// El buscador se vuelve a dibujar con la tabla en cada letra: después se le devuelve el foco con el cursor donde estaba
+// (1-dic, Thomas: "el buscador va para atrás": el foco solo dejaba el cursor al principio y lo escrito salía al revés).
+function dispBuscar(el) {
+  const pos = el.selectionStart, fin = el.selectionEnd;
+  dispBusqueda = el.value; renderDispBody();
+  const i = document.getElementById('dispSrch'); if (!i) return;
+  i.focus(); try { i.setSelectionRange(pos == null ? i.value.length : pos, fin == null ? i.value.length : fin); } catch (_) {}
+}
 function renderDispBody() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   // Las respuestas que se ven: las de esta convocatoria o las de una general de sus fechas (con sus días de acá).
@@ -15953,7 +15961,7 @@ function renderDispBody() {
   let html = dispQueEsHTML(c, f) + dispLinkHTML(c, f);
   const opc = (lista, val) => lista.map(([k, t]) => `<option value="${k}"${k === val ? ' selected' : ''}>${t}</option>`).join('');
   if (dispRows.length) html += `<div class="disp-filtros">
-    <input type="text" class="srch" id="dispSrch" placeholder="Buscar por nombre, apellido o CUIL…" value="${e(dispBusqueda)}" oninput="dispBusqueda=this.value;renderDispBody();document.getElementById('dispSrch').focus()" style="flex:1;min-width:200px">
+    <input type="text" class="srch" id="dispSrch" placeholder="Buscar por nombre, apellido o CUIL…" value="${e(dispBusqueda)}" oninput="dispBuscar(this)" style="flex:1;min-width:200px">
     <select class="filt" id="dispFiltro" onchange="dispFiltro=this.value;renderDispBody()" title="Quiénes se ven">${opc([['', 'Todas las personas'], ['nomina', 'Sólo de la nómina'], ['verde', 'Semáforo verde'], ['amarillo', 'Semáforo amarillo'], ['rojo', 'Semáforo rojo'], ['sinfb', 'Sin feedback'], ['cv', 'Con CV'], ['fuera', 'No están en la nómina']], dispFiltro)}</select>
     <select class="filt" id="dispOrden" onchange="dispOrden=this.value;renderDispBody()" title="En qué orden">${opc([['nombre', 'Por nombre'], ['fb', 'Mejor feedback primero'], ['dias', 'Más días disponibles']], dispOrden)}</select>
     <button class="btn btn-sec btn-sm" onclick="exportarDisponibilidad()" title="Baja la tabla en Excel; se abre en Google Sheets con Archivo → Importar">↓ Excel</button>
