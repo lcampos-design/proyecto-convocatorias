@@ -717,6 +717,7 @@ body{background:var(--r-bg);color:var(--r-ink);-webkit-font-smoothing:antialiase
 .ct-mes{border:1px solid var(--r-line);background:#fff;border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer;color:inherit}
 .ct-mes.on{background:#111827;color:#fff;border-color:#111827}
 .ct-mes small{opacity:.7;margin-left:4px}
+.ct-meses-home{padding:2px 0 14px;background:none;max-width:860px}
 .ct-caja{background:#fff;border:1px solid var(--r-line);border-radius:14px}
 /* El color de cada área, adentro: el título y el mes elegido. */
 .ct-nav-arena h3{color:var(--arena)}.ct-nav-externos h3{color:var(--externos)}.ct-nav-espana h3{color:var(--espana)}
@@ -14542,10 +14543,15 @@ function ctEnArea(c, area) { return !area || ctAreasDe(c).includes(area); }
 function ctNombreArea(a) { const x = CT_AREAS.find(y => y[0] === a); return x ? x[1] : a === 'sin' ? 'Sin convocatoria' : a; }
 const CT_MESES_TXT = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function ctMesTxt(p) { const [y, m] = String(p).split('-'), t = CT_MESES_TXT[+m - 1]; return t ? t.charAt(0).toUpperCase() + t.slice(1) + ' ' + y : p; }
+// El mes de la portada (1-dic): null = el de hoy, '' = todos. Al entrar a un área se entra en ese mes y al volver
+// la portada queda en el mes que se estaba mirando adentro.
+let ctHomeMes = null;
+function setCtHomeMes(m) { ctHomeMes = m; renderCtHome(); }
 function setCtArea(a) {
+  if (!a && ctArea) ctHomeMes = ctMes;
   ctArea = a; ctTab = 'activos';
   const hoy = hoyLocalISO().slice(0, 7), meses = [...new Set(contratos.filter(c => ctEnArea(c, a)).map(periodoDe).filter(Boolean))].sort().reverse();
-  ctMes = meses.includes(hoy) || !meses.length ? hoy : meses[0];
+  ctMes = a && ctHomeMes != null ? ctHomeMes : meses.includes(hoy) || !meses.length ? hoy : meses[0];
   ['ctSrch', 'ctConvFilter', 'ctEstadoFilter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   populateCtFilters();
   renderContratos();
@@ -14559,7 +14565,7 @@ function renderCtNav() {
   if (!ctArea) { nav.innerHTML = ''; if (barra) barra.style.display = 'none'; return; }
   if (barra) barra.style.display = ctTab === 'presentes' ? 'none' : '';
   const delArea = contratos.filter(c => ctEnArea(c, ctArea)), hoy = hoyLocalISO().slice(0, 7);
-  const meses = [...new Set(delArea.map(periodoDe).filter(Boolean).concat([hoy]))].sort().reverse();
+  const meses = [...new Set(delArea.map(periodoDe).filter(Boolean).concat([hoy, ctMes].filter(Boolean)))].sort().reverse();
   const n = m => delArea.filter(c => periodoDe(c) === m).length;
   const borr = contratosBorrados ? contratosBorrados.filter(c => ctEnArea(c, ctArea) && (!ctMes || periodoDe(c) === ctMes)).length : '·';
   const tab = (k, t, cuenta, title) => `<div class="atab${ctTab === k ? ' active' : ''}${k === 'borrados' ? ' atab-out' : ''}" data-ct="${k}" onclick="setCtTab('${k}')"${title ? ' title="' + e(title) + '"' : ''}>${t}${cuenta != null ? ' <span class="tc">' + cuenta + '</span>' : ''}</div>`;
@@ -14570,17 +14576,22 @@ function renderCtNav() {
 // La portada: un recuadro por área, como los del Tablero (el color de cada área), con lo del mes.
 function renderCtHome() {
   const cont = document.getElementById('ctContent'); if (!cont) return;
-  const hoy = hoyLocalISO().slice(0, 7);
+  // 1-dic (Thomas: "necesito ver los meses anteriores también"): arriba, los meses con cuántos contratos salieron en
+  // cada uno (como adentro de un área); los recuadros muestran el mes elegido y se entra al área en ese mes.
+  const hoy = hoyLocalISO().slice(0, 7), sel = ctHomeMes == null ? hoy : ctHomeMes;
+  const meses = [...new Set(contratos.map(periodoDe).filter(Boolean).concat([hoy, sel].filter(Boolean)))].sort().reverse();
+  const nMes = m => contratos.filter(c => periodoDe(c) === m).length;
   const areas = CT_AREAS.map(x => x[0]).concat(contratos.some(c => ctAreasDe(c)[0] === 'sin') ? ['sin'] : []);
   const clase = a => a === 'arena' ? ' a-mv' : a === 'externos' ? ' a-ex' : a === 'espana' ? ' a-es' : '';
-  cont.innerHTML = `<div class="d-tit">Contratos de ${e(ctMesTxt(hoy).toLowerCase())}</div><div class="d-sub">Tocá un área para ver sus contratos, mes por mes.</div>
+  cont.innerHTML = `<div class="d-tit">${sel ? 'Contratos de ' + e(ctMesTxt(sel).toLowerCase()) : 'Todos los contratos'}</div><div class="d-sub">Elegí el mes y tocá un área para ver sus contratos.</div>
+  <div class="ct-meses ct-meses-home">${meses.map(m => `<button class="ct-mes${sel === m ? ' on' : ''}" onclick="setCtHomeMes('${m}')">${e(ctMesTxt(m))}<small>${nMes(m).toLocaleString('es-AR')}</small></button>`).join('')}<button class="ct-mes${!sel ? ' on' : ''}" onclick="setCtHomeMes('')">Todos<small>${contratos.length.toLocaleString('es-AR')}</small></button></div>
   <div class="ct-areas">${areas.map(a => {
-    const l = contratos.filter(c => ctEnArea(c, a)), mes = l.filter(c => periodoDe(c) === hoy);
+    const l = contratos.filter(c => ctEnArea(c, a)), mes = sel ? l.filter(c => periodoDe(c) === sel) : l;
     const firm = mes.filter(c => c.estado === 'firmado').length, sinFirmar = mes.filter(c => c.estado !== 'firmado' && c.estado !== 'anulado').length;
-    return `<div class="d-tile${clase(a)}" onclick="setCtArea('${a}')" style="cursor:pointer" title="Entrar a los contratos de ${e(ctNombreArea(a))}">`
+    return `<div class="d-tile${clase(a)}" onclick="setCtArea('${a}')" style="cursor:pointer" title="Entrar a los contratos de ${e(ctNombreArea(a))}${sel ? ' de ' + e(ctMesTxt(sel).toLowerCase()) : ''}">`
       + `<div class="d-tile-n">${mes.length.toLocaleString('es-AR')}</div>`
       + `<div style="font-size:12px;color:#6b7280;margin-top:4px;font-weight:500">${e(ctNombreArea(a))}</div>`
-      + `<div style="font-size:11px;color:#9ca3af;margin-top:2px">${firm} firmado${firm === 1 ? '' : 's'} · ${sinFirmar} sin firmar · ${l.length.toLocaleString('es-AR')} en total</div></div>`;
+      + `<div style="font-size:11px;color:#9ca3af;margin-top:2px">${firm} firmado${firm === 1 ? '' : 's'} · ${sinFirmar} sin firmar${sel ? ' · ' + l.length.toLocaleString('es-AR') + ' en total' : ''}</div></div>`;
   }).join('')}<div class="d-tile vac-tile" onclick="openVacaciones()" style="cursor:pointer" title="Las solicitudes de vacaciones del personal corporativo, con firma electrónica"><div class="d-tile-n">${(vacContar.n || 0).toLocaleString('es-AR')}</div><div style="font-size:12px;color:#6b7280;margin-top:4px;font-weight:500">Vacaciones · corporativo</div><div style="font-size:11px;color:#9ca3af;margin-top:2px">${vacContar.n ? 'para derivar a los jefes' : 'ninguna para derivar'} · ${(vacContar.total || 0).toLocaleString('es-AR')} en total</div></div></div>
   <div class="ct-otros"><button class="btn btn-sec btn-sm" onclick="openPlantilla()" title="El texto legal del contrato">Modelo de contrato</button><button class="btn btn-sec btn-sm" onclick="openDocsFirma()" title="Constancias, planillas: lo que algunas personas firman además del contrato">Documentos para firmar</button></div>`;
 }
