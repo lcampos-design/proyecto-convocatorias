@@ -802,6 +802,9 @@ function pegarAcceso(ev, idMail, idClave) {
 // Salir cierra sólo esta: no la del panel ni la de otros equipos.
 async function doLogout() { await sb.auth.signOut({ scope: 'local' }); location.reload(); }
 
+// El área de un evento, como la guarda el panel ("movistar_arena", "externos", "espana", "ambas").
+function svAreaDe(a) { const t = String(a || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return /ambas|todas/.test(t) ? 'ambas' : /arena|movistar/.test(t) ? 'movistar_arena' : /espa/.test(t) ? 'espana' : /extern/.test(t) ? 'externos' : t; }
+let svDeLaOtra = 0;
 // ── Load data ──
 async function loadData() {
   setLoad(true, 20);
@@ -826,7 +829,11 @@ async function loadData() {
     setLoad(true, 50);
     const { data: misConvs, error: cErr } = await sb.rpc('sup_convocatorias');
     if (cErr) throw cErr;
-    convs = misConvs || [];
+    // Cada link, su área (2-dic, Thomas: "no tiene que haber cruce de shows entre áreas"): /supervisor-mobile muestra
+    // sólo los shows del Movistar Arena y /externos sólo los eventos de Externos, aunque la cuenta tenga asignado otro.
+    const todas = misConvs || [], suya = svAreaDe(SV_APP_EXT ? 'externos' : 'movistar_arena');
+    convs = todas.filter(c => svAreaDe(c.area) === suya);
+    svDeLaOtra = todas.filter(c => svAreaDe(c.area) === svAreaDe(SV_APP_EXT ? 'movistar_arena' : 'externos')).length;
     // Cuáles están en el Centro de Control (sólo en esos se cargan incidencias).
     controlIds = null;
     try { const { data: ctl, error: ctlErr } = await sb.rpc('sup_control_ids'); if (!ctlErr && Array.isArray(ctl)) controlIds = new Set(ctl); } catch (_) {}
@@ -839,9 +846,14 @@ async function loadData() {
 }
 
 // ── Home ──
+function svOtraAppHTML() {
+  if (!svDeLaOtra || svZona) return '';
+  const ext = !SV_APP_EXT, url = ext ? '/externos' : '/supervisor-mobile';
+  return '<a class="conv-card" href="' + url + '" style="text-decoration:none;color:inherit"><div class="conv-main"><div class="conv-title">' + (ext ? 'Eventos externos' : 'Shows del Movistar Arena') + '</div><div class="conv-meta"><span>Tenés ' + svDeLaOtra + (ext ? (svDeLaOtra === 1 ? ' evento' : ' eventos') + ': se ven en la app de Eventos externos' : (svDeLaOtra === 1 ? ' show' : ' shows') + ': se ven en la app del Arena') + '</span></div></div><span class="flecha">›</span></a>';
+}
 function renderHome() {
   const cont = document.getElementById('homeContent');
-  if (!convs.length) { cont.innerHTML = `<div class="empty-state"><div class="empty-title">Sin shows asignados</div><div>Todavía no te asignaron ningún show</div></div>`; return; }
+  if (!convs.length) { cont.innerHTML = `<div class="empty-state"><div class="empty-title">${SV_APP_EXT ? 'Sin eventos asignados' : 'Sin shows asignados'}</div><div>${SV_APP_EXT ? 'Todavía no te asignaron ningún evento' : 'Todavía no te asignaron ningún show'}</div></div>` + svOtraAppHTML(); return; }
   // Como en la gerencia: el de hoy (con su contorno) y los que vienen, del más próximo al más
   // lejano; los de prueba ("Prueba" en el nombre), aparte. Los que ya pasaron (desde que arrancó el
   // piloto, SV_ANTERIORES_DESDE), en "Anteriores", del más reciente al más viejo: se abren para ver
@@ -878,7 +890,7 @@ function renderHome() {
     if (!l.length) return '';
     if (k !== 'proximos' && k !== 'anteriores') return '<div class="grupo">' + nombre + '</div>' + l.map(tarjeta).join('');
     return '<div class="grupo">' + nombre + '</div>' + svPorMes(k, l, tarjeta);
-  }).join('');
+  }).join('') + (svOtraAppHTML() ? '<div class="grupo">La otra app</div>' + svOtraAppHTML() : '');
 }
 // Próximos y Anteriores, separados por mes (24-nov, Thomas: "separemos los shows por meses, va a dar más visual
 // cómoda"). Abierto el mes más cercano (en Anteriores, el más reciente); los demás, cerrados con cuántos shows tienen.

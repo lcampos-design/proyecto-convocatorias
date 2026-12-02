@@ -10040,7 +10040,8 @@ function renderCcSumar() {
   const q = sinTilde(document.getElementById('ccSumarBusca').value.trim());
   const ya = new Set(ccShows.map(x => x.id)), hoy = hoyLocalISO();
   const clave = c => { const fs = ccFechas(c), prox = fs.find(f => f >= hoy); return [incEsArena(c.area) ? 0 : 1, prox ? 0 : 1, prox || fs.slice(-1)[0] || '']; };
-  const lista = convs.filter(c => !c.archivada && !ya.has(c.id) && (!q || sinTilde(c.nombre).includes(q)))
+  // Sólo shows del Movistar Arena (2-dic: sin cruce con Externos).
+  const lista = convs.filter(c => !c.archivada && !ya.has(c.id) && normArea(c.area) === 'movistar_arena' && (!q || sinTilde(c.nombre).includes(q)))
     .map(c => ({ c, k: clave(c) }))
     .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || (a.k[1] ? b.k[2].localeCompare(a.k[2]) : a.k[2].localeCompare(b.k[2])))
     .slice(0, 80);
@@ -19066,7 +19067,7 @@ let extTipos = {};
 function tipoEventoExt(c) { const v = extTipos[c && c.id]; if (EXT_TIPOS[v]) return v; const d = dispoTipos[c && c.id]; return DISPO_TIPOS[d] ? d : tipoDispoAuto(c); }
 const extDesde = () => isoDe(new Date(Date.now() - 30 * 864e5));
 // Los eventos de Externos que tocan: de los últimos 30 días en adelante (los más viejos quedan como estaban).
-function extEventos() { const desde = extDesde(); return convs.filter(c => esEventoExt(c) && !c.archivada && convFechasArr(c).some(f => f >= desde)).sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '')); }
+function extEventos() { const desde = extDesde(); return convs.filter(c => esEventoExt(c) && normArea(c.area) === 'externos' && !c.archivada && convFechasArr(c).some(f => f >= desde)).sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '')); }
 // El Corporativo de Externos: todos los eventos de Externos.
 function extEventosDe(z) { return z === 'corporativo_externos' ? extEventos() : extEventos().filter(c => (CUENTAS_DE_TIPO[tipoEventoExt(c)] || []).includes(z)); }
 const EXT_CON_CORPORATIVO = () => SUP_EXT;
@@ -19074,7 +19075,8 @@ const EXT_CON_CORPORATIVO = () => SUP_EXT;
 let extSincronizando = null;
 async function extSincronizar() {
   if (extSincronizando) return extSincronizando;
-  const cuentas = EXT_CON_CORPORATIVO().map(([z]) => userProfiles.find(p => p.zona === z)).filter(Boolean); if (!cuentas.length) return;
+  const cuentas = EXT_CON_CORPORATIVO().map(([z]) => userProfiles.find(p => p.zona === z)).filter(Boolean);
+  if (!cuentas.length && !supConvLinks.some(l => (userProfiles.find(p => p.id === l.supervisor_id) || {}).zona)) return;
   extSincronizando = (async () => {
     const desde = extDesde();
     for (const cu of cuentas) {
@@ -19087,10 +19089,10 @@ async function extSincronizar() {
       } catch (_) {}
     }
   })();
-  // El Corporativo del Arena no ve eventos de Externos (se le habían sumado el 2-dic): se le sacan.
-  const corpArena = userProfiles.find(p => p.zona === 'corporativo');
-  if (corpArena) for (const l of supConvLinks.filter(l => l.supervisor_id === corpArena.id && convs.some(c => c.id === l.conv_id && esEventoExt(c) && !c.centro_control))) {
-    try { const { error } = await sb.from('supervisor_convocatorias').delete().eq('supervisor_id', corpArena.id).eq('conv_id', l.conv_id); if (!error) supConvLinks = supConvLinks.filter(x => x !== l); } catch (_) {}
+  // Sin cruce entre áreas (2-dic): las cuentas de zona del Arena, sólo shows del Arena; las de Externos, sólo de Externos.
+  const cruzadas = supConvLinks.filter(l => { const cu = userProfiles.find(p => p.id === l.supervisor_id), c = convs.find(x => x.id === l.conv_id); if (!cu || !cu.zona || !c) return false; return esZonaExt(cu.zona) ? normArea(c.area) !== 'externos' : normArea(c.area) !== 'movistar_arena'; });
+  for (const l of cruzadas) {
+    try { const { error } = await sb.from('supervisor_convocatorias').delete().eq('supervisor_id', l.supervisor_id).eq('conv_id', l.conv_id); if (!error) supConvLinks = supConvLinks.filter(x => x !== l); } catch (_) {}
   }
   try { await extSincronizando; } finally { extSincronizando = null; }
   const sec = document.getElementById('supSecExt'); if (sec && sec.style.display !== 'none') renderSupExt();
