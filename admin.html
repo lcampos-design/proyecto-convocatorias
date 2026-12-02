@@ -472,9 +472,19 @@ tr:hover td{background:#fafaf8}
 .dp-link-t{font-size:13.5px;font-weight:600;color:var(--r-ink);display:flex;align-items:center;gap:8px}
 .dp-link-s{font-size:12.5px;color:var(--r-muted);margin-top:1px}
 .dp-url{font-size:11.5px;color:var(--r-faint);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dp-pasos{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--r-ink2)}
+.dp-pasos{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--r-muted)}
 .dp-pasos span{display:inline-flex;align-items:center;gap:7px}
-.dp-pasos b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#18181B;color:#fff;font-size:11px;font-weight:600;flex-shrink:0}
+.dp-pasos b{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#e4e4e7;color:#3f3f46;font-size:10.5px;font-weight:600;flex-shrink:0}
+.dp-top{background:#fafafa;border:1px solid var(--r-line);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.dp-top-fila{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dp-lbl2{font-size:12.5px;font-weight:600;color:var(--r-muted)}
+.dp-ver{width:auto;min-width:240px;max-width:440px;padding:7px 10px;font-size:13px;font-weight:600;background:#fff}
+.dp-top .dp-otra{font-size:12.5px}
+.dp-link2{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--r-ink2);white-space:nowrap}
+.dp-link2-t{font-weight:600}
+.dp-top .dp-ayuda{margin-top:8px;font-size:12px;color:var(--r-muted)}
+.dp-top .dp-jornadas{margin:8px 0 0}
+.disp-datos .pos-chip.ocupo{background:#fff;border-color:#d4d4d8;color:#3f3f46;font-weight:500}
 .dp-tabla{width:100%;font-size:13px}
 .dp-th{padding:10px 8px;font-size:12px;font-weight:600;color:var(--r-ink2);border-bottom:1px solid var(--r-line);text-align:center;white-space:nowrap;vertical-align:bottom}
 .dp-th:nth-child(2){text-align:left;padding-left:12px}
@@ -1134,7 +1144,6 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 
 /* Posiciones de cada persona */
 .pos-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;align-items:center}
-.pos-chip.ocupo{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
 .pos-chip{font-size:10.5px;font-weight:600;background:var(--r-bg);border:1px solid var(--r-line);color:var(--r-muted);border-radius:999px;padding:1px 8px;white-space:nowrap}
 /* 24-nov: posición (la del equipo), ocupó (donde trabajó) y le interesa (lo que marcó al inscribirse), cada uno distinto. */
 .chip-t{font-size:9.5px;font-weight:700;color:var(--r-muted);text-transform:uppercase;letter-spacing:.4px;margin-left:4px}
@@ -17018,31 +17027,34 @@ function dispQueEsHTML(c, f) {
   const nombreGen = g => String(g.nombre || '').replace(/^disponibilidad(\s+general)?\s*[·:—-]?\s*/i, '').replace(/\s*[—-]\s*disponibilidad general/i, '') || g.nombre;
   const manual = ajena && dispVinculadas(c).includes(f.id), sinDias = ajena && !dispSlotsVista().length;
   const que = sinDias ? 'Los que se anotaron en «' + f.nombre + '». No tiene días de esta convocatoria: se ve cuántos días marcó cada uno.'
-    : ajena ? 'Los que se anotaron en la disponibilidad general «' + f.nombre + '» y pueden algún día de esta convocatoria.'
+    : ajena ? 'Los que se anotaron en «' + f.nombre + '» y pueden algún día de esta convocatoria.'
     : gen ? 'Es una disponibilidad general: cada uno marcó qué días puede. Para sumarlos a un puesto, entrá a la convocatoria de la jornada.'
     : 'Los que se anotaron con el link de esta convocatoria.';
+  // De quién son las respuestas: una lista (la elegida en el evento primero; después las que tienen más anotados).
+  const el = dispoElegidaDe(c), n = x => dispConteos.has(x.id) ? dispConteos.get(x.id) : null;
+  const ordenadas = gens.slice().sort((a, b) => ((el && b.id === el.id) ? 1 : 0) - ((el && a.id === el.id) ? 1 : 0) || (n(b) || 0) - (n(a) || 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  const opt = x => '<option value="' + x.id + '"' + (x.id === f.id ? ' selected' : '') + '>' + (x.id === c.id ? 'Esta convocatoria' : e(nombreGen(x))) + (n(x) != null ? ' · ' + n(x) + (n(x) === 1 ? ' anotado' : ' anotados') : '') + '</option>';
+  const ver = '<select class="fi dp-ver" onchange="dispVerFuente(this.value)" aria-label="De qué disponibilidad son las respuestas" title="De qué disponibilidad son las respuestas que se ven">' + opt(c)
+    + (ordenadas.length ? '<optgroup label="Disponibilidades generales">' + ordenadas.map(opt).join('') + '</optgroup>' : '') + '</select>';
   // Elegir a mano otra disponibilidad (queda guardada para esta convocatoria, también en Turnos).
   const otras = dispElegibles(c);
-  const elegir = otras.length ? '<select class="filt dp-otra" onchange="dispVincular(this.value)" title="Usar en esta convocatoria la gente de otra disponibilidad general (queda guardado)"><option value="">+ Usar otra disponibilidad…</option>'
+  const elegir = otras.length ? '<select class="filt dp-otra" onchange="dispVincular(this.value)" title="Usar en esta convocatoria la gente de otra disponibilidad general (queda guardado)"><option value="">+ Sumar otra…</option>'
     + otras.map(g => '<option value="' + g.id + '">' + e(g.nombre) + '</option>').join('') + '</select>' : '';
   const quitar = manual ? '<button type="button" class="dp-quitar" onclick="dispDesvincular(\'' + f.id + '\')" title="Dejar de usar esta disponibilidad en esta convocatoria">Quitar de esta convocatoria</button>' : '';
-  let h = '';
-  if (gens.length || otras.length) h += '<div class="dp-fuente"><div class="dp-lbl">Respuestas de</div><div class="dp-fuente-fila"><div class="cv-seg dp-seg">' + [c].concat(gens).map(x => '<button type="button" class="' + (x.id === f.id ? 'on' : '') + '" onclick="dispVerFuente(\'' + x.id + '\')" title="' + e(x.nombre) + '">'
-    + (x.id === c.id ? 'Esta convocatoria' : (esGeneral(x) ? 'General: ' : '') + e(nombreGen(x))) + (dispConteos.has(x.id) ? ' <b>' + dispConteos.get(x.id) + '</b>' : '') + '</button>').join('') + '</div>' + elegir + '</div><div class="dp-ayuda">' + e(que) + quitar + '</div></div>';
-  else h += '<div class="dp-ayuda dp-ayuda-sola">' + e(que) + '</div>';
+  let h = '<div class="dp-top"><div class="dp-top-fila"><span class="dp-lbl2">Respuestas de</span>' + ver + elegir + dispLinkHTML(c, f) + '</div>'
+    + '<div class="dp-ayuda">' + e(que) + quitar + '</div>';
   const jornadas = !ajena && gen ? dispConvsDeLaGeneral(f) : [];
   if (jornadas.length) h += '<div class="dp-jornadas"><span>Convocatorias de estas jornadas:</span>' + jornadas.map(x => '<button type="button" onclick="dispIrAConv(\'' + x.id + '\', \'' + f.id + '\')" title="Abrir esa convocatoria con los de esta general que pueden ese día">' + e(x.nombre) + ' →</button>').join('') + '</div>';
   else if (!ajena && gen) h += '<div class="dp-ayuda" style="margin-top:6px">Todavía no hay convocatorias con estas fechas: creá la de cada jornada y, desde su disponibilidad, vas a ver a esta gente.</div>';
-  return h;
+  return h + '</div>';
 }
-// El link para anotarse: abierto o cerrado (un interruptor), el link y copiarlo.
+// El link para anotarse, compacto (a la derecha de la tarjeta de arriba): abierto o cerrado y copiarlo.
 function dispLinkHTML(c, f) {
   const abierta = !!f.disp_abierta, link = location.origin + '/disponibilidad?conv=' + f.id, n = dispRows.length;
-  return '<div class="dp-link"><label class="dp-link-sw"><input type="checkbox" class="cv-sw" ' + (abierta ? 'checked ' : '') + 'onchange="toggleDispAbierta(this.checked)" aria-label="Link abierto"></label>'
-    + '<div class="dp-link-txt"><div class="dp-link-t">Link para anotarse' + (f.id !== c.id ? ' (de la general)' : '') + ' <span class="disp-estado ' + (abierta ? 'abierta' : 'cerrada') + '">' + (abierta ? 'Abierto' : 'Cerrado') + '</span></div>'
-    + '<div class="dp-link-s">' + (abierta ? 'Quien tenga el link puede marcar qué días puede.' : 'Ya no se anota nadie más' + (n ? '; los ' + n + ' que se anotaron se siguen viendo abajo.' : '.')) + '</div>'
-    + '<div class="dp-url">' + e(link) + '</div></div>'
-    + '<button class="btn btn-sec btn-sm" onclick="copiarDispLink(\'' + e(link) + '\')"><i class="ic ic-planilla"></i> Copiar link</button></div>';
+  return '<div class="dp-link2" title="' + e(abierta ? 'Quien tenga el link puede marcar qué días puede' : 'Ya no se anota nadie más' + (n ? '; los ' + n + ' que se anotaron se siguen viendo' : '')) + '">'
+    + '<label class="dp-link-sw"><input type="checkbox" class="cv-sw" ' + (abierta ? 'checked ' : '') + 'onchange="toggleDispAbierta(this.checked)" aria-label="Link abierto"></label>'
+    + '<span class="dp-link2-t">Link' + (f.id !== c.id ? ' de la general' : '') + '</span><span class="disp-estado ' + (abierta ? 'abierta' : 'cerrada') + '">' + (abierta ? 'Abierto' : 'Cerrado') + '</span>'
+    + '<button class="btn btn-sec btn-sm" onclick="copiarDispLink(\'' + e(link) + '\')" title="' + e(link) + '"><i class="ic ic-planilla"></i> Copiar link</button></div>';
 }
 // Sin nadie: por qué, y dónde mirar.
 function dispVacioHTML(c, f) {
@@ -17079,7 +17091,7 @@ function renderDispBody() {
   const link = location.origin + '/disponibilidad?conv=' + f.id;
   const slots = dispSlotsVista();
   const abierta = !!f.disp_abierta;
-  let html = dispQueEsHTML(c, f) + dispLinkHTML(c, f);
+  let html = dispQueEsHTML(c, f);
   const opc = (lista, val) => lista.map(([k, t]) => `<option value="${k}"${k === val ? ' selected' : ''}>${t}</option>`).join('');
   if (dispRows.length) html += `<div class="disp-filtros">
     <input type="text" class="srch" id="dispSrch" placeholder="Buscar por nombre, apellido o CUIL…" value="${e(dispBusqueda)}" oninput="dispBuscar(this)" style="flex:1;min-width:200px">
