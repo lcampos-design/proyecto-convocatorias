@@ -969,6 +969,31 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .pill-doc{display:inline-block;font-size:10.5px;font-weight:500;background:#eef2ff;color:#3730a3;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:middle;white-space:nowrap}
 .ct-aviso{font-size:11.5px;color:#0f6e56;display:flex;align-items:flex-start;gap:6px;margin-top:2px;line-height:1.45}
 .ct-aviso-falta{color:#92400e}
+/* Contratos › Por presente (2-dic): montos y bloques en dos cajas, botones abajo. */
+.pp-dos{display:grid;grid-template-columns:minmax(320px,440px) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:1100px){.pp-dos{grid-template-columns:1fr}}
+.pp-caja{padding:16px 20px}
+.pp-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.pp-cab strong{font-size:14px}
+.pp-ayuda{font-size:12px;color:var(--r-muted);line-height:1.5;margin-bottom:12px}
+.pp-lista{display:flex;flex-direction:column}
+.pp-fila{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--r-line);font-size:13px;cursor:text}
+.pp-fila:last-child{border-bottom:none}
+.pp-fila .fi{width:150px;max-width:150px;text-align:right;padding:7px 10px;flex:0 0 150px}
+.pp-fila.falta .fi{border-color:#f59e0b;background:#fffbeb}
+.pp-tag{font-size:11px;color:#92400e;background:#fef3c7;border-radius:999px;padding:2px 8px;margin-left:8px;white-space:nowrap;font-weight:600}
+.pp-def{display:flex;align-items:center;gap:10px;font-size:13px;margin-bottom:12px;padding:8px 12px;background:#f8fafc;border:1px solid var(--r-line);border-radius:10px}
+.pp-def>span{font-weight:600}
+.pp-def .filt{min-width:220px}
+.pp-bloques{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 18px}
+.pp-bloque{display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
+.pp-bloque>span{flex:0 0 100px;color:var(--r-muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-bloque .filt{flex:1;min-width:0}
+.pp-roles{font-size:12px;color:var(--r-muted);margin-top:12px;line-height:1.5}
+.pp-pie{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 22px}
+.pp-nota{font-size:12px;color:var(--r-muted);margin-left:4px}
+.pp-sub{font-size:13.5px;font-weight:600;margin:0 0 10px}
+.pp-falta{display:flex;align-items:flex-start;gap:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.5;margin-bottom:14px}
 .lbl-auto{font-weight:500;text-transform:none;letter-spacing:0;color:#9ca3af;font-size:10.5px;margin-left:5px}
 
 
@@ -15823,21 +15848,27 @@ async function renderPorPresente(recargar) {
   const opciones = (sel, siempre) => (siempre ? `<option value="">${e(ppCfg.porDefecto || '—')} (el de siempre)</option>` : '') + puestos.map(p => `<option${ppClave(p) === ppClave(sel) ? ' selected' : ''}>${e(p)}</option>`).join('');
   const porRol = {}; Object.entries(ppCfg.roles || {}).forEach(([k, p]) => { (porRol[p] = porRol[p] || []).push(k); });
   const mesTxt = ppMes.slice(5) + '/' + ppMes.slice(0, 4);
-  const montos = `<div class="ct-caja" style="padding:18px 20px;margin-bottom:18px">
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><strong style="font-size:14px">Montos por jornada</strong>
-      <select class="filt" onchange="ppMes=this.value;renderPorPresente()">${meses.map(m => `<option value="${m}"${m === ppMes ? ' selected' : ''}>${e(m.slice(5) + '/' + m.slice(0, 4))}</option>`).join('')}</select>
-      <span style="font-size:12px;color:var(--r-muted)">Lo que cobra cada puesto en el mes. Sin monto, el contrato de ese puesto no sale (queda "Falta el monto").</span></div>
-    <div class="tbl-wrap"><table><thead><tr><th>Puesto</th><th>Monto por jornada</th></tr></thead><tbody>
-    ${puestos.map((p, i) => `<tr><td>${e(p)}<input type="hidden" id="ppPu${i}" value="${e(p)}"></td><td><input class="fi" style="max-width:170px" id="ppM${i}" value="${montoDe(p) ? e(montoFormateado(montoDe(p))) : ''}" placeholder="$ 0,00" inputmode="decimal"></td></tr>`).join('')}
-    </tbody></table></div>
-    <div style="margin:16px 0 8px;font-size:13px;font-weight:600">Qué puesto lleva cada uno</div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13px">
-      <label>El de siempre <select class="filt" id="ppDef">${opciones(ppCfg.porDefecto || 'Orientador', false)}</select></label>
-      ${bloques.map((b, j) => `<label>${e(b)} <input type="hidden" id="ppBn${j}" value="${e(b)}"><select class="filt" id="ppB${j}">${opciones(puestoBloque(b), true)}</select></label>`).join('')}
+  // Los puestos que de verdad se usan (el de siempre, los de los bloques y los de las filas): si a uno le falta el
+  // monto en este mes, aviso arriba (1-dic: diciembre arrancó sin montos y los contratos quedaron "Falta el monto").
+  const enUso = new Set([ppCfg.porDefecto].concat(Object.values(ppCfg.sectores || {}), Object.values(ppCfg.roles || {})).filter(Boolean).map(ppClave));
+  const sinMonto = puestos.filter(p => !montoDe(p) && enUso.has(ppClave(p)));
+  const avisoMontos = sinMonto.length ? `<div class="pp-falta"><span>⚠</span><span><b>Falta el monto de ${sinMonto.map(e).join(', ')} para ${e(mesTxt)}.</b> Los contratos de ${sinMonto.length === 1 ? 'ese puesto' : 'esos puestos'} no salen hasta que lo cargues y guardes.</span></div>` : '';
+  const montos = `${avisoMontos}<div class="pp-dos">
+    <div class="ct-caja pp-caja">
+      <div class="pp-cab"><strong>Montos por jornada</strong><select class="filt" onchange="ppMes=this.value;renderPorPresente()">${meses.map(m => `<option value="${m}"${m === ppMes ? ' selected' : ''}>${e(m.slice(5) + '/' + m.slice(0, 4))}</option>`).join('')}</select></div>
+      <div class="pp-ayuda">Lo que cobra cada puesto en el mes. Sin monto, el contrato de ese puesto no sale (queda "Falta el monto").</div>
+      <div class="pp-lista">${puestos.map((p, i) => `<label class="pp-fila${montoDe(p) ? '' : ' falta'}"><span>${e(p)}${!montoDe(p) && enUso.has(ppClave(p)) ? '<span class="pp-tag">sin monto</span>' : ''}<input type="hidden" id="ppPu${i}" value="${e(p)}"></span><input class="fi" id="ppM${i}" value="${montoDe(p) ? e(montoFormateado(montoDe(p))) : ''}" placeholder="$ 0,00" inputmode="decimal"></label>`).join('')}</div>
     </div>
-    ${Object.keys(porRol).length ? `<div style="font-size:12px;color:var(--r-muted);margin-top:8px">Además, por lo que dice la fila: ${Object.entries(porRol).map(([p, ks]) => '«' + e(ks.join(' / ')) + '» en OBSERVACIÓN o en la primera columna → ' + e(p)).join(' · ')}.</div>` : ''}
-    <div style="margin-top:12px;display:flex;gap:8px"><button class="btn btn-primary btn-sm" onclick="ppGuardarMontos(${puestos.length}, ${bloques.length})">Guardar (montos de ${e(mesTxt)})</button><button class="btn btn-sec btn-sm" onclick="renderPorPresente(true)">↻ Actualizar</button><button class="btn btn-sec btn-sm" onclick="ppAbrirVista()" title="El contrato y el mail que le llegan a quien tiene la P: con el modelo de contrato guardado, el puesto y el monto del mes">Ver lo que sale</button></div>
-  </div>`;
+    <div class="ct-caja pp-caja">
+      <div class="pp-cab"><strong>Qué puesto lleva cada bloque de la planilla</strong></div>
+      <div class="pp-ayuda">Los bloques de la planilla SUPERVISORES (Anillo, Bowl, VIP…) y el puesto que firma cada uno. El que no figura lleva el de siempre.</div>
+      <div class="pp-def"><span>El de siempre</span><select class="filt" id="ppDef">${opciones(ppCfg.porDefecto || 'Orientador', false)}</select></div>
+      <div class="pp-bloques">${bloques.map((b, j) => `<label class="pp-bloque" title="${e(b)}"><span>${e(b)}</span><input type="hidden" id="ppBn${j}" value="${e(b)}"><select class="filt" id="ppB${j}">${opciones(puestoBloque(b), true)}</select></label>`).join('')}</div>
+      ${Object.keys(porRol).length ? `<div class="pp-roles">Además, por lo que dice la fila: ${Object.entries(porRol).map(([p, ks]) => '«' + e(ks.join(' / ')) + '» en OBSERVACIÓN o en la primera columna → ' + e(p)).join(' · ')}.</div>` : ''}
+    </div>
+  </div>
+  <div class="pp-pie"><button class="btn btn-primary btn-sm" onclick="ppGuardarMontos(${puestos.length}, ${bloques.length})">Guardar montos y bloques de ${e(mesTxt)}</button><button class="btn btn-sec btn-sm" onclick="ppAbrirVista()" title="El contrato y el mail que le llegan a quien tiene la P: con el modelo de contrato guardado, el puesto y el monto del mes">Ver lo que sale</button><button class="btn btn-sec btn-sm" onclick="renderPorPresente(true)">↻ Actualizar</button><span class="pp-nota">Lo que quedó "Falta el monto" sale solo en la vuelta siguiente (5 minutos) después de guardar.</span></div>
+  <div class="pp-sub">Cómo salió cada fecha</div>`;
   // Externos: los montos no se cargan acá (salen de la INFO RRHH de cada evento).
   const infoExt = `<div class="ct-caja" style="padding:16px 20px;margin-bottom:18px;font-size:13px;line-height:1.65">
     <strong style="font-size:14px">Externos: cómo sale cada contrato</strong>
