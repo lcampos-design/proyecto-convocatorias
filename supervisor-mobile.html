@@ -214,6 +214,7 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .pl-p.on{background:#1F6E43;color:#CFF5DC}
 .pl-a.on{background:var(--grave);color:var(--grave-letra)}
 .pl-acts{display:flex;gap:4px;flex-shrink:0;margin-left:auto}
+#listaBody .pl-btn{padding:0 11px}
 .fb-send{width:100%;min-height:50px;padding:0 14px;background:var(--tinta);color:var(--fondo);border:0;border-radius:12px;font:600 15px var(--inc-fuente);cursor:pointer;margin-top:14px}
 .fb-send:disabled{background:var(--bloque-2);color:var(--gris)}
 .fb-prev{margin-top:14px;border-top:1px solid var(--linea);padding-top:14px}
@@ -1509,17 +1510,19 @@ function renderLista() {
   const pres = base.filter(x => marca(x) === 'presente').length;
   const aus = base.filter(x => marca(x) === 'ausente').length;
   document.getElementById('listaResumen').innerHTML =
-    `<span>${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-p">Vinieron <strong>${pres}</strong></span><span class="lr-a">Faltaron <strong>${aus}</strong></span><span class="lr-s">Sin marcar <strong>${base.length - pres - aus}</strong></span>`;
+    `<span>${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-p">Presentes <strong>${pres}</strong></span><span class="lr-a">Ausentes <strong>${aus}</strong></span><span class="lr-s">Sin marcar <strong>${base.length - pres - aus}</strong></span>`;
   const sector = document.getElementById('listaSector').value;
   const filas = base.filter(x => !sector || x.puesto_id === sector);
   const body = document.getElementById('listaBody');
   if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
-  // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos vinieron. Primero el área de la cuenta
+  // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
   // (acreditaciones para las de acreditaciones; los demás servicios para la de servicios).
   const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => svZona === 'servicios' ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;
   const grupos = [];
   filas.forEach(x => { const n = x.puesto || 'Sin sector'; let g = grupos.find(y => y.n === n); if (!g) grupos.push(g = { n, l: [] }); g.l.push(x); });
   grupos.sort((a, b) => (mia(b.n) ? 1 : 0) - (mia(a.n) ? 1 : 0) || a.n.localeCompare(b.n, 'es'));
+  // Con las áreas como títulos, debajo del nombre no se repite el puesto (más lugar para el nombre en el celular).
+  const agrupado = grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector');
   const fila = x => {
     const m = marca(x);
     const initials = String(x.nombre || '').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
@@ -1527,16 +1530,16 @@ function renderLista() {
       <div class="person-avatar">${esc(initials)}</div>
       <div style="flex:1;min-width:0">
         <div class="person-name">${esc(x.nombre)}</div>
-        <div class="person-meta">${esc(x.puesto || 'Sin sector')}${x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : ' · sin aprobar'}</div>
+        ${agrupado ? (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : '<div class="person-meta">sin aprobar</div>') : '<div class="person-meta">' + esc(x.puesto || 'Sin sector') + (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : ' · sin aprobar') + '</div>'}
       </div>
       <div class="pl-acts">
-        <button class="pl-btn pl-p${m === 'presente' ? ' on' : ''}" onclick="marcar('${x.post_id}','presente')">Vino</button>
-        <button class="pl-btn pl-a${m === 'ausente' ? ' on' : ''}" onclick="marcar('${x.post_id}','ausente')">Faltó</button>
+        <button class="pl-btn pl-p${m === 'presente' ? ' on' : ''}" onclick="marcar('${x.post_id}','presente')">Presente</button>
+        <button class="pl-btn pl-a${m === 'ausente' ? ' on' : ''}" onclick="marcar('${x.post_id}','ausente')">Ausente</button>
       </div>
     </div>`;
   };
   body.innerHTML = grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector')
-    ? grupos.map(g => { const v = g.l.filter(x => marca(x) === 'presente').length; return `<div class="lista-area"><span>${esc(g.n)}</span><span>${v} de ${g.l.length} vinieron</span></div>` + g.l.map(fila).join(''); }).join('')
+    ? grupos.map(g => { const v = g.l.filter(x => marca(x) === 'presente').length; return `<div class="lista-area"><span>${esc(g.n)}</span><span>${v} de ${g.l.length} presentes</span></div>` + g.l.map(fila).join(''); }).join('')
     : filas.map(fila).join('');
 }
 
