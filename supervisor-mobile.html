@@ -276,6 +276,10 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .inc-tj .nt-agregar small{color:inherit;opacity:.7}
 .inc-tj .nt-agregar:active{background:rgba(127,127,127,.15)}
 .inc-tj-subiendo{font:600 13px var(--inc-fuente)}
+.lista-aviso{margin:10px 0 0}
+.pl-ct{font:500 12px var(--inc-fuente);color:var(--gris);margin-top:2px}
+.pl-ct.ok{color:var(--tinta)}
+.pl-ct.mal{color:#B4232F}
 .ct-pend-aviso{font:400 13px/1.5 var(--inc-fuente);color:var(--gris);background:var(--fondo);border-radius:12px;padding:10px 12px;margin:0 0 12px}
 .ct-pend-aviso b{color:var(--tinta);font-weight:600}
 .ct-pend-fecha{margin:18px 0 6px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;font:600 15px var(--inc-fuente);color:var(--tinta)}
@@ -585,6 +589,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <div class="lista-turnos" id="listaTurnos"></div>
     <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
     <div class="lista-resumen" id="listaResumen"></div>
+    <div class="ct-pend-aviso lista-aviso" id="listaAviso" hidden>Al tocar <b>Presente</b> le sale al instante el contrato de ese día a su mail. <b>Ausente</b> (o sacarle el presente) anula el que no firmó.</div>
   </div>
     <div id="listaBody" class="persona-lista"></div>
   </div>
@@ -798,7 +803,7 @@ async function svEmpezar() {
 function svTurnoVolver() { document.getElementById('svTurno').classList.add('hidden'); svTurnoConv = null; goHome(); }
 function svNoSoyYo() { svPedirTurno(currentConvId, true); }
 // "Platea baja · Ana López", para las barras.
-function svQuienHoy(convId) { const t = svZona && svTurnoDe(convId); return t ? SV_ZONAS[svZona] + ' · ' + t.nombre + ' ' + t.apellido : ''; }
+function svQuienHoy(convId) { const t = svZona && svTurnoDe(convId); return t ? SV_ZONAS[svZona] + ' · ' + svNom(t.nombre + ' ' + t.apellido) : ''; }
 
 // El ojito de la contraseña (Mercedes, 14-nov: "sería bueno que tenga el ojito de ver la contraseña cuando la escribís").
 const OJO_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -955,6 +960,19 @@ function enControl(c) { return !!c && (controlIds ? controlIds.has(c.id) : incEs
 // Las fechas de un show y la que se muestra: la de la función que se abrió desde la lista; si no,
 // la de hoy, la próxima o la última (un show de varias fechas tiene varias en c.fecha).
 var svFechaAbierta = '';
+// Los nombres con mayúscula inicial (2-dic, Thomas: "que haya orden de letras, no mayúsculas del todo"): sólo se tocan
+// las palabras todas en mayúscula o todas en minúscula ("IGNACIO ROBLES" → "Ignacio Robles"; "McKay" queda); "de", "del",
+// "la", "las", "los" e "y" en el medio van en minúscula ("María DE LOS ÁNGELES" → "María de los Ángeles").
+const SV_NOM_CHICAS = new Set(['de', 'del', 'la', 'las', 'los', 'y']);
+function svNom(t) {
+  return String(t || '').trim().replace(/\s+/g, ' ').split(' ').map((w, i) => {
+    if (w !== w.toLocaleUpperCase('es') && w !== w.toLocaleLowerCase('es')) return w;
+    const l = w.toLocaleLowerCase('es');
+    if (i > 0 && SV_NOM_CHICAS.has(l)) return l;
+    return l.replace(/(^|[-'’.])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase('es'));
+  }).join(' ');
+}
+const svConNom = arr => (Array.isArray(arr) ? arr : []).map(p => (p && p.nombre ? Object.assign({}, p, { nombre: svNom(p.nombre) }) : p));
 function svFechasDe(c) { return String((c && c.fecha) || '').split(',').map(f => f.trim()).filter(Boolean).sort(); }
 function svFechaDe(c) { const fs = svFechasDe(c), hoy = incHoyFuncion(); return fs.includes(svFechaAbierta) ? svFechaAbierta : fs.includes(hoy) ? hoy : fs.find(f => f > hoy) || fs[fs.length - 1] || ''; }
 // La fecha abierta ya pasó (se entró desde "Anteriores"): se ve todo lo de ese día, pero no se carga nada.
@@ -999,6 +1017,7 @@ let svCtDatos = null, svCtFiltro = 'pend', svCtSector = '';
 async function svCargarContratos(convId) {
   const { data, error } = await sb.rpc('sup_contratos_show', { p_conv_id: convId });
   if (error) return { ok: false, error: /sup_contratos_show/.test(error.message || '') ? 'Falta correr contratos-supervisores.sql en Supabase' : 'Sin conexión' };
+  if (data && Array.isArray(data.fechas)) data.fechas.forEach(f => { f.personas = svConNom(f.personas); });
   return data || { ok: false, error: 'Sin datos' };
 }
 const svCtClave = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -1307,7 +1326,7 @@ async function openConv(convId) {
   const dia = svFechaDe(c);
   let { data, error } = await sb.rpc('sup_equipo', { p_conv_id: convId, p_fecha: dia || null });
   if (error) ({ data, error } = await sb.rpc('sup_equipo', { p_conv_id: convId }));
-  people = (!error && data) || [];
+  people = svConNom((!error && data) || []);
   svEqDia = dia;
   renderEquipo(c);
 }
@@ -1484,6 +1503,25 @@ function svRango(t) {
   return mom * 10000 + (/ecsa|operador/i.test((t && t.nombre) || '') ? 0 : 5000) + min;
 }
 let lista = [], listaSlotId = null, listaDia = '';
+// Los contratos de la lista (Externos, 2-dic): por día y nombre, como los devuelve sup_contratos_show; y lo que no salió
+// al tocar Presente (sin monto, sin mail…), por persona y jornada.
+let svListaCt = {}, svListaCtErr = {};
+async function svCargarCtLista() {
+  const convId = currentConvId, r = await svCargarContratos(convId); if (convId !== currentConvId) return;
+  svListaCt = {};
+  if (r && r.ok) (r.fechas || []).forEach(f => (f.personas || []).forEach(p => { svListaCt[(f.fecha || '') + '|' + svCtClave(p.nombre)] = p; }));
+}
+function svCtDeFila(x, sl) {
+  const err = svListaCtErr[listaSlotId + '|' + x.post_id];
+  if (err) return '<div class="pl-ct mal">Contrato: ' + esc(err) + '</div>';
+  const p = sl && svListaCt[(sl.fecha || '') + '|' + svCtClave(x.nombre)];
+  if (!p) return '';
+  if (p.estado === 'firmado') return '<div class="pl-ct ok">Contrato firmado</div>';
+  if (p.vence && new Date(p.vence) < new Date()) return '<div class="pl-ct mal">Contrato: venció el link</div>';
+  if (p.estado === 'visto') return '<div class="pl-ct ok">Contrato enviado · lo abrió</div>';
+  if (p.estado === 'pendiente') return '<div class="pl-ct">Contrato: sale en unos minutos</div>';
+  return '<div class="pl-ct ok">Contrato enviado</div>';
+}
 function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
@@ -1499,8 +1537,10 @@ async function openLista() {
   document.getElementById('listaBody').innerHTML = '<div class="empty-state"><div class="empty-title">Cargando...</div></div>';
   showScreen('screenLista');
   const { data, error } = await sb.rpc('sup_lista', { p_conv_id: currentConvId });
-  lista = (!error && data) || [];
+  lista = svConNom((!error && data) || []);
+  document.getElementById('listaAviso').hidden = !SV_APP_EXT;
   renderLista();
+  if (SV_APP_EXT) { svListaCtErr = {}; await svCargarCtLista(); renderLista(); }
 }
 function cerrarLista() { if (SV_APP_EXT) openExt(currentConvId); else openConv(currentConvId); }
 function elegirTurno(id) { listaSlotId = id; renderLista(); }
@@ -1545,6 +1585,7 @@ function renderLista() {
       <div class="person-avatar">${esc(initials)}</div>
       <div style="flex:1;min-width:0">
         <div class="person-name">${esc(x.nombre)}</div>
+        ${SV_APP_EXT ? svCtDeFila(x, slots.find(s => s.id === listaSlotId)) : ''}
         ${agrupado ? (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : '<div class="person-meta">sin aprobar</div>') : '<div class="person-meta">' + esc(x.puesto || 'Sin sector') + (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : ' · sin aprobar') + '</div>'}
       </div>
       <div class="pl-acts">
@@ -1569,22 +1610,31 @@ async function marcar(postId, valor) {
   // La base valida que el evento sea de esta cuenta y que la persona esté convocada; el teléfono no decide nada.
   const { data, error } = await sb.rpc('sup_presente', { p_post_id: postId, p_conv_id: currentConvId, p_slot_id: slot, p_valor: nuevo });
   if (error || !data || !data.ok) { x.presentes = antes; renderLista(); toast((data && data.error) || 'No se pudo guardar'); return; }
-  // En un turno de la grilla, la P manda el contrato de esa jornada (y sacarla anula el que no firmó), como en el panel.
+  // La P manda el contrato de esa jornada (y sacarla anula el que no firmó): en un turno de la grilla y, en Externos
+  // (2-dic, Thomas: "si tocamos Presente, que directamente salga el contrato"), en cualquier jornada.
   const c = convs.find(z => z.id === currentConvId), sl = c && slotsDe(c).find(s => s.id === slot);
-  if (sl && sl.nombre && (nuevo === 'presente' || actual === 'presente')) svContratoTurno(postId, slot, x.nombre);
+  if (sl && (sl.nombre || SV_APP_EXT) && (nuevo === 'presente' || actual === 'presente')) svContratoTurno(postId, slot, x.nombre, !sl.nombre);
 }
-async function svContratoTurno(postId, slotId, quien) {
+async function svContratoTurno(postId, slotId, quien, sinGrilla) {
+  const k = slotId + '|' + postId, t = svTurnoDe(currentConvId), por = t ? svNom(t.nombre + ' ' + t.apellido) : '';
+  let msj = '';
   try {
     const { data: { session } } = await sb.auth.getSession(); if (!session) return;
-    const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token }, body: JSON.stringify({ accion: 'turno', post: postId, turno: slotId }) });
+    // Quién marcó el presente (la cuenta la sabe el servidor; el nombre es el que pusieron al entrar): queda asentado.
+    const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token }, body: JSON.stringify({ accion: 'turno', post: postId, turno: slotId, por }) });
     const d = await r.json().catch(() => ({}));
     if (r.status === 401 || r.status === 403) return;
-    if (d.enviado || d.porGoogle) toast('Le sale el contrato de la jornada a ' + quien);
+    if (d.enviado) toast('Le salió el contrato de ese día a ' + quien);
+    else if (d.porGoogle) toast('Le sale el contrato de ese día a ' + quien + ' (Hotmail/Outlook: en unos minutos)');
     else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien);
-    else if (d.error === 'sin_monto') toast('El turno no tiene monto: el contrato no salió (avisale a RR. HH.)');
-    else if (d.error === 'sin_mail') toast(quien + ' no tiene mail: el contrato no salió (avisale a RR. HH.)');
-    else if (d.error) toast('El contrato no salió: avisale a RR. HH.');
-  } catch (_) {}
+    else if (d.firmado) toast(quien + ' ya había firmado el contrato de ese día: queda');
+    else if (d.ya === 'planilla' || d.ya === 'periodo') toast(quien + ' ya tiene el contrato de ese día');
+    else if (d.error === 'sin_monto') msj = sinGrilla ? 'no salió, el puesto no tiene monto (avisale a RR. HH.)' : 'no salió, el turno no tiene monto (avisale a RR. HH.)';
+    else if (d.error === 'sin_mail') msj = 'no salió, no tiene mail (avisale a RR. HH.)';
+    else if (d.error) msj = 'no salió (avisale a RR. HH.)';
+  } catch (_) { msj = 'no salió, sin conexión (volvé a tocar Presente)'; }
+  if (msj) { svListaCtErr[k] = msj; toast(quien + ': el contrato ' + msj); } else delete svListaCtErr[k];
+  if (SV_APP_EXT) { await svCargarCtLista(); renderLista(); }
 }
 
 // ── INCIDENCIAS: catálogo, semáforo y plano ─────────────────────

@@ -1,5 +1,10 @@
 // Contratos de los turnos de acreditaciones (24-nov-2026).
 //
+// 2-dic: en Externos, la P de CUALQUIER jornada manda el contrato de ese día, también en los eventos sin grilla de
+// turnos (Pasar lista de la app o del panel): el slot es la fecha (o un turno sin nombre) y el monto, la "Remuneración
+// por jornada" del puesto o, si no tiene, la de la convocatoria. Si ya tiene el de la planilla PRESENTISMO de ese día,
+// no sale otro. Cada paso queda en contrato_eventos con quién marcó el presente (meta.por y meta.desde: app o panel).
+//
 // La grilla de turnos del panel llama acá con { accion: 'turno', post, turno } y la sesión de admin. Si la persona
 // tiene la P en ese turno, sale el contrato de esa jornada (origen 'turno', uno por persona y turno, con el monto
 // del turno y el puesto de la fila); si no la tiene (A, o le sacaron la P, o la sacaron del turno), el que no firmó
@@ -92,6 +97,22 @@ export function planTurno(presente, contratos) {
   return pendiente ? { mandar: pendiente } : { crear: true };
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const ZONA_NOMBRE = { servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones', corporativo_externos: 'Corporativo' };
+// Quién marcó el presente, para el historial: "Encargado de Acreditaciones · Ana López" (el nombre lo puso al entrar).
+export function quienMarco(quien, por) {
+  const nombre = String(por || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const cuenta = quien && quien.rol === 'supervisor' ? (ZONA_NOMBRE[quien.zona] || 'Cuenta de la app') : 'Panel';
+  return nombre && !nombre.startsWith(cuenta) ? cuenta + ' · ' + nombre : (nombre || cuenta);
+}
+// La jornada de un evento de Externos sin grilla (o un turno sin nombre): la fecha y el monto del puesto o del evento.
+export function jornadaSinGrilla(conv, turnoId, turno, puesto) {
+  const fechas = String((conv && conv.fecha) || '').split(',').map(f => f.trim()).filter(Boolean);
+  const base = turno || (FECHA.test(turnoId) && fechas.includes(turnoId) ? { id: turnoId, fecha: turnoId } : null);
+  if (!base || !FECHA.test(String(base.fecha || ''))) return null;
+  const monto = montoANumero(base.monto) > 0 ? base.monto : montoANumero(puesto && puesto.remuneracion) > 0 ? puesto.remuneracion : (conv.remuneracion || '');
+  return Object.assign({}, base, { nombre: null, monto, jornada: true });
+}
 const hoyLarga = () => new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).toUpperCase();
 
 async function contratoTurno(req, res, cuerpo, servicio, resend) {
@@ -104,17 +125,24 @@ async function contratoTurno(req, res, cuerpo, servicio, resend) {
   if (!post) return res.status(404).json({ error: 'No está esa postulación' });
   if (!(await puedeTurno(servicio, quien, post.conv_id))) return res.status(403).json({ error: 'Ese evento no está asignado a esta cuenta' });
   // Lo que manda es lo que dice la base (el panel la guarda antes de llamar): presente y asignada a ese turno.
-  const presente = ((post.presentes || {})[turnoId] === 'presente') && Object.prototype.hasOwnProperty.call(post.asignaciones || {}, turnoId);
   const [rconv, rc] = await Promise.all([
-    sbJson(servicio, `convocatorias?select=id,nombre,area,venue,turnos&id=eq.${post.conv_id}`),
+    sbJson(servicio, `convocatorias?select=id,nombre,area,venue,turnos,fecha,remuneracion&id=eq.${post.conv_id}`),
     sbJson(servicio, `contratos?select=id,estado,token,email,nombre&postulacion_id=eq.${postId}&turno_id=eq.${encodeURIComponent(turnoId)}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado`)
   ]);
   if (!rc.ok) return res.status(500).json({ error: 'Falta correr turnos-acreditaciones.sql en Supabase', detalle: (rc.data && rc.data.message) || '' });
   const conv = rconv.ok && Array.isArray(rconv.data) ? rconv.data[0] : null;
-  const turno = conv && (Array.isArray(conv.turnos) ? conv.turnos : []).find(t => t && String(t.id) === turnoId);
-  if (!turno) return res.status(200).json({ ok: false, error: 'sin_turno' });
+  let turno = conv && (Array.isArray(conv.turnos) ? conv.turnos : []).find(t => t && String(t.id) === turnoId);
+  // Sin grilla (sólo Externos): la jornada de ese día, con el monto del puesto o del evento.
+  if (conv && !(turno && turno.nombre) && areaDe(conv) === 'externos') {
+    const rpj = UUID.test(String(post.puesto_id || '')) ? await sbJson(servicio, `puestos?select=nombre,remuneracion&id=eq.${post.puesto_id}`) : { ok: true, data: [] };
+    turno = jornadaSinGrilla(conv, turnoId, turno || null, (rpj.ok && Array.isArray(rpj.data) && rpj.data[0]) || null);
+  }
+  if (!turno || !(turno.nombre || turno.jornada)) return res.status(200).json({ ok: false, error: 'sin_turno' });
+  // Lo que manda es lo que dice la base (se guarda antes de llamar): presente y, en la grilla, asignada a ese turno.
+  const presente = ((post.presentes || {})[turnoId] === 'presente') && (turno.jornada || Object.prototype.hasOwnProperty.call(post.asignaciones || {}, turnoId));
   const plan = planTurno(presente, rc.data || []), ahora = new Date().toISOString();
-  const evento = (id, tipo, meta) => sbFetch(servicio, 'contrato_eventos', { method: 'POST', body: { contrato_id: id, tipo, meta: Object.assign({ origen: ORIGEN_TURNO, turno: turno.nombre || null }, meta || {}) } });
+  const marco = { por: quienMarco(quien, cuerpo.por), desde: quien.rol === 'supervisor' ? 'app' : 'panel' };
+  const evento = (id, tipo, meta) => sbFetch(servicio, 'contrato_eventos', { method: 'POST', body: { contrato_id: id, tipo, meta: Object.assign({ origen: ORIGEN_TURNO, turno: turno.nombre || null }, marco, meta || {}) } });
 
   if (!presente) {
     const motivo = (post.presentes || {})[turnoId] === 'ausente' ? 'Ausente en el turno' : 'Le sacaron el presente del turno';
@@ -130,6 +158,13 @@ async function contratoTurno(req, res, cuerpo, servicio, resend) {
   if (post.persona_id) {
     const rpe = await sbJson(servicio, `contratos?select=id&conv_id=eq.${post.conv_id}&persona_id=eq.${post.persona_id}&origen=eq.${ORIGEN}&estado=neq.anulado&limit=1`);
     if (rpe.ok && Array.isArray(rpe.data) && rpe.data.length) return res.status(200).json({ ok: true, ya: 'periodo' });
+  }
+  // Si ese día ya le salió el de la planilla PRESENTISMO (Externos), no lleva otro.
+  const nuc = nucleo(post.cuit);
+  if (post.persona_id || nuc) {
+    const quienEs = [post.persona_id ? 'persona_id.eq.' + post.persona_id : '', nuc ? 'doc_nucleo.eq.' + nuc : ''].filter(Boolean).join(',');
+    const rpl = await sbJson(servicio, `contratos?select=id&conv_id=eq.${post.conv_id}&fecha_show=eq.${turno.fecha}&origen=eq.planilla_externos&estado=neq.anulado&or=(${quienEs})&limit=1`);
+    if (rpl.ok && Array.isArray(rpl.data) && rpl.data.length) return res.status(200).json({ ok: true, ya: 'planilla' });
   }
 
   let c = plan.mandar || null;

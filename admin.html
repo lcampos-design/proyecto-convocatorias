@@ -12240,15 +12240,17 @@ async function tgPresente(postId, slotId, valor) {
 }
 // Le pide al servidor que arme y mande (o anule) el contrato de ese turno. callado: lo que pasó queda en la vista.
 async function tgContrato(x, slotId, callado) {
-  const c = convs.find(z => z.id === x.convId), t = c && tgSlot(c, slotId);
-  if (!t || !t.nombre) return null;   // sólo los turnos de la grilla
+  const c = convs.find(z => z.id === x.convId), t = c && tgSlot(c, slotId), grilla = !!(t && t.nombre);
+  // Los turnos de la grilla y, en Externos (2-dic: "si tocamos Presente, que directamente salga el contrato"), cualquier
+  // jornada: sin grilla, con la Remuneración por jornada del puesto (o la del evento).
+  if (!c || (!grilla && normArea(c.area) !== 'externos')) return null;
   let d = {};
   try {
-    const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ accion: 'turno', post: x.id, turno: slotId }) });
+    const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ accion: 'turno', post: x.id, turno: slotId, por: currentUserName || '' }) });
     d = await r.json().catch(() => ({})); if (!r.ok && !d.error) d.error = 'El servidor contestó ' + r.status;
   } catch (err) { d = { error: err.message }; }
   const k = x.id + '|' + slotId, quien = tgNombreCorto(x);
-  const msj = d.error === 'sin_monto' ? 'Sin monto: cargalo tocando el nombre del turno' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? 'Ya lo había firmado' : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
+  const msj = d.error === 'sin_monto' ? (grilla ? 'Sin monto: cargalo tocando el nombre del turno' : 'Sin monto: cargá la Remuneración por jornada del puesto') : d.ya === 'planilla' ? '' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? 'Ya lo había firmado' : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
   if (msj) tgErrores[k] = msj; else delete tgErrores[k];
   await tgRefrescarContratos(x.id);
   if (callado) return d;
@@ -12260,10 +12262,11 @@ async function tgContrato(x, slotId, callado) {
 }
 // Desde "Corregir presentes", de a muchos: el contrato de cada uno que está asignado a ese turno de la grilla.
 async function tgContratosDe(lista, slotId) {
-  const c = convs.find(z => z.id === currentConvId), t = c && tgSlot(c, slotId); if (!t || !t.nombre) return;
+  const c = convs.find(z => z.id === currentConvId), t = c && tgSlot(c, slotId), grilla = !!(t && t.nombre);
+  if (!c || (!grilla && normArea(c.area) !== 'externos')) return;
   const cuenta = { enviados: 0, google: 0, anulados: 0, problemas: 0 };
   for (const x of lista) {
-    if (!asignacionesDe(x)[slotId]) continue;
+    if (grilla && !asignacionesDe(x)[slotId]) continue;
     const d = (await tgContrato(x, slotId, true)) || {};
     if (d.enviado) { cuenta.enviados++; await new Promise(ok => setTimeout(ok, 600)); } else if (d.porGoogle) cuenta.google++; else if (d.anulados) cuenta.anulados++; else if (d.error) cuenta.problemas++;
   }
@@ -16345,7 +16348,7 @@ async function verContratoTrace(id) {
   document.getElementById('ctTraceNombre').textContent = row.nombre || '';
   const timeline = (eventos || []).map(ev => `<div style="padding:8px 0;border-bottom:1px solid #f3f4f6">
     <div style="display:flex;gap:10px">
-      <div style="flex:1;font-size:13px;color:#374151">${CT_EVENTO[ev.tipo] || ev.tipo}${ev.meta && ev.meta.titulo ? ': ' + e(ev.meta.titulo) : ''}${ev.tipo === 'mail_cambiado' && ev.meta && ev.meta.nuevo ? ': ' + e(ev.meta.nuevo) : ''}${ev.meta && ev.meta.via === 'google' && ev.tipo !== 'google_omitido' ? ' (por Google)' : ''}</div>
+      <div style="flex:1;font-size:13px;color:#374151">${CT_EVENTO[ev.tipo] || ev.tipo}${ev.meta && ev.meta.titulo ? ': ' + e(ev.meta.titulo) : ''}${ev.tipo === 'mail_cambiado' && ev.meta && ev.meta.nuevo ? ': ' + e(ev.meta.nuevo) : ''}${ev.meta && ev.meta.via === 'google' && ev.tipo !== 'google_omitido' ? ' (por Google)' : ''}${ev.meta && ev.meta.por && ['creado', 'enviado', 'anulado', 'por_google'].includes(ev.tipo) ? ' · ' + (ev.tipo === 'anulado' ? 'le sacó el presente' : 'presente marcado por') + ' ' + e(ev.meta.por) + (ev.meta.desde === 'app' ? ' (desde la app)' : '') : ''}</div>
       <div style="font-size:12px;color:#9ca3af;white-space:nowrap">${ev.fecha ? new Date(ev.fecha).toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div>
     </div>
     ${ev.ip || ev.user_agent ? `<div style="font-size:11px;color:#9ca3af;margin-top:2px;word-break:break-all">${ev.ip ? 'IP: ' + e(ev.ip) : ''}${ev.ip && ev.user_agent ? ' · ' : ''}${ev.user_agent ? e(String(ev.user_agent).slice(0, 90)) : ''}</div>` : ''}
