@@ -989,7 +989,8 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .pp-bloque{display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
 .pp-bloque>span{flex:0 0 100px;color:var(--r-muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp-bloque .filt{flex:1;min-width:0}
-.pp-roles{font-size:12px;color:var(--r-muted);margin-top:12px;line-height:1.5}
+.pp-sub2{font-size:12.5px;font-weight:600;margin:16px 0 8px}
+.pp-nueva .fi{flex:0 0 150px;max-width:150px;padding:7px 10px}
 .pp-pie{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 22px}
 .pp-nota{font-size:12px;color:var(--r-muted);margin-left:4px}
 .pp-sub{font-size:13.5px;font-weight:600;margin:0 0 10px}
@@ -15846,7 +15847,9 @@ async function renderPorPresente(recargar) {
   PP_SECTORES.forEach(sumarB); Object.keys(ppCfg.sectores || {}).forEach(sumarB); ppDe.forEach(f => sumarB(f.sector ? f.sector.charAt(0) + f.sector.slice(1).toLowerCase() : ''));
   const puestoBloque = n => { const k = Object.keys(ppCfg.sectores || {}).find(x => ppClave(x) === ppClave(n)); return k ? ppCfg.sectores[k] : ''; };
   const opciones = (sel, siempre) => (siempre ? `<option value="">${e(ppCfg.porDefecto || '—')} (el de siempre)</option>` : '') + puestos.map(p => `<option${ppClave(p) === ppClave(sel) ? ' selected' : ''}>${e(p)}</option>`).join('');
-  const porRol = {}; Object.entries(ppCfg.roles || {}).forEach(([k, p]) => { (porRol[p] = porRol[p] || []).push(k); });
+  // Las palabras de la fila (OBSERVACIÓN o primera columna) que cambian el puesto: «Coordinador» adentro del bloque
+  // Supervisores, «Firmas» en el P.Point… Se editan como los bloques (2-dic: Thomas no veía al coordinador).
+  const roles = Object.entries(ppCfg.roles || {});
   const mesTxt = ppMes.slice(5) + '/' + ppMes.slice(0, 4);
   // Los puestos que de verdad se usan (el de siempre, los de los bloques y los de las filas): si a uno le falta el
   // monto en este mes, aviso arriba (1-dic: diciembre arrancó sin montos y los contratos quedaron "Falta el monto").
@@ -15864,10 +15867,11 @@ async function renderPorPresente(recargar) {
       <div class="pp-ayuda">Los bloques de la planilla SUPERVISORES (Anillo, Bowl, VIP…) y el puesto que firma cada uno. El que no figura lleva el de siempre.</div>
       <div class="pp-def"><span>El de siempre</span><select class="filt" id="ppDef">${opciones(ppCfg.porDefecto || 'Orientador', false)}</select></div>
       <div class="pp-bloques">${bloques.map((b, j) => `<label class="pp-bloque" title="${e(b)}"><span>${e(b)}</span><input type="hidden" id="ppBn${j}" value="${e(b)}"><select class="filt" id="ppB${j}">${opciones(puestoBloque(b), true)}</select></label>`).join('')}</div>
-      ${Object.keys(porRol).length ? `<div class="pp-roles">Además, por lo que dice la fila: ${Object.entries(porRol).map(([p, ks]) => '«' + e(ks.join(' / ')) + '» en OBSERVACIÓN o en la primera columna → ' + e(p)).join(' · ')}.</div>` : ''}
+      <div class="pp-sub2">Y por lo que dice la fila, en OBSERVACIÓN o en la primera columna (el coordinador va adentro del bloque Supervisores)</div>
+      <div class="pp-bloques">${roles.map(([k, p], r) => `<label class="pp-bloque" title="Si la fila dice «${e(k)}», el puesto es ${e(p)}"><span>${e(k)}</span><input type="hidden" id="ppRn${r}" value="${e(k)}"><select class="filt" id="ppR${r}"><option value="">(sacar esta palabra)</option>${puestos.map(x => `<option${ppClave(x) === ppClave(p) ? ' selected' : ''}>${e(x)}</option>`).join('')}</select></label>`).join('')}<label class="pp-bloque pp-nueva"><input class="fi" id="ppRNueva" placeholder="Otra palabra…" title="Una palabra que, si aparece en OBSERVACIÓN o en la primera columna, cambia el puesto"><select class="filt" id="ppRNuevaP">${puestos.map(x => `<option>${e(x)}</option>`).join('')}</select></label></div>
     </div>
   </div>
-  <div class="pp-pie"><button class="btn btn-primary btn-sm" onclick="ppGuardarMontos(${puestos.length}, ${bloques.length})">Guardar montos y bloques de ${e(mesTxt)}</button><button class="btn btn-sec btn-sm" onclick="ppAbrirVista()" title="El contrato y el mail que le llegan a quien tiene la P: con el modelo de contrato guardado, el puesto y el monto del mes">Ver lo que sale</button><button class="btn btn-sec btn-sm" onclick="renderPorPresente(true)">↻ Actualizar</button><span class="pp-nota">Lo que quedó "Falta el monto" sale solo en la vuelta siguiente (5 minutos) después de guardar.</span></div>
+  <div class="pp-pie"><button class="btn btn-primary btn-sm" onclick="ppGuardarMontos(${puestos.length}, ${bloques.length}, ${roles.length})">Guardar montos y bloques de ${e(mesTxt)}</button><button class="btn btn-sec btn-sm" onclick="ppAbrirVista()" title="El contrato y el mail que le llegan a quien tiene la P: con el modelo de contrato guardado, el puesto y el monto del mes">Ver lo que sale</button><button class="btn btn-sec btn-sm" onclick="renderPorPresente(true)">↻ Actualizar</button><span class="pp-nota">Lo que quedó "Falta el monto" sale solo en la vuelta siguiente (5 minutos) después de guardar.</span></div>
   <div class="pp-sub">Cómo salió cada fecha</div>`;
   // Externos: los montos no se cargan acá (salen de la INFO RRHH de cada evento).
   const infoExt = `<div class="ct-caja" style="padding:16px 20px;margin-bottom:18px;font-size:13px;line-height:1.65">
@@ -15943,14 +15947,18 @@ function ppVistaRender() {
     + '<div style="font-size:11.5px;color:#9ca3af;margin-top:4px">El nombre y el CUIL son de ejemplo: van los de cada persona. La fecha de firma es el día en que se marca la P.</div>';
 }
 function ppVer(fe) { if (ppAbiertas.has(fe)) ppAbiertas.delete(fe); else ppAbiertas.add(fe); renderPorPresente(); }
-async function ppGuardarMontos(nPuestos, nBloques) {
+async function ppGuardarMontos(nPuestos, nBloques, nRoles) {
   const val = id => (document.getElementById(id) || {}).value || '';
   const puestos = {};
   for (let i = 0; i < nPuestos; i++) { const p = val('ppPu' + i).trim(), m = montoANumero(val('ppM' + i)); if (p && m) puestos[p] = m; }
   const sectores = {};
   for (let j = 0; j < nBloques; j++) { const b = val('ppBn' + j).trim(), p = val('ppB' + j).trim(); if (b && p) sectores[b] = p; }
   const porDefecto = val('ppDef').trim() || (ppCfg && ppCfg.porDefecto) || '';
-  const valor = Object.assign({}, ppCfg || {}, { porDefecto, sectores, meses: Object.assign({}, (ppCfg && ppCfg.meses) || {}, { [ppMes]: { puestos } }) });
+  // Las palabras de la fila: las que quedaron con puesto, más la nueva si la escribió.
+  const roles = {};
+  for (let k = 0; k < (nRoles || 0); k++) { const w = val('ppRn' + k).trim(), p = val('ppR' + k).trim(); if (w && p) roles[w] = p; }
+  const nueva = val('ppRNueva').trim(), nuevaP = val('ppRNuevaP').trim(); if (nueva && nuevaP) roles[nueva] = nuevaP;
+  const valor = Object.assign({}, ppCfg || {}, { porDefecto, sectores, roles, meses: Object.assign({}, (ppCfg && ppCfg.meses) || {}, { [ppMes]: { puestos } }) });
   const { error } = await sb.from('config').upsert({ key: 'contratos_presentes', value: valor, updated_at: new Date().toISOString() });
   if (error) { await avisarError('No se pudieron guardar los montos: ', error); return; }
   ppCfg = valor; toast('✓ Montos guardados: los contratos que faltaban salen en la próxima vuelta (5 minutos)'); renderPorPresente();
