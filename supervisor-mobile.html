@@ -491,6 +491,10 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
       <div class="hub-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></div>
       <div style="flex:1;min-width:0"><div class="hub-t">Feedback</div><div class="hub-s">Evaluar a cada persona del evento</div><div class="hub-chips" id="extFb"></div></div>
     </button>
+    <button class="hub-card" onclick="openContratos()">
+      <div class="hub-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 15.5c1.2-1.6 2.2-1.6 3 0s1.8 1.6 3.5-.5"/></svg></div>
+      <div style="flex:1;min-width:0"><div class="hub-t">Contratos</div><div class="hub-s">Quién firmó y quién no, para pedirles la firma</div><div class="hub-chips" id="extCt"></div></div>
+    </button>
     </div>
   </div>
 </div>
@@ -529,7 +533,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
 <div id="screenContratos" class="screen">
   <div class="app-bar">
     <div class="app-bar-inner">
-      <button class="back-btn" onclick="openShow(currentConvId)" aria-label="Volver">←</button>
+      <button class="back-btn" onclick="svVolverDeContratos()" aria-label="Volver">←</button>
       <img class="sv-logo" src="logo-sbs-calado.png" alt="SBS">
       <div class="sv-marca"><div class="sv-rot"><b>AX</b> · <span class="sv-mano">Sala en vivo</span></div><div class="app-bar-title">Show Business Solutions</div><div class="app-bar-sub">Hands on everything</div></div>
       <div class="sv-acc"><button class="logout-btn sv-tema" onclick="svAbrirTemas(event)" title="Tema: claro u oscuro" aria-label="Tema: automático, claro u oscuro" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg><span>Tema</span></button></div>
@@ -538,7 +542,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
   </div>
   <div class="wrap">
     <div class="titulo"><h1 class="sec-t"><span class="mano">Contratos</span></h1><div class="titulo-s" id="ctPendSub"></div></div>
-    <div class="ct-pend-aviso">Para firmarlo, que busquen en su mail uno de <b>convocatorias.arena@show-bs.com</b> con el asunto <b>«Contrato · …»</b> (si no lo ven, en Spam o Promociones).</div>
+    <div class="ct-pend-aviso">Para firmarlo, que busquen en su mail uno de <b id="ctCasilla">convocatorias.arena@show-bs.com</b> con el asunto <b>«Contrato · …»</b> (si no lo ven, en Spam o Promociones).</div>
     <div class="ct-pend-filtros"><div class="sv-seg" id="ctPendFiltro"></div><select class="l-in sv-zona" id="ctPendSector" onchange="svCtSector = this.value; svPintarContratos()" aria-label="Sector"></select></div>
     <div id="ctPendLista"></div>
     <button class="fb-send" onclick="openContratos()">↻ Actualizar</button>
@@ -999,12 +1003,14 @@ async function svCargarContratos(convId) {
 }
 const svCtClave = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const svCtPendiente = p => p.estado !== 'firmado';
-async function svPintarHubContratos(convId) {
-  const chips = document.getElementById('hubContratos'); if (!chips) return;
+async function svPintarHubContratos(convId, idChips) {
+  const chips = document.getElementById(idChips || 'hubContratos'); if (!chips) return;
   chips.innerHTML = '<span class="hub-chip">Cargando…</span>';
   const r = await svCargarContratos(convId); if (currentConvId !== convId) return;
   if (!r.ok) { chips.innerHTML = '<span class="hub-chip">' + esc(r.error || 'No disponible') + '</span>'; return; }
-  const fechas = r.fechas || [], f = svFechaDe(convs.find(c => c.id === convId) || {}), dia = f ? fechas.find(x => x.fecha === f) : fechas[0];
+  const fechas = r.fechas || [], f = svFechaDe(convs.find(c => c.id === convId) || {});
+  const dia = SV_APP_EXT ? (fechas.some(x => x.total) ? { total: fechas.reduce((s, x) => s + (x.total || 0), 0), firmados: fechas.reduce((s, x) => s + (x.firmados || 0), 0) } : null)
+    : f ? fechas.find(x => x.fecha === f) : fechas[0];
   if (!dia) { chips.innerHTML = '<span class="hub-chip">Todavía no salió ninguno</span>'; return; }
   const sin = dia.total - dia.firmados;
   chips.innerHTML = (sin ? '<span class="hub-chip">' + sin + ' sin firmar</span>' : '<span class="hub-chip" style="background:var(--tinta);color:var(--fondo)">Todos firmaron</span>')
@@ -1017,20 +1023,26 @@ function svEstadoContrato(p) {
   if (p.estado === 'pendiente') return ['', 'Pendiente · sin enviar'];
   return ['', 'Pendiente · no lo abrió'];
 }
-// Las fechas que se muestran: sólo la del show abierto (un show de varias fechas no mezcla los días).
+// Las fechas que se muestran: sólo la del show abierto (un show de varias fechas no mezcla los días). En Externos,
+// todos los días del evento (cada uno con su título), como el Presentismo.
 function svCtFechas(r) {
-  const dia = svFechaDe(convs.find(x => x.id === currentConvId) || {});
+  const dia = SV_APP_EXT ? '' : svFechaDe(convs.find(x => x.id === currentConvId) || {});
   return ((r && r.fechas) || []).filter(x => x.total && (!dia || x.fecha === dia));
 }
+// Cómo se agrupa la lista: en el Arena, por sector; en Externos, por área (el puesto), como el Presentismo.
+const svCtGrupo = p => SV_APP_EXT ? (p.puesto || p.sector || '') : (p.sector || '');
+function svVolverDeContratos() { if (SV_APP_EXT) openExt(currentConvId); else openShow(currentConvId); }
 async function openContratos() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  document.getElementById('ctPendSub').textContent = String(c.nombre || '').split(' — ')[0] + (svFechaDe(c) ? ' · ' + fmtFecha(svFechaDe(c)) : '');
+  const fsC = svFechasDe(c);
+  document.getElementById('ctPendSub').textContent = String(c.nombre || '').split(' — ')[0] + (SV_APP_EXT && fsC.length > 1 ? ' · ' + fsC.length + ' fechas' : svFechaDe(c) ? ' · ' + fmtFecha(svFechaDe(c)) : '');
+  document.getElementById('ctCasilla').textContent = SV_APP_EXT ? 'convocatorias.externos@show-bs.com' : 'convocatorias.arena@show-bs.com';
   document.getElementById('ctPendLista').innerHTML = '<div class="empty-state"><div class="empty-title">Cargando…</div></div>';
   showScreen('screenContratos');
   svCtDatos = await svCargarContratos(currentConvId);
   // Una cuenta de zona arranca en su sector (si hay contratos de ese sector); las demás, en todos.
-  const sectores = [...new Set(svCtFechas(svCtDatos).flatMap(x => x.personas.map(p => p.sector || '')).filter(Boolean))];
-  const propio = svZona && sectores.find(sc => svCtClave(sc) === svCtClave(SV_ZONAS[svZona]));
+  const sectores = [...new Set(svCtFechas(svCtDatos).flatMap(x => x.personas.map(svCtGrupo)).filter(Boolean))];
+  const propio = svZona && !SV_APP_EXT && sectores.find(sc => svCtClave(sc) === svCtClave(SV_ZONAS[svZona]));
   if (!svCtSector || !sectores.includes(svCtSector)) svCtSector = propio || '';
   svPintarContratos();
 }
@@ -1038,27 +1050,29 @@ function svPintarContratos() {
   const lista = document.getElementById('ctPendLista'), r = svCtDatos;
   if (!r || !r.ok) { lista.innerHTML = '<div class="empty-state"><div class="empty-title">' + esc((r && r.error) || 'No disponible') + '</div></div>'; document.getElementById('ctPendFiltro').innerHTML = ''; document.getElementById('ctPendSector').style.display = 'none'; return; }
   const fechas = svCtFechas(r);
-  const deSector = p => !svCtSector || (p.sector || '') === svCtSector;
+  const deSector = p => !svCtSector || svCtGrupo(p) === svCtSector;
   const todas = fechas.flatMap(x => x.personas.filter(deSector));
   const nSin = todas.filter(svCtPendiente).length, nCon = todas.length - nSin;
   document.getElementById('ctPendFiltro').innerHTML = [['pend', 'Sin firmar (' + nSin + ')'], ['firmados', 'Firmados (' + nCon + ')'], ['todos', 'Todos']]
     .map(([k, t]) => '<button type="button" class="' + (svCtFiltro === k ? 'on' : '') + '" onclick="svCtFiltro=\'' + k + '\';svPintarContratos()">' + t + '</button>').join('');
-  const sectores = [...new Set(fechas.flatMap(x => x.personas.map(p => p.sector || '')).filter(Boolean))].sort();
+  const sectores = [...new Set(fechas.flatMap(x => x.personas.map(svCtGrupo)).filter(Boolean))].sort();
   const sel = document.getElementById('ctPendSector');
   sel.style.display = sectores.length > 1 ? '' : 'none';
-  sel.innerHTML = '<option value="">Todos los sectores</option>' + sectores.map(sc => '<option value="' + esc(sc) + '"' + (sc === svCtSector ? ' selected' : '') + '>' + esc(sc.charAt(0) + sc.slice(1).toLowerCase()) + '</option>').join('');
-  if (!fechas.length) { lista.innerHTML = '<div class="empty-state"><div class="empty-title">Todavía no salió ningún contrato ' + (svFechaDe(convs.find(x => x.id === currentConvId) || {}) ? 'de esta fecha' : 'de este show') + '</div></div>'; return; }
+  sel.setAttribute('aria-label', SV_APP_EXT ? 'Área' : 'Sector');
+  sel.innerHTML = '<option value="">' + (SV_APP_EXT ? 'Todas las áreas' : 'Todos los sectores') + '</option>' + sectores.map(sc => '<option value="' + esc(sc) + '"' + (sc === svCtSector ? ' selected' : '') + '>' + esc(SV_APP_EXT ? sc : sc.charAt(0) + sc.slice(1).toLowerCase()) + '</option>').join('');
+  if (!fechas.length) { lista.innerHTML = '<div class="empty-state"><div class="empty-title">Todavía no salió ningún contrato ' + (SV_APP_EXT ? 'de este evento' : svFechaDe(convs.find(x => x.id === currentConvId) || {}) ? 'de esta fecha' : 'de este show') + '</div></div>'; return; }
   const pasa = p => deSector(p) && (svCtFiltro === 'todos' || (svCtFiltro === 'pend' ? svCtPendiente(p) : !svCtPendiente(p)));
   lista.innerHTML = fechas.map(x => {
     const gente = x.personas.filter(pasa), enSector = x.personas.filter(deSector), firm = enSector.filter(p => !svCtPendiente(p)).length;
+    if (SV_APP_EXT) gente.sort((a, b) => (svCtGrupo(a) || '\uffff').localeCompare(svCtGrupo(b) || '\uffff', 'es') || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
     const cab = '<div class="ct-pend-fecha"><span>' + (x.fecha ? esc(fmtFecha(x.fecha)) : 'Sin fecha') + '</span><small>' + firm + ' de ' + enSector.length + ' firmaron</small></div>';
     if (!gente.length) return cab + '<div class="caja" style="padding:12px 14px;font:400 13px var(--inc-fuente);color:var(--gris)">' + (svCtFiltro === 'pend' ? 'Todos firmaron.' : svCtFiltro === 'firmados' ? 'Todavía no firmó nadie.' : 'Nadie.') + '</div>';
     let sector = null, filas = '';
     gente.forEach(p => {
-      const sec = p.sector || 'Sin sector';
+      const sec = svCtGrupo(p) || (SV_APP_EXT ? 'Sin puesto' : 'Sin sector');
       if (!svCtSector && sec !== sector) { sector = sec; filas += '<div class="ct-pend-sector">' + esc(sec) + '</div>'; }
       const [cl, txt] = svEstadoContrato(p);
-      filas += '<div class="person-row" style="cursor:default"><div style="flex:1;min-width:0"><div class="person-name">' + esc(p.nombre || '') + '</div><div class="person-meta">' + esc(p.puesto || '') + '</div></div><span class="ct-pend-est ' + cl + '">' + txt + '</span></div>';
+      filas += '<div class="person-row" style="cursor:default"><div style="flex:1;min-width:0"><div class="person-name">' + esc(p.nombre || '') + '</div>' + (SV_APP_EXT ? '' : '<div class="person-meta">' + esc(p.puesto || '') + '</div>') + '</div><span class="ct-pend-est ' + cl + '">' + txt + '</span></div>';
     });
     return cab + '<div class="persona-lista" style="margin:0">' + filas + '</div>';
   }).join('');
@@ -1276,6 +1290,7 @@ function openExt(convId) {
   document.getElementById('extPres').innerHTML = '<span class="hub-chip">' + total + ' persona' + (total === 1 ? '' : 's') + '</span>' + (fs.length > 1 ? '<span class="hub-chip">' + fs.length + ' días</span>' : '');
   document.getElementById('extFb').innerHTML = '<span class="hub-chip">' + hechos + '/' + total + ' con feedback</span>';
   showScreen('screenExt');
+  svPintarHubContratos(convId, 'extCt');
 }
 
 async function openConv(convId) {
