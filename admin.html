@@ -1220,7 +1220,10 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-c.prop{background:#fff;border-color:#D4D4D8;color:var(--tg-tinta)}
 .tg-c.prop span{color:var(--tg-gris)}
 .tg-c.no{background:#FEE2E2;border-color:#FCA5A5;color:#991B1B}
-.tg-c.libre{border:1.5px dashed #6B7280;color:var(--tg-tinta)}
+.tg-c.libre{border:1.5px dashed #6B7280;color:var(--tg-tinta);position:relative}
+.tg-lx{position:absolute;right:6px;bottom:4px;border:0;background:none;color:#9CA3AF;font-family:inherit;font-size:16px;line-height:1;cursor:pointer;padding:2px 4px;border-radius:4px}
+.tg-lx:hover{color:#B91C1C;background:#FEE2E2}
+.tge-pie-acc{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .tg-c.libre span{color:var(--tg-gris)}
 .tg-c.libre:hover{border-color:var(--tg-tinta)}
 .tg-c.libre.on{outline:2px solid var(--tg-naranja);outline-offset:2px}
@@ -10811,7 +10814,7 @@ function migrarTurnos(c) {
 function renderFechasList() {
   renderCal();
   const el = document.getElementById('fechasList'); if (!el) return;
-  const ordT = t => tgOrdenFranja(t.franja || franjaDeHorario(t.horario));
+  const ordT = t => tgRango(t);
   const sorted = [...convTurnos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || ordT(a) - ordT(b) || String(a.horario || '').localeCompare(String(b.horario || '')));
   const conCupo = !cvEsArena();
   const dias = new Set(sorted.map(t => t.fecha)).size;
@@ -11229,7 +11232,7 @@ function renderLista() {
   const q = (document.getElementById('listaSrch').value || '').toLowerCase().trim();
   const qd = q.replace(/\D/g, '');
   const stF = document.getElementById('listaEstadoFilter').value;
-  const ordT = t => tgOrdenFranja(t.franja || franjaDeHorario(t.horario));
+  const ordT = t => tgRango(t);
   const filas = lista.filter(en => {
     const marca = marcaDe(en);
     if (stF === '_sin' && marca) return false;
@@ -11242,7 +11245,7 @@ function renderLista() {
     return true;
   }).sort((a, b) => {
     // Por turno (mañana, tarde, noche), después por puesto y por nombre.
-    if (grilla && (a.t || {}).id !== (b.t || {}).id) return (a.t ? ordT(a.t) : 9) - (b.t ? ordT(b.t) : 9) || String((a.t || {}).horario || '').localeCompare(String((b.t || {}).horario || ''));
+    if (grilla && (a.t || {}).id !== (b.t || {}).id) return (a.t ? ordT(a.t) : 1e9) - (b.t ? ordT(b.t) : 1e9) || String((a.t || {}).horario || '').localeCompare(String((b.t || {}).horario || ''));
     const pa = puestoDe(a.x.puestoId), pb = puestoDe(b.x.puestoId);
     if (pa !== pb) return pa.localeCompare(pb, 'es');
     return String(a.x.nombre || '').localeCompare(String(b.x.nombre || ''), 'es');
@@ -11360,7 +11363,7 @@ function openTurnosWa() {
 }
 // Los turnos de un día en orden: mañana, tarde, noche (por la franja o por la hora de entrada) y por horario.
 function twaTurnosDelDia(c, f) {
-  const ord = s => tgOrdenFranja(s.franja || franjaDeHorario(s.horario));
+  const ord = s => tgRango(s);
   return slotsDe(c).filter(s => s.fecha === f).map(s => Object.assign({}, tgSlot(c, s.id) || {}, s)).sort((a, b) => ord(a) - ord(b) || String(a.horario || '').localeCompare(String(b.horario || '')));
 }
 function twaDiaTexto(c, f, resumen) {
@@ -11456,6 +11459,19 @@ function tgTurnos(c) { return (Array.isArray(c && c.turnos) ? c.turnos : []).fil
 function tgEsGrilla(c) { return tgTurnos(c).some(t => t.nombre); }
 function tgClave(t) { return t.nombre ? 'n:' + hiNorm(t.nombre) : 'h:' + hiNorm(t.horario || ''); }
 function tgOrdenFranja(f) { const i = TG_FRANJAS.indexOf(f); return i < 0 ? 9 : i; }
+// El orden de los turnos (2-dic, el equipo: "que quede siempre en orden: TM operador ECSA, TM, TC, TT operador ECSA, TT,
+// TN"): por el momento del día (TM, TC, TT, TN en el nombre; si no, la franja; si no, la hora); en cada momento, primero
+// los de operador (ECSA); después, por la hora en que empieza.
+function tgMomento(t) {
+  const m = String((t && t.nombre) || '').toUpperCase().match(/(^|[^A-Z])T([MCTN])(?![A-Z])/);
+  if (m) return { M: 0, C: 1, T: 2, N: 3 }[m[2]];
+  const fr = (t && t.franja) || franjaDeHorario((t && t.horario) || '');
+  return fr === 'Mañana' ? 0 : fr === 'Tarde' ? 2 : fr === 'Noche' ? 3 : 4;
+}
+function tgRango(t) {
+  const hh = String((t && t.horario) || '').match(/(\d{1,2})[:.](\d{2})/), min = hh ? Number(hh[1]) * 60 + Number(hh[2]) : 1439;
+  return tgMomento(t) * 10000 + (/ecsa|operador/i.test((t && t.nombre) || '') ? 0 : 5000) + min;
+}
 // Las filas (un turno que se repite cada día) y las columnas (los días), con el turno de cada cruce. Los días del
 // calendario sin turno de la grilla (sin nombre) no son filas: son los días del evento.
 function tgGrilla(c) {
@@ -11464,7 +11480,7 @@ function tgGrilla(c) {
     const delTurno = ts.filter(x => x.nombre && tgClave(x) === k), hs = [...new Set(delTurno.map(x => x.horario || ''))];
     filas.push({ clave: k, nombre: t.nombre, franja: t.franja || '', horario: t.horario || '', horarioUnico: hs.length === 1, cupo: t.cupo || '', monto: t.monto == null ? '' : t.monto, puestoId: t.puestoId || '' }); });
   tgFilasExtra.filter(f => f.convId === c.id).forEach(f => { const k = 'n:' + hiNorm(f.nombre); if (vistas.has(k)) return; vistas.add(k); filas.push(Object.assign({}, f, { clave: k, virtual: true, horarioUnico: true })); });
-  filas.sort((a, b) => tgOrdenFranja(a.franja) - tgOrdenFranja(b.franja));
+  filas.sort((a, b) => tgRango(a) - tgRango(b) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
   return { dias, filas, celda: (dia, clave) => ts.find(t => t.fecha === dia && t.nombre && tgClave(t) === clave) || null };
 }
 function tgEnTurno(convId, slotId) { return posts.filter(x => x.convId === convId && asignacionesDe(x)[slotId]); }
@@ -11604,7 +11620,7 @@ function tgAplicarBusq() {
   const delConv = posts.filter(x => x.convId === c.id && ids.has(x.personaId)), vistos = new Set(), lineas = [];
   delConv.forEach(x => {
     if (vistos.has(x.personaId)) return; vistos.add(x.personaId);
-    const ts = tgTurnos(c).filter(t => { const v = asignacionesDe(x)[t.id]; return v && v !== 'rechazado'; }).sort((a, b) => a.fecha.localeCompare(b.fecha) || tgOrdenFranja(a.franja || franjaDeHorario(a.horario)) - tgOrdenFranja(b.franja || franjaDeHorario(b.horario)));
+    const ts = tgTurnos(c).filter(t => { const v = asignacionesDe(x)[t.id]; return v && v !== 'rechazado'; }).sort((a, b) => a.fecha.localeCompare(b.fecha) || tgRango(a) - tgRango(b));
     lineas.push('<b>' + e(tgNombreCorto(x)) + '</b>: ' + (ts.length ? ts.map(t => e(tgDia(t.fecha)) + ' ' + e(t.nombre || 'turno') + (asignacionesDe(x)[t.id] === 'confirmado' ? ' ✓' : '')).join(' · ') + ' <span class="tg-gris">(' + ts.length + ')</span>' : 'sin turnos asignados'));
   });
   const sinTurnos = [...ids].filter(id => !vistos.has(id)).length;
@@ -11627,7 +11643,9 @@ function tgGrillaHTML(c) {
       // Recién asignada, recién confirmada o "no puede": dice el estado; si no, el horario. El color dice el estado siempre.
       return `<button type="button" class="tg-c ${TG_CLASE[s] || 'prop'}${recien ? ' recien' : ''}" data-pid="${e(x.personaId || '')}" onclick="tgMenu(event,'${x.id}','${e(t.id)}')" title="${e(tgNombreDe(x) + ' · ' + (TG_ESTADOS[s] || s))}"><b>${e(tgApellido(x))}</b><span>${recien || s === 'rechazado' ? e(TG_ESTADOS[s] || s) : e(t.horario || '')}</span></button>`; }).join('');
     const nDispo = libres ? tgConDispo(c, t, en) : 0;
-    const lib = Array.from({ length: libres }, () => `<div class="tg-c libre${tgSlotElegido === t.id ? ' on' : ''}" role="button" tabindex="0" onclick="tgElegir('${e(t.id)}',this)" onkeydown="if(event.key==='Enter')tgElegir('${e(t.id)}',this)"><b>Libre</b>${nDispo ? `<span>${nDispo} con dispo</span>` : `<span class="tg-hor" onclick="tgEditarHor(event,'${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'sin horario')}</span>`}</div>`).join('');
+    // Cada lugar libre se puede quitar solo (2-dic): baja el cupo de ese día (el último, borra el turno de ese día).
+    const quitaTit = cupo > 1 ? 'Quitar este lugar libre: ' + (f.nombre || 'el turno') + ' del ' + tgDia(d) + ' queda con ' + (cupo - 1) + (cupo - 1 === 1 ? ' lugar' : ' lugares') : 'Borrar ' + (f.nombre || 'el turno') + ' del ' + tgDia(d);
+    const lib = Array.from({ length: libres }, () => `<div class="tg-c libre${tgSlotElegido === t.id ? ' on' : ''}" role="button" tabindex="0" onclick="tgElegir('${e(t.id)}',this)" onkeydown="if(event.key==='Enter')tgElegir('${e(t.id)}',this)"><b>Libre</b>${nDispo ? `<span>${nDispo} con dispo</span>` : `<span class="tg-hor" onclick="tgEditarHor(event,'${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'sin horario')}</span>`}<button type="button" class="tg-lx" onclick="event.stopPropagation();tgQuitarLugar('${e(t.id)}')" title="${e(quitaTit)}" aria-label="${e(quitaTit)}">×</button></div>`).join('');
     // El aviso al lado de la tarjeta ("Abril confirmó desde el celular"), si la celda de al lado está vacía.
     let al = '';
     if (tgAviso && tgAviso.slot === t.id && i < nd - 1 && !g.celda(g.dias[i + 1], f.clave)) { al = pastilla(tgAviso).replace('class="tg-pill', 'class="tg-pill tg-al'); avisoPuesto = true; }
@@ -11774,6 +11792,19 @@ async function tgQuitarCelda(slotId) {
     tgFilasExtra.push({ convId: c.id, nombre: fila.nombre, franja: fila.franja, horario: fila.horario, cupo: fila.cupo, monto: fila.monto, puestoId: fila.puestoId });
   renderTurnosAcr();
 }
+// Un lugar más o uno menos en un día (2-dic): el cupo de ese turno ese día. Sin nadie y con un solo lugar, quitarlo es
+// borrar el turno de ese día; con gente, no baja de los que están.
+async function tgCambiarCupoDia(slotId, delta) {
+  const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, slotId); if (!c || !t) return;
+  tgCerrarPop();
+  const cupo = Math.max(1, Number(t.cupo) || 1), act = tgActivos(c.id, slotId).length, nuevo = cupo + delta;
+  if (nuevo < 1 && !act) { await tgQuitarCelda(slotId); return; }
+  if (nuevo < act || nuevo < 1) { toast('Ese día ya tiene ' + act + (act === 1 ? ' persona' : ' personas') + ': no quedan lugares libres para quitar'); return; }
+  const nuevos = tgTurnos(c).map(x => x.id === slotId ? Object.assign({}, x, { cupo: nuevo }) : x);
+  try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
+  renderTurnosAcr();
+}
+const tgQuitarLugar = id => tgCambiarCupoDia(id, -1), tgSumarLugar = id => tgCambiarCupoDia(id, 1);
 // El horario de un día, ahí mismo en la tarjeta Libre (paso 2 del video: "editan los horarios").
 function tgEditarHor(ev, slotId) {
   ev.stopPropagation();
@@ -11975,7 +12006,7 @@ function tgAbrirElegir() {
   const copiar = (de, a, primera) => { const s = document.getElementById(de), d = document.getElementById(a); if (!s || !d) return; d.innerHTML = s.innerHTML; if (primera) d.options[0].textContent = primera; d.value = ''; };
   copiar('nomSemFilter', 'tgeSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'tgeOcuF', 'Ocupó: todos'); copiar('nomZonaFilter', 'tgeZonaF', 'Localidad: todas');
   if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('tgeIntF', people.map(puestoDePersona), 'Le interesa: todos'); document.getElementById('tgeIntF').value = ''; }
-  document.getElementById('tgePie').innerHTML = `<span>Horario de este día: <button type="button" class="tg-link" onclick="tgHorario('${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'cargar')}</button></span><button type="button" class="tg-link peligro" onclick="tgElegirCerrar();tgQuitarCelda('${e(t.id)}')">Borrar este día</button>`;
+  document.getElementById('tgePie').innerHTML = `<span>Horario de este día: <button type="button" class="tg-link" onclick="tgHorario('${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'cargar')}</button></span><span class="tge-pie-acc"><button type="button" class="tg-link" onclick="tgElegirCerrar();tgSumarLugar('${e(t.id)}')" title="Un lugar más este día">+ Sumar un lugar</button><button type="button" class="tg-link" onclick="tgElegirCerrar();tgQuitarLugar('${e(t.id)}')" title="Un lugar menos este día (si es el único, borra el turno de este día)">Quitar este lugar</button><button type="button" class="tg-link peligro" onclick="tgElegirCerrar();tgQuitarCelda('${e(t.id)}')">Borrar este día</button></span>`;
   document.getElementById('tgElegirTitulo').textContent = (t.nombre || 'Turno') + ' · ' + tgDia(t.fecha) + (t.horario ? ' · ' + t.horario : '');
   document.getElementById('tgeBusca').value = tgBusca || ''; document.getElementById('tgeFiltro').value = ''; document.getElementById('tgeOrden').value = 'dispo'; document.getElementById('tgeShowsF').value = '';
   const p = document.getElementById('tgPop'); if (p) p.style.display = 'none';
@@ -12152,7 +12183,7 @@ async function tgCambiar(postId, slotId) {
 function tgPresentismoHTML(c) {
   const ts = tgTurnos(c), dias = [...new Set(ts.map(t => t.fecha))].sort(), hoy = hoyLocalISO();
   if (!dias.includes(tgJornada)) tgJornada = dias.includes(hoy) ? hoy : (dias.find(d => d >= hoy) || dias[dias.length - 1]);
-  const delDia = ts.filter(t => t.fecha === tgJornada).sort((a, b) => tgOrdenFranja(a.franja) - tgOrdenFranja(b.franja));
+  const delDia = ts.filter(t => t.fecha === tgJornada).sort((a, b) => tgRango(a) - tgRango(b));
   const filas = [];
   delDia.forEach(t => tgActivos(c.id, t.id).sort((a, b) => tgApNom(tgNombreDe(a)).localeCompare(tgApNom(tgNombreDe(b)), 'es')).forEach(x => filas.push({ x, t })));
   const pill = (x, t) => {
@@ -12330,7 +12361,7 @@ async function liqExcel() {
   await descargarLibro(archivo, [{ nombre: 'Liquidaciones', filas: hoja, sinArriba: true, negritas, formatos: { 6: '"$"#,##0.00', 10: '"$"#,##0.00' }, anchos: [14, 28, 26, 16, 26, 16, 14, 14, 24, 20, 18] }]);
 }
 function tgLiqFilas(c) {
-  const ts = tgTurnos(c).slice().sort((a, b) => a.fecha.localeCompare(b.fecha) || tgOrdenFranja(a.franja) - tgOrdenFranja(b.franja)), porPersona = new Map();
+  const ts = tgTurnos(c).slice().sort((a, b) => a.fecha.localeCompare(b.fecha) || tgRango(a) - tgRango(b)), porPersona = new Map();
   posts.filter(x => x.convId === c.id).forEach(x => ts.forEach(t => {
     const est = asignacionesDe(x)[t.id], pr = presentesDe(x)[t.id]; if ((!est || est === 'rechazado') && pr !== 'presente') return;
     const pers = personaPorId(x.personaId), k = docNucleo((pers && pers.cuit) || x.cuit) || x.personaId || x.id;
@@ -12402,7 +12433,7 @@ async function tgMandarAviso(x, c) {
   const per = personaPorId(x.personaId), para = String((per && per.email) || '').trim();
   if (!para.includes('@')) return 'sin_mail';
   const ts = tgTurnos(c).filter(t => { const v = asignacionesDe(x)[t.id]; return v && v !== 'rechazado'; })
-    .sort((a, b) => a.fecha.localeCompare(b.fecha) || tgOrdenFranja(a.franja) - tgOrdenFranja(b.franja));
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || tgRango(a) - tgRango(b));
   if (!ts.length) return 'nada';
   const partes = [];
   for (const t of ts) { const { data, error } = await sb.rpc('turno_firma', { p_post: x.id, p_slot: t.id }); if (error || !data) return 'firma'; partes.push(t.id + '.' + data); }
@@ -12514,7 +12545,7 @@ function tgMailLineaPop(x) {
 }
 function tgTurnosTexto(x, c) {
   const a = asignacionesDe(x);
-  const ts = tgTurnos(c).filter(t => a[t.id]).sort((p, q) => p.fecha.localeCompare(q.fecha) || tgOrdenFranja(p.franja || franjaDeHorario(p.horario)) - tgOrdenFranja(q.franja || franjaDeHorario(q.horario)));
+  const ts = tgTurnos(c).filter(t => a[t.id]).sort((p, q) => p.fecha.localeCompare(q.fecha) || tgRango(p) - tgRango(q));
   const marca = { confirmado: ' ✓', rechazado: ' ✕', propuesto: ' (sin mail)', avisado: '' };
   return ts.map(t => tgDia(t.fecha) + ' ' + (t.nombre || 'turno') + (marca[a[t.id]] || '')).join(' · ');
 }
@@ -12587,7 +12618,7 @@ async function exportPresentes() {
     // Quien está aprobado sin puesto va al final, en "SIN PUESTO".
     const sectores = (c.puestos || []).map(p => ({ id: p.id, nombre: p.nombre }));
     if (entradas.some(en => !sectores.some(p => p.id === en.x.puestoId))) sectores.push({ id: null, nombre: 'Sin puesto' });
-    const ordT = t => t ? tgOrdenFranja(t.franja || franjaDeHorario(t.horario)) : 0;
+    const ordT = t => t ? tgRango(t) : 0;
     sectores.forEach(sec => {
       const gente = entradas.filter(en => sec.id ? en.x.puestoId === sec.id : !sectores.some(p => p.id && p.id === en.x.puestoId))
         .sort((a, b) => ordT(a.t) - ordT(b.t) || String((a.t || {}).horario || '').localeCompare(String((b.t || {}).horario || '')) || apellidoYNombre(a.x.nombre).apellido.localeCompare(apellidoYNombre(b.x.nombre).apellido, 'es'));
@@ -17291,7 +17322,7 @@ async function acrArmar(mes, callado) {
   let nuevos = 0;
   dias.forEach(d => TG_FRANJAS.forEach(f => { if (!ts.some(t => t.fecha === d && t.franja === f)) { ts.push({ id: uid(), fecha: d, horario: f, franja: f }); nuevos++; } }));
   if (g && !nuevos && g.disp_abierta) return { g, nuevos: 0, nueva: false };
-  ts.sort((a, b) => a.fecha.localeCompare(b.fecha) || tgOrdenFranja(a.franja) - tgOrdenFranja(b.franja));
+  ts.sort((a, b) => a.fecha.localeCompare(b.fecha) || tgRango(a) - tgRango(b));
   const fecha = [...new Set(ts.map(t => t.fecha))].join(',');
   let nueva = null;
   try {
