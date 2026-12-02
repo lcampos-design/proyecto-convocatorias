@@ -64,6 +64,7 @@ body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-seri
 .cv-mes-t{font-size:15px;font-weight:700;color:#111827}
 .cv-mes-n{font-size:12.5px;color:#6b7280}
 .cv-mes .btn{margin-left:auto}
+.cv-ocultar{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--r-ink2);cursor:pointer;white-space:nowrap}
 .cv-vistas{display:flex;gap:22px;border-bottom:1px solid var(--r-line);margin:0;padding:4px 24px 0;background:#fff}
 .cv-list.cvd{display:block}
 .cv-vista{border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:#6b7280;padding:8px 0 10px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
@@ -1900,6 +1901,7 @@ tr:hover td{background:#f9f9fb}
       <select class="filt" id="cvArchF" onchange="renderCvList()">
         <option value="activas">Activas</option><option value="archivadas">Archivadas</option><option value="todas">Todas</option>
       </select>
+      <label class="cv-ocultar" title="Esconde los eventos cuya última fecha ya pasó (no los borra ni los archiva)"><input type="checkbox" class="cb" id="cvOcultarFin" onchange="elegirOcultarFin(this.checked)"> Ocultar finalizados</label>
     </div>
     <div id="cvCards"></div>
   </div>
@@ -6678,6 +6680,10 @@ let cvArea = (() => { try { const a = localStorage.getItem('convArea'); return a
 function elegirAreaConv(a) { cvArea = a; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
 // Shows y eventos | Disponibilidades (2-dic): las generales ya no se mezclan con los eventos.
 let cvVista = (() => { try { return localStorage.getItem('convVista') === 'disps' ? 'disps' : 'eventos'; } catch (_) { return 'eventos'; } })(), cvDispsContados = false;
+// Ocultar los finalizados (2-dic): los que su última fecha ya pasó. Vale para Convocatorias y para Eventos externos.
+let ocultarFin = (() => { try { return localStorage.getItem('ocultarFin') === '1'; } catch (_) { return false; } })();
+function finalizado(c) { const fs = convFechasArr(c).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort(); return !!fs.length && fs[fs.length - 1] < hoyLocalISO(); }
+function elegirOcultarFin(v) { ocultarFin = !!v; try { localStorage.setItem('ocultarFin', ocultarFin ? '1' : '0'); } catch (_) {} document.querySelectorAll('#cvOcultarFin, #extOcultarFin').forEach(x => { x.checked = ocultarFin; }); renderCvList(); try { renderSupExt(); } catch (_) {} }
 function elegirVistaConv(v) { cvVista = v === 'disps' ? 'disps' : 'eventos'; try { localStorage.setItem('convVista', cvVista); } catch (_) {} renderCvList(); }
 function enAreaConv(c, a) { const x = normArea(c.area); return !a || x === a || (x === 'ambas' && a !== 'espana'); }
 function mesDeConv(c) { const s = slotsDe(c)[0]; return s && s.fecha ? String(s.fecha).slice(0, 7) : ''; }
@@ -6686,9 +6692,11 @@ function nombreDeMes(m) { const [y, mm] = String(m).split('-'); return (MESES_LA
 function renderCvList() {
   const q = document.getElementById('cvSrch').value.toLowerCase().trim();
   const arch = document.getElementById('cvArchF') ? document.getElementById('cvArchF').value : 'activas';
+  const of = document.getElementById('cvOcultarFin'); if (of) of.checked = ocultarFin;
   const todas = convs.filter(c => {
     if (arch === 'activas' && c.archivada) return false;
     if (arch === 'archivadas' && !c.archivada) return false;
+    if (ocultarFin && finalizado(c)) return false;
     if (q && !c.nombre.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -19095,7 +19103,7 @@ function renderSupExt() {
       + (cu ? '<div class="zona-ult">' + n + (n === 1 ? ' evento' : ' eventos') + (u ? ' · Último: ' + e(u.nombre + ' ' + u.apellido) + (nombreConv(u.conv_id) ? ' en ' + e(nombreConv(u.conv_id)) : '') : '') + '</div>' : '')
       + (cu ? '<button class="btn btn-sec btn-xs" onclick="claveZona(\'' + cu.id + '\')">Cambiar contraseña</button>' : '<button class="btn btn-sec btn-xs" onclick="crearZonas(\'' + z + '\', true)">Crear</button>') + '</div>';
   }).join('');
-  const evs = extEventos();
+  const evs = extEventos().filter(c => !(ocultarFin && finalizado(c)));
   const filas = evs.map(c => {
     const tipo = tipoEventoExt(c), ven = cuentas.filter(cu => supConvLinks.some(l => l.supervisor_id === cu.id && l.conv_id === c.id));
     return '<div class="ext-ev"><div><b>' + e(String(c.nombre || '').split(' — ')[0]) + '</b>' + (c.venue ? '<div class="ext-sub">' + e(c.venue) + '</div>' : '') + '</div>'
@@ -19108,7 +19116,7 @@ function renderSupExt() {
     + (cuentas.length && zonaClaves && cuentas.some(p => zonaClaves[p.zona]) ? '<button class="btn btn-sec btn-sm" onclick="copiarAccesosExt()" title="Usuarios y contraseñas, para mandar por WhatsApp">Copiar accesos</button>' : '')
     + (faltan.length ? '<button class="btn btn-primary btn-sm" onclick="crearZonas(null, true)">' + (faltan.length === SUP_EXT.length ? 'Crear las ' + SUP_EXT.length + ' cuentas' : 'Crear las que faltan (' + faltan.length + ')') + '</button>' : '') + '</div></div>'
     + '<div class="zonas-grid">' + tarjetas + '</div>'
-    + '<div class="zonas-t" style="font-size:14px;margin:4px 0 4px">Qué eventos ve cada cuenta</div><div class="zonas-s" style="margin-bottom:10px">Los de Externos desde hace 30 días en adelante, por su tipo. El tipo sale de la disponibilidad del evento; si hace falta, se cambia acá.</div>'
+    + '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 4px"><div class="zonas-t" style="font-size:14px">Qué eventos ve cada cuenta</div><label class="cv-ocultar"><input type="checkbox" class="cb" id="extOcultarFin"' + (ocultarFin ? ' checked' : '') + ' onchange="elegirOcultarFin(this.checked)"> Ocultar finalizados</label></div><div class="zonas-s" style="margin-bottom:10px">Los de Externos desde hace 30 días en adelante, por su tipo. El tipo sale de la disponibilidad del evento; si hace falta, se cambia acá.</div>'
     + (evs.length ? '<div class="ext-evs"><div class="ext-ev cab"><span>Evento</span><span>Fechas</span><span>Tipo</span><span>Lo ven</span></div>' + filas + '</div>' : '<div class="empty">Todavía no hay eventos de Externos de acá en adelante.</div>');
 }
 function copiarAccesosExt() {
