@@ -661,6 +661,18 @@ button.fb-obs{border:0;font-family:inherit;cursor:pointer}
 .sup-card{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:14px 16px;margin-bottom:10px}
 /* Supervisores por Centro de Control (30-nov) */
 .sup-sectores{padding:18px 24px 6px}
+.cc-portada{padding:22px 24px 30px}
+.cc-tiles{display:flex;gap:14px;flex-wrap:wrap;max-width:900px}
+.cc-tile{cursor:pointer;flex:1 1 300px;max-width:430px;padding:20px 22px}
+.cc-tiles .cc-tile.a-mv{box-shadow:inset 4px 0 0 var(--arena),var(--mac-sombra)}
+.cc-tiles .cc-tile.a-ex{box-shadow:inset 4px 0 0 var(--externos),var(--mac-sombra)}
+.cc-tile-t{font-size:19px;font-weight:700;color:var(--r-ink);letter-spacing:-.2px}
+.cc-tile.a-mv .cc-tile-t{color:var(--arena)}.cc-tile.a-ex .cc-tile-t{color:var(--externos)}
+.cc-tile-s{font-size:12.5px;color:var(--r-muted);margin-top:4px;line-height:1.45}
+.cc-tile-x{font-size:12px;color:var(--r-ink);margin-top:12px;font-weight:500}
+.cc-migas{padding:14px 22px 12px;border-bottom:1px solid var(--r-line)}
+.cc-migas-t{flex:1;min-width:200px;display:flex;flex-direction:column;gap:1px}
+.cc-migas-t span{font-size:12px;color:var(--r-muted)}
 .cc-us-cab{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;justify-content:space-between;padding:18px 24px 0}
 .sup-prox{background:#fff;border:1px dashed #D4D4D8;border-radius:14px;padding:22px 24px;max-width:760px}
 .sup-prox-t{font-size:15px;font-weight:650;color:var(--r-ink);display:flex;align-items:center;gap:10px}
@@ -2007,20 +2019,9 @@ tr:hover td{background:#f9f9fb}
   <!-- 2-dic (Thomas): una sola pestaña, por área. Antes eran dos (Centro de Control y Supervisores). -->
   <div class="sec-cab"><div class="sec-cab-t"><b>Centro de Control</b><span>Lo que reportan los supervisores en cada evento, sus cuentas y el plano</span></div>
     <div class="sec-cab-acc"><button class="btn btn-sec" id="ccUsuariosPanelBtn" onclick="openUsuariosPanel()" title="Los usuarios que entran a este panel (RR. HH.): crear uno, cambiarle la contraseña o quitarle el acceso">Usuarios del panel</button></div></div>
-  <div class="sup-sectores" id="ccAreasBar"><div class="cv-seg" id="ccAreaSeg" role="tablist" aria-label="Área"><button type="button" data-v="arena" class="on" role="tab" aria-selected="true" onclick="ccArea('arena')">Movistar Arena</button><button type="button" data-v="externos" role="tab" aria-selected="false" onclick="ccArea('externos')">Eventos externos</button></div></div>
-  <div id="ccAreaArena">
-  <div class="ctrlbar">
-    <div style="flex:1;min-width:220px">
-      <div style="font-size:15px;font-weight:700;color:var(--r-ink)" id="ccBarT">Shows en vivo</div>
-      <div style="font-size:12px;color:var(--r-muted)" id="ccBarS">Lo que reportan los supervisores durante cada show del Arena</div>
-    </div>
-    <div class="cc-seg cc-tabs" role="tablist" aria-label="Movistar Arena">
-      <button class="on" id="ccTabShows" role="tab" onclick="ccTab('shows')">Shows</button>
-      <button id="ccTabPlano" role="tab" onclick="ccTab('plano')">Plano del Arena</button>
-      <button id="ccTabUsuarios" role="tab" onclick="ccTab('usuarios')">Usuarios</button>
-    </div>
-    <a class="btn btn-sm btn-sec" style="text-decoration:none" href="/centro-control" target="_blank" rel="noopener" title="Abre lo que ve la gerencia del Arena, en otra pestaña. La primera vez pide entrar: sirve tu mismo usuario o uno de gerencia, y salir de ahí no cierra el panel">↗ Vista de la gerencia</a>
-  </div>
+  <div class="ct-cab cc-migas" id="ccMigas" style="display:none"></div>
+  <div class="cc-portada" id="ccPortada"></div>
+  <div id="ccAreaArena" style="display:none">
   <div id="ccShows" class="cc-layout">
     <div class="cc-lista" id="ccListaShows"><div class="empty">Cargando…</div></div>
     <div class="cc-tablero" id="ccTablero">
@@ -4196,7 +4197,7 @@ function rotulo(v) {
 // ── NÓMINA ──
 function goSec(s) {
   // Supervisores pasó a ser Centro de Control › Movistar Arena › Usuarios (2-dic).
-  if (s === 'supervisores') { s = 'control'; ccAreaActual = 'arena'; ccTabActual = 'usuarios'; }
+  if (s === 'supervisores') { s = 'control'; ccVista = 'usuarios'; } else if (s === 'control') ccVista = 'portada';   // siempre entra por la portada
   document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.s === s));
   document.querySelectorAll('.sec').forEach(d => d.classList.toggle('active', d.id === 'sec-' + s));
   if (s !== 'nomina' && typeof cvRapidaId !== 'undefined' && cvRapidaId) cvRapidaCerrar();   // la vista rápida del CV es de la nómina
@@ -9981,23 +9982,65 @@ let incVistosAdm = null, incNuevosAdm = new Set();
 // A la izquierda los shows del Arena (los mismos que ve la gerencia, por
 // ger_convocatorias, con lo abierto de cada uno); a la derecha el tablero del
 // elegido. Mientras la sección está abierta, todo se actualiza cada 15 segundos.
-let ccConvId = null, ccShows = [], ccTabActual = 'shows', ccFechaSel = '', ccCuentasFuncion = {}, ccAreaActual = 'arena';
+let ccConvId = null, ccShows = [], ccTabActual = 'shows', ccFechaSel = '', ccCuentasFuncion = {}, ccVista = 'portada';
 // Qué ve cada uno: el admin, las dos áreas y todas las cuentas; los demás (admin de Movistar), el Arena y, en Usuarios,
 // sólo los accesos de la gerencia (como antes: Supervisores era sólo del admin).
 function ccPermisos() {
   const admin = currentUserRole === 'admin';
-  if (!admin) ccAreaActual = 'arena';
-  [['ccAreasBar', admin], ['ccUsuariosPanelBtn', admin], ['ccCuentasArena', admin]].forEach(([id, ver]) => { const x = document.getElementById(id); if (x) x.style.display = ver ? '' : 'none'; });
+  [['ccUsuariosPanelBtn', admin], ['ccCuentasArena', admin]].forEach(([id, ver]) => { const x = document.getElementById(id); if (x) x.style.display = ver ? '' : 'none'; });
 }
-// El área: Movistar Arena (Shows, Plano, Usuarios) o Eventos externos (sus cuentas y la app).
-function ccArea(v) {
-  ccAreaActual = v === 'externos' && currentUserRole === 'admin' ? 'externos' : 'arena';
-  document.querySelectorAll('#ccAreaSeg button').forEach(b => { b.classList.toggle('on', b.dataset.v === ccAreaActual); b.setAttribute('aria-selected', String(b.dataset.v === ccAreaActual)); });
-  document.getElementById('ccAreaArena').style.display = ccAreaActual === 'arena' ? '' : 'none';
-  document.getElementById('ccAreaExt').style.display = ccAreaActual === 'externos' ? '' : 'none';
-  if (ccAreaActual === 'externos') { renderSupExt(); if (zonaClaves === null) cargarClavesZonas(); if (!supTurnos.length) cargarTurnosSup(); }
-  else ccTab(ccTabActual);
+// Por pasos (2-dic): la portada (las dos áreas), Movistar Arena (Incidencias en vivo · Usuarios) y cada una. Arriba, para
+// volver al paso anterior. Los que no son admin no tienen Eventos externos: entran directo a Movistar Arena.
+const CC_PASOS = {
+  arena: ['portada', 'Centro de Control', 'Movistar Arena', 'Elegí qué querés ver'],
+  externos: ['portada', 'Centro de Control', 'Eventos externos', 'Las cuentas de los encargados y la app de Eventos externos'],
+  shows: ['arena', 'Movistar Arena', 'Incidencias en vivo', 'Lo que reportan los supervisores durante cada show del Arena'],
+  plano: ['shows', 'Incidencias en vivo', 'Plano del Arena', 'Puertas, sectores y puestos: lo que ven la tablet de los supervisores y la gerencia'],
+  usuarios: ['arena', 'Movistar Arena', 'Usuarios', 'Las cuentas de la app de supervisores y los accesos de la gerencia']
+};
+function ccIr(v) {
+  const admin = currentUserRole === 'admin';
+  if (!CC_PASOS[v] && v !== 'portada') v = 'portada';
+  if ((v === 'portada' || v === 'externos') && !admin) v = 'arena';
+  ccVista = v;
+  const enArena = v === 'shows' || v === 'plano' || v === 'usuarios';
+  document.getElementById('ccPortada').style.display = v === 'portada' || v === 'arena' ? '' : 'none';
+  document.getElementById('ccAreaArena').style.display = enArena ? '' : 'none';
+  document.getElementById('ccAreaExt').style.display = v === 'externos' ? '' : 'none';
+  const migas = document.getElementById('ccMigas'), p = CC_PASOS[v];
+  migas.style.display = p ? '' : 'none';
+  if (p) migas.innerHTML = (v === 'arena' && !admin ? '' : '<button class="btn btn-sec btn-xs" onclick="ccIr(\'' + p[0] + '\')">← ' + e(p[1]) + '</button>')
+    + '<div class="cc-migas-t"><h3>' + e(p[2]) + '</h3><span>' + e(p[3]) + '</span></div>'
+    + (v === 'shows' ? '<a class="btn btn-sm btn-sec" style="text-decoration:none" href="/centro-control" target="_blank" rel="noopener" title="Abre lo que ve la gerencia del Arena, en otra pestaña. La primera vez pide entrar: sirve tu mismo usuario o uno de gerencia, y salir de ahí no cierra el panel">↗ Vista de la gerencia</a>' : '');
+  if (v === 'portada' || v === 'arena') ccPintarPortada(v);
+  if (v === 'externos') { renderSupExt(); if (zonaClaves === null) cargarClavesZonas(); if (!supTurnos.length) cargarTurnosSup(); }
+  if (enArena) { ccTab(v); if (v === 'shows') ccEnVivo(); }
 }
+// Los recuadros de la portada y de Movistar Arena, con lo de hoy.
+function ccPintarPortada(v) {
+  const hoy = hoyLocalISO(), arena = convs.filter(c => normArea(c.area) === 'movistar_arena' && !c.archivada && c.centro_control !== false);
+  const deHoy = arena.filter(c => convFechasArr(c).includes(hoy)).map(c => String(c.nombre || '').split(' — ')[0]);
+  const prox = arena.map(c => ({ c, f: convFechasArr(c).filter(f => f > hoy).sort()[0] })).filter(x => x.f).sort((a, b) => a.f.localeCompare(b.f))[0];
+  const enVivo = deHoy.length ? 'Hoy: ' + deHoy.join(' · ') : prox ? 'Próximo: ' + String(prox.c.nombre || '').split(' — ')[0] + ' · ' + fmtFechaCorta(prox.f) : '';
+  const tile = (clase, ir, t, s, x) => '<div class="d-tile cc-tile ' + clase + '" role="button" tabindex="0" onclick="ccIr(\'' + ir + '\')" onkeydown="if(event.key===\'Enter\')ccIr(\'' + ir + '\')"><div class="cc-tile-t">' + t + '</div><div class="cc-tile-s">' + s + '</div>' + (x ? '<div class="cc-tile-x">' + e(x) + '</div>' : '') + '</div>';
+  let html;
+  if (v === 'portada') {
+    const ext = extEventos().filter(c => !finalizado(c)).length;
+    html = '<div class="d-tit">Elegí el área</div><div class="d-sub">Cada una con su app, sus cuentas y sus eventos.</div><div class="cc-tiles">'
+      + tile('a-mv', 'arena', 'Movistar Arena', 'Las incidencias en vivo de cada show, el plano y los usuarios de la app de supervisores.', enVivo)
+      + tile('a-ex', 'externos', 'Eventos externos', 'Las cuentas de los encargados (servicios y acreditaciones) y la app de Eventos externos.', ext ? ext + (ext === 1 ? ' evento' : ' eventos') + ' de acá en adelante' : '')
+      + '</div>';
+  } else {
+    const zonas = userProfiles.filter(p => p.zona && SUP_ZONAS.some(([z]) => z === p.zona)).length, propias = userProfiles.filter(p => p.rol === 'supervisor' && !p.zona).length;
+    html = '<div class="cc-tiles">'
+      + tile('a-mv', 'shows', 'Incidencias en vivo', 'Los shows del Arena: lo que reportan los supervisores sobre el plano y el informe. Desde ahí también se edita el plano.', enVivo)
+      + tile('a-mv', 'usuarios', 'Usuarios', currentUserRole === 'admin' ? 'Las cuentas de la app de supervisores (por zona y de cada uno) y los accesos de la gerencia.' : 'Los accesos de la gerencia del Arena.', currentUserRole === 'admin' ? zonas + ' de ' + SUP_ZONAS.length + ' cuentas por zona' + (propias ? ' · ' + propias + ' de supervisores' : '') : '')
+      + '</div>';
+  }
+  document.getElementById('ccPortada').innerHTML = html;
+}
+// Lo de antes (las pestañas de áreas de Supervisores): ir a un área.
+function ccArea(v) { ccIr(v === 'externos' ? 'externos' : (ccTabActual === 'usuarios' || ccTabActual === 'plano' ? ccTabActual : 'arena')); }
 const CC_BARRA = { shows: ['Shows en vivo', 'Lo que reportan los supervisores durante cada show del Arena'], plano: ['Plano del Arena', 'Puertas, sectores y puestos: lo que ven la tablet de los supervisores y la gerencia'], usuarios: ['Usuarios', 'Las cuentas de la app de supervisores y los accesos de la gerencia'] };
 function ccTab(t) {
   if (t === 'accesos') t = 'usuarios';   // los accesos de la gerencia están en Usuarios (2-dic)
@@ -10007,7 +10050,6 @@ function ccTab(t) {
     const s = document.getElementById(sec); if (s) s.style.display = t === k ? '' : 'none';
     const b = document.getElementById(btn); if (b) { b.className = t === k ? 'on' : ''; b.setAttribute('aria-selected', String(t === k)); }
   });
-  const [bt, bs] = CC_BARRA[t]; document.getElementById('ccBarT').textContent = bt; document.getElementById('ccBarS').textContent = bs;
   if (t === 'usuarios') { if (currentUserRole === 'admin') renderSupList(); renderAccesosGerencia(); }
   if (t === 'plano') { renderCcPlano(); return; }
   // Fuera del editor, el tablero muestra el plano guardado (no el borrador).
@@ -10015,7 +10057,10 @@ function ccTab(t) {
 }
 async function renderCentroControl() {
   ccPermisos();
-  ccArea(ccAreaActual);
+  ccIr(ccVista);
+}
+// Incidencias en vivo: los shows y el tablero; mientras se ve, todo se actualiza cada 15 segundos.
+async function ccEnVivo() {
   await ccCargarPlanoGuardado();
   await ccCargarShows();
   if (!ccConvId) { const s0 = ccElegirInicial(); if (s0) await ccAbrirShow(s0.x.id, s0.f); else ccSinShows(); }
@@ -10023,7 +10068,7 @@ async function renderCentroControl() {
   clearInterval(incTimerAdm);
   incTimerAdm = setInterval(() => {
     if (!document.getElementById('sec-control').classList.contains('active')) { clearInterval(incTimerAdm); return; }
-    if (document.hidden) return;
+    if (document.hidden || ccVista !== 'shows') return;
     ccCargarShows();
     if (ccConvId) { cargarIncidAdm(); ccRefrescarPlano(); }
   }, 15000);
@@ -10649,7 +10694,7 @@ function renderIncidAdm() {
   const sub = document.getElementById('incSubtitulo'); if (sub && ccConvId) sub.textContent = [ccSubtituloAdm, CC_ARMADO_TXT[armado] || CC_ARMADO_TXT.campos].filter(Boolean).join(' · ');
   const ab = document.getElementById('ccArmadoBtn'); if (ab) ab.querySelectorAll('[data-armado]').forEach(b => b.classList.toggle('on', b.dataset.armado === armado));
   document.getElementById('incArmadoAdm').innerHTML = seg([['3d', '3D'], ['2d', 'Plano']], vista, 'incElegirVistaAdm')
-    + '<button class="bar-btn cc-editar" onclick="ccTab(\'plano\')" title="Agregar, mover o sacar puertas, gastronomía, baños…">✎ Editar plano</button>';
+    + '<button class="bar-btn cc-editar" onclick="ccIr(\'plano\')" title="Agregar, mover o sacar puertas, gastronomía, baños…">✎ Editar plano</button>';
   // La incidencia tocada: su lugar, elegido en el plano (la cámara va hasta ahí).
   const focoI = incFocoAdm ? delDia.find(i => String(i.id) === incFocoAdm) : null; if (!focoI) incFocoAdm = '';
   incMontarPlano(document.getElementById('incPlanoAdm'), { armado, niveles: res.niveles, cuentas: res.cuentas, porNivel: res.porNivel, sel: incSectorAdm || (focoI ? focoI.sector : ''), onclick: 'incTocarSectorAdm', titulo: ((ccShows.find(x => x.id === ccConvId) || convs.find(x => x.id === ccConvId)) || {}).nombre,
