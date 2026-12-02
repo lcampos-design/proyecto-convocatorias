@@ -15889,16 +15889,20 @@ async function renderPorPresente(recargar) {
     const desde = new Date(Date.now() - 62 * 864e5).toISOString().slice(0, 10);
     // 19-nov: también Externos (columna "area"; sin ella, antes de correr contratos-presentes-externos.sql, todo es del Arena).
     const colsPP = 'fecha,show,archivo_id,sector,cuil,apellido,nombre,marca,resultado,detalle,contrato_id,actualizado';
-    const leerPP = cols => sb.from('planilla_presentes').select(cols).gte('fecha', desde).order('fecha', { ascending: false }).limit(5000);
-    let [rf, rc, rk] = await Promise.all([
+    // De a tandas (2-dic): Supabase corta en 1.000 filas por pedido; con un límite fijo y sin orden, los contratos de
+    // las fechas nuevas quedaban afuera y la sección decía "0 contratos" aunque hubieran salido.
+    const leerPP = cols => traerEnTandas((a, b) => sb.from('planilla_presentes').select(cols).gte('fecha', desde).order('fecha', { ascending: false }).order('cuil').range(a, b), 'planilla_presentes');
+    let [rf, rk] = await Promise.all([
       leerPP(colsPP + ',area'),
-      sb.from('contratos').select('id,estado,fecha_show').in('origen', ['planilla', 'planilla_externos']).gte('fecha_show', desde).limit(5000),
       sb.from('config').select('value').eq('key', 'contratos_presentes').maybeSingle()
     ]);
     if (rf.error && /area/.test(rf.error.message || '')) rf = await leerPP(colsPP);
     if (rf.error) { cont.innerHTML = '<div class="empty">' + (/planilla_presentes/.test(rf.error.message || '') ? 'Primero hay que correr contratos-presentes.sql en Supabase.' : 'No se pudo cargar: ' + e(rf.error.message || '')) + '</div>'; return; }
     ppFilas = rf.data || [];
-    ppContratos = {}; (rc.data || []).forEach(c => { ppContratos[c.id] = c; });
+    // Los contratos de esas filas, por id (sólo los que hacen falta, de a 300).
+    const idsC = [...new Set(ppFilas.map(f => f.contrato_id).filter(Boolean))], tandasC = [];
+    for (let i = 0; i < idsC.length; i += 300) tandasC.push(sb.from('contratos').select('id,estado,fecha_show').in('id', idsC.slice(i, i + 300)));
+    ppContratos = {}; (await Promise.all(tandasC)).forEach(r => (r.data || []).forEach(c => { ppContratos[c.id] = c; }));
     ppCfg = (rk.data && rk.data.value && typeof rk.data.value === 'object') ? rk.data.value : { venue: 'Movistar Arena', porDefecto: 'Orientador', sectores: {}, roles: {}, meses: {} };
     if (!ppCfg.meses) ppCfg.meses = {};
   }
