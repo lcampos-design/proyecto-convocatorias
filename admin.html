@@ -12153,12 +12153,6 @@ function liqQRango(q) {
   const [a, m, n] = q.split('-'), ult = new Date(Number(a), Number(m), 0).getDate();
   return { ini: a + '-' + m + '-' + (n === '1' ? '01' : '16'), fin: a + '-' + m + '-' + (n === '1' ? '15' : String(ult).padStart(2, '0')), texto: (n === '1' ? '1ra' : '2da') + ' quincena de ' + LIQ_MESES[Number(m) - 1] };
 }
-// Para un evento: la quincena de sus jornadas; si cruza, el mes (o los meses).
-function liqQuincenaTexto(fechas) {
-  const qs = [...new Set(fechas.map(liqQDe))];
-  if (qs.length === 1) return liqQRango(qs[0]).texto;
-  return [...new Set(fechas.map(f => LIQ_MESES[Number(f.slice(5, 7)) - 1]))].join(' y ');
-}
 // Las últimas quincenas para elegir (la que corre y las siete anteriores).
 function liqQuincenas() {
   const out = []; let d = new Date(hoyLocalISO() + 'T12:00:00');
@@ -12234,11 +12228,13 @@ async function liqExcel() {
   const filas = liqFilas(); if (!filas.length) { toast(liqModo === 'quincena' ? 'No salió ningún contrato con fecha en esa quincena' : 'Todavía no salió ningún contrato de este evento'); return; }
   const banco = await cargarDatosBancarios(), cbuDe = r => { const s = banco.get(docNucleo(r.cuil)); return s ? s.cbu || '' : ''; };
   const area = c ? areaLargo(c.area) : (CT_AREAS.find(x => x[0] === ctArea) || CT_AREAS[0])[1];
-  const quincena = c ? liqQuincenaTexto([...new Set(liqContratos.map(k => k.fecha_show).filter(Boolean))]) : liqQRango(liqQ).texto;
-  const hoja = [['CUIL', 'Apellido y nombre', 'CBU', 'Área', 'Quincena', 'Jornadas totales', 'Total ($)', 'Fecha jornada', 'Show', 'Posición jornada', 'Monto jornada ($)']], negritas = [];
+  // En un evento (Externos) va la fecha del evento, no la quincena (2-dic, Thomas); la quincena, en la de Contratos.
+  const fechasEv = [...new Set(liqContratos.map(k => k.fecha_show).filter(Boolean))].sort();
+  const cuando = c ? (fechasEv.length > 1 ? fechaDMA(fechasEv[0]) + ' al ' + fechaDMA(fechasEv[fechasEv.length - 1]) : fechaDMA(fechasEv[0] || '')) : liqQRango(liqQ).texto;
+  const hoja = [['CUIL', 'Apellido y nombre', 'CBU', 'Área', c ? 'Fecha del evento' : 'Quincena', 'Jornadas totales', 'Total ($)', 'Fecha jornada', 'Show', 'Posición jornada', 'Monto jornada ($)']], negritas = [];
   filas.forEach(r => {
     negritas.push(hoja.length);
-    hoja.push([String(r.cuil || '').replace(/\D/g, ''), r.apNom.replace(',', ''), cbuDe(r), area, quincena, r.contratos, r.total, '', '', '', '']);
+    hoja.push([String(r.cuil || '').replace(/\D/g, ''), r.apNom.replace(',', ''), cbuDe(r), area, cuando, r.contratos, r.total, '', '', '', '']);
     r.detalle.slice().sort((a, b) => String(a.fecha_show || '').localeCompare(String(b.fecha_show || ''))).forEach(k => hoja.push(['', '', '', '', '', '', '', fechaDMA(k.fecha_show), liqShowDe(k), k.puesto || '', montoANumero(k.monto_numero) || '']));
   });
   const limpio = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase();
