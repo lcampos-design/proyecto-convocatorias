@@ -1134,6 +1134,7 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 
 /* Posiciones de cada persona */
 .pos-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;align-items:center}
+.pos-chip.ocupo{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
 .pos-chip{font-size:10.5px;font-weight:600;background:var(--r-bg);border:1px solid var(--r-line);color:var(--r-muted);border-radius:999px;padding:1px 8px;white-space:nowrap}
 /* 24-nov: posición (la del equipo), ocupó (donde trabajó) y le interesa (lo que marcó al inscribirse), cada uno distinto. */
 .chip-t{font-size:9.5px;font-weight:700;color:var(--r-muted);text-transform:uppercase;letter-spacing:.4px;margin-left:4px}
@@ -1195,6 +1196,7 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-rh b{font-size:14px;font-weight:650;color:var(--tg-tinta)}
 .tg-rh span{font-size:12.5px;color:var(--tg-gris)}
 .tg-rh .tg-rh-h{color:var(--tg-tinta);font-weight:500;white-space:nowrap}
+.tg-rh .tg-rh-ed{font-size:11.5px;color:var(--tg-azul);font-weight:600;margin-top:1px}
 .tg-rh:hover b{text-decoration:underline;text-underline-offset:3px}
 .tg-mas{border:none;background:none;padding:2px 0;font-family:inherit;font-size:12.5px;color:var(--tg-gris);cursor:pointer;text-align:left;align-self:center}
 .tg-mas:hover{color:var(--tg-tinta);text-decoration:underline}
@@ -6700,7 +6702,8 @@ function cvDispFila(g) {
   return '<div class="disps-fila"><div class="disps-main"><div class="disps-n">' + e(g.nombre) + '</div><div class="disps-d">' + e([resumenFechasTexto(g.fecha), areaLargo(g.area)].filter(Boolean).join(' · ')) + '</div></div>'
     + '<span class="disp-estado ' + (g.disp_abierta ? 'abierta' : 'cerrada') + '">' + (g.disp_abierta ? 'Abierta' : 'Cerrada') + '</span>'
     + '<span class="disps-cuenta">' + (n == null ? '…' : n + (n === 1 ? ' anotado' : ' anotados')) + '</span>'
-    + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + g.id + '\')">Ver anotados</button></div>';
+    + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + g.id + '\')">Ver anotados</button>'
+    + '<button class="btn btn-sec btn-sm" onclick="openEditConv(\'' + g.id + '\')" title="Nombre, días, turnos y opciones"><i class="ic ic-lapiz"></i> Editar</button></div>';
 }
 function cvDispTipoHTML(tipo, mes) {
   const acr = tipo === 'acreditaciones', g = acr ? dmAcrGeneral(mes) : dmSrvGeneral(mes), dias = acr ? dmAcrDias(mes) : dmSrvDias(mes);
@@ -6714,7 +6717,8 @@ function cvDispTipoHTML(tipo, mes) {
     + '<span class="disps-cuenta">' + (n == null ? '…' : n + (n === 1 ? ' anotado' : ' anotados')) + '</span>'
     + (faltan ? '<button class="btn btn-sec btn-sm" onclick="cvDispArmar(\'' + tipo + '\',\'' + mes + '\')">Sumar los días</button>' : '')
     + '<button class="btn btn-sec btn-sm" onclick="openDispMes(\'' + mes + '\',\'' + (acr ? 'acr' : 'srv') + '\')" title="El link, el mensaje para el canal de difusión y el mail">Link y mail</button>'
-    + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + g.id + '\')">Ver anotados</button></div>';
+    + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + g.id + '\')">Ver anotados</button>'
+    + '<button class="btn btn-sec btn-sm" onclick="openEditConv(\'' + g.id + '\')" title="Nombre, días, turnos y opciones"><i class="ic ic-lapiz"></i> Editar</button></div>';
 }
 function cvDispsHTML(generales, todas) {
   const hoyMes = hoyLocalISO().slice(0, 7), sig = (() => { const x = new Date(hoyMes + '-15T12:00:00'); x.setMonth(x.getMonth() + 1); return x.toISOString().slice(0, 7); })();
@@ -10754,7 +10758,7 @@ function renderDetStats() {
     (conf('no') ? `<span class="dstat dstat-link" onclick="openConfirmaciones('no')" title="Ver quiénes avisaron que no vienen">No vienen: <strong style="color:#991b1b">${conf('no')}</strong></span>` : '') +
     (sinResp() ? `<span class="dstat dstat-link" onclick="openConfirmaciones('sin')" title="Ver quiénes todavía no contestaron el mail">Sin respuesta: <strong>${sinResp()}</strong></span>` : '') +
     // Los contratos de este evento salen por LEG (30-nov): bien a la vista, para no mandar uno por la empresa equivocada.
-    (esEventoExt(c) ? `<span class="dstat" title="De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)">Dispo: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}</select></span>` : '') +
+    (esEventoExt(c) ? `<span class="dstat" title="De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)">Dispo: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}${dispoOtrasGenerales(c).length ? '<optgroup label="Otra disponibilidad general">' + dispoOtrasGenerales(c).map(g => `<option value="${g.id}"${(dispoElegidaDe(c) || {}).id === g.id ? ' selected' : ''}>${e(g.nombre)}</option>`).join('') + '</optgroup>' : ''}</select></span>` : '') +
     (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '');
 }
 function renderPuestos() { const c = convs.find(x => x.id === currentConvId); if (!c) { document.getElementById('puestosContainer').innerHTML = ''; return; } if (!(c.puestos || []).length) { document.getElementById('puestosContainer').innerHTML = '<div class="empty">No hay puestos. Agregá el primero.</div>'; return; } document.getElementById('puestosContainer').innerHTML = (c.puestos || []).map(p => puestoCardHTML(p, c)).join(''); }
@@ -11514,7 +11518,7 @@ async function tgCargarDispo(c, sinDibujar) {
   gens.forEach((g, i) => {
     const slotDe = new Map(tgTurnos(g).map(s => [s.id, s])); slotsDe(g).forEach(s => { if (!slotDe.has(s.id)) slotDe.set(s.id, s); });
     // Una elegida a mano en la Disponibilidad (config.dispo_vinculos): su gente aparece aunque no haya marcado ese día.
-    const manual = vinc.includes(g.id);
+    const manual = vinc.includes(g.id) || (dispoElegidaDe(c) || {}).id === g.id;
     deGens[i].forEach(r => { const dias = new Set(); (r.fechas || []).forEach(id => { const s = slotDe.get(id); if (!s || !s.fecha) return; dias.add(TG_FRANJAS.includes(s.franja) ? s.fecha + '|' + s.franja : s.fecha); }); tgDispoGen.push({ cuit: r.cuit, nombre: r.nombre || '', doc: docNucleo(r.cuit), dias, manual, gen: g.nombre }); });
   });
   if (!sinDibujar) renderTurnosAcr();
@@ -11603,7 +11607,7 @@ function tgGrillaHTML(c) {
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
   const cab = '<div></div>' + g.dias.map(d => `<div class="tg-dh">${e(tgDia(d))}</div>`).join('');
-  const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span></button>` + g.dias.map((d, i) => {
+  const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span><span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
     const ORD = { confirmado: 0, avisado: 1, propuesto: 2 };
@@ -16883,15 +16887,25 @@ function tipoDeGeneral(g) { if (!esGeneral(g)) return ''; const n = String(g.nom
 function esEventoExt(c) { const a = normArea(c && c.area); return !!c && !esGeneral(c) && (a === 'externos' || a === 'ambas'); }
 // Acreditaciones: si lo dice el nombre, un turno o un puesto (operador, acreditación), o si tiene la grilla de Turnos.
 function tipoDispoAuto(c) { const t = s => /acredit|operador/i.test(String(s || '')); return t(c && c.nombre) || ((c && c.turnos) || []).some(x => t(x && x.nombre)) || ((c && c.puestos) || []).some(p => t(p && p.nombre)) || tgEsGrilla(c) ? 'acreditaciones' : 'servicios'; }
-function tipoDispoDe(c) { const v = dispoTipos[c && c.id]; return DISPO_TIPOS[v] ? v : tipoDispoAuto(c); }
+// La general elegida a mano para el evento (2-dic, Pop Fest → "Disponibilidad General Diciembre"): en config.dispo_tipo
+// va su id en vez de "servicios" o "acreditaciones". Con una elegida, el evento toma sólo esa.
+function dispoElegidaDe(c) { const v = dispoTipos[c && c.id]; if (!v || DISPO_TIPOS[v]) return null; return convs.find(g => g.id === v && esGeneral(g)) || null; }
+function tipoDispoDe(c) { const v = dispoTipos[c && c.id]; return DISPO_TIPOS[v] ? v : dispoElegidaDe(c) ? 'otra' : tipoDispoAuto(c); }
+// Las otras generales que se pueden elegir para un evento de Externos (no las dos del mes: ésas son Servicios y Acreditaciones).
+function dispoOtrasGenerales(c) {
+  const ult = g => { const s = slotsDe(g); return (s[s.length - 1] || {}).fecha || ''; }, el = dispoElegidaDe(c);
+  return convs.filter(g => esGeneral(g) && !tipoDeGeneral(g) && (!g.archivada || (el && el.id === g.id)) && ['externos', 'ambas'].includes(normArea(g.area))).sort((a, b) => ult(b).localeCompare(ult(a)));
+}
 async function cambiarTipoDispo(v) {
-  const c = convs.find(x => x.id === currentConvId); if (!c || !DISPO_TIPOS[v]) return;
+  const c = convs.find(x => x.id === currentConvId); if (!c || !(DISPO_TIPOS[v] || convs.some(g => g.id === v && esGeneral(g)))) return;
   try {
     const { data, error } = await sb.from('config').select('value').eq('key', 'dispo_tipo').maybeSingle(); if (error) throw error;
     const base = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {}); base[c.id] = v;
     const r = await sb.from('config').upsert({ key: 'dispo_tipo', value: base, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
     dispoTipos = base;
   } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); renderDetStats(); return; }
+  const elegida = dispoElegidaDe(c);
+  if (elegida) { toast('✓ La gente de este evento sale de «' + elegida.nombre + '»'); renderDetStats(); return; }
   const gs = [...new Set(slotsDe(c).map(s => String(s.fecha || '').slice(0, 7)))].map(m => v === 'acreditaciones' ? dmAcrGeneral(m) : dmSrvGeneral(m)).filter(Boolean);
   toast(gs.length ? '✓ La gente sale de ' + gs.map(g => String(g.nombre).replace(/^Disponibilidad general · /, '')).join(' y ') : '✓ Listo. Todavía no está armada la de ' + DISPO_TIPOS[v] + ' de ese mes: se arma en Convocatorias › Disponibilidades');
   renderDetStats();
@@ -16906,6 +16920,9 @@ function dispGeneralesPara(c) {
   if (!c) return [];
   const manual = dispVinculadas(c).map(id => convs.find(g => g.id === id)).filter(Boolean);
   if (esGeneral(c)) return manual;
+  // Elegida a mano en el evento ("Dispo: …"): sólo esa (más las que se sumaron en la Disponibilidad).
+  const eleg = esEventoExt(c) ? dispoElegidaDe(c) : null;
+  if (eleg) return [eleg].concat(manual.filter(g => g.id !== eleg.id));
   const dias = new Set(slotsDe(c).map(s => s.fecha));
   // Las dos del mes de Externos (Servicios, Acreditaciones) sólo para los eventos de Externos de ese tipo (2-dic); las otras, como siempre.
   const sirve = g => !tipoDeGeneral(g) || (esEventoExt(c) && tipoDeGeneral(g) === tipoDispoDe(c));
@@ -16957,7 +16974,7 @@ function dispSlotsVista() {
   const todos = slotsDe(f); if (!c || f.id === c.id) return todos;
   const dias = new Set(slotsDe(c).map(x => x.fecha)), deEsos = todos.filter(x => dias.has(x.fecha));
   // Una elegida a mano sin días en común: sin columnas de días (se ve cuántos marcó cada uno).
-  return deEsos.length ? deEsos : dispVinculadas(c).includes(f.id) ? [] : todos;
+  return deEsos.length ? deEsos : (dispVinculadas(c).includes(f.id) || (dispoElegidaDe(c) || {}).id === f.id) ? [] : todos;
 }
 async function dispCargarFilas() {
   const f = dispConvFuente(); dispRows = [];
@@ -17035,6 +17052,12 @@ function dispVacioHTML(c, f) {
       : f.disp_abierta ? ' Compartí el link con tu grupo.' : ' La ronda está cerrada: abrila y compartí el link para que se anoten.')) + '</div>';
 }
 
+function dispOcupoHTML(per) {
+  const oc = ocupadosVista(per);
+  if (oc.length) return '<span class="pos-chip ocupo" title="Los puestos en que trabajó (contratos, convocatorias e historial), con cuántas veces">Ocupó: ' + oc.slice(0, 3).map(x => e(x.nombre) + (x.veces > 1 ? ' ×' + x.veces : '')).join(', ') + (oc.length > 3 ? ' y ' + (oc.length - 3) + ' más' : '') + '</span>';
+  const pos = posicionesDe(per);
+  return pos.length ? '<span class="pos-chip" title="La posición que le asignó el equipo (todavía no trabajó)">Posición: ' + e(pos.slice(0, 3).join(', ')) + '</span>' : '';
+}
 function slotsDe(c) {
   if (Array.isArray(c.turnos) && c.turnos.length) return c.turnos.map(t => ({ id: t.id, fecha: t.fecha, horario: t.horario || c.horario || '', nombre: t.nombre || '' })).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
   const fs = String(c.fecha || '').split(',').map(f => f.trim()).filter(Boolean).sort();
@@ -17106,6 +17129,8 @@ function renderDispBody() {
       ? (s ? `<button class="sem sem-${s}" onclick="openFbHistory('${per.id}')" title="Ver el feedback">${s}</button>${prom != null ? `<span>${prom.toFixed(1)} de 5</span>` : ''}<span>${nfb} feedback${nfb === 1 ? '' : 's'}</span>`
         : nfb ? `<button class="fb-obs" onclick="openFbHistory('${per.id}')" title="Ver el feedback">${nfb} observaci${nfb === 1 ? 'ón' : 'ones'}</button>` : '<span>sin feedback</span>')
         + (tieneCv(per) ? `<button class="cv-ojo" onclick="cvRapidaOrigen='disp';cvRapida('${per.id}')" title="Vista rápida del CV, al costado (con las flechas pasás al siguiente)" aria-label="Vista rápida del CV"><i class="ic ic-ojo"></i></button>` : '')
+        // 2-dic (Mercedes): lo que ocupó (con cuántas veces); si nunca trabajó, la posición que le asignó el equipo.
+        + dispOcupoHTML(per)
         // 24-nov: si está "a probar" en algún rol, que se vea al elegir el equipo.
         + (aProbarDe(per).length ? `<span class="pos-chip probar" title="Marcada en su ficha para probarla en ese rol">A probar: ${e(aProbarDe(per).join(', '))}</span>` : '')
       : `<span class="disp-fuera">${sol ? 'se inscribió, no está en la nómina' : 'no está en la nómina'}</span>`;
