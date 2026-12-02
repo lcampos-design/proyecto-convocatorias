@@ -681,6 +681,10 @@ button.fb-obs{border:0;font-family:inherit;cursor:pointer}
 .zona-k b{font-weight:600;letter-spacing:.3px}.zona-k.sin{color:#9ca3af}
 .zona-ver{border:0;background:none;padding:0;font:600 12px Poppins,sans-serif;color:#534AB7;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .sup-personas-t{font-size:13px;font-weight:700;color:#374151;margin:0 0 10px}
+.ext-app{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fafafa;border:1px solid #e5e7eb;border-radius:12px;padding:10px 14px;margin:0 0 12px;max-width:1100px}
+.ext-app-t{font-size:13px;font-weight:600;color:#111827}
+.ext-app .btn{text-decoration:none}
+.ext-app-u{font-size:13px;color:#534AB7;text-decoration:underline;text-underline-offset:2px;margin-right:auto;word-break:break-all}
 .ext-evs{background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;max-width:1100px}
 .ext-ev{display:grid;grid-template-columns:minmax(220px,1.4fr) minmax(140px,.8fr) 170px minmax(200px,1.2fr);gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid #f3f4f6;font-size:13px}
 .ext-ev:last-child{border-bottom:none}
@@ -19058,12 +19062,14 @@ function tipoEventoExt(c) { const v = extTipos[c && c.id]; if (DISPO_TIPOS[v]) r
 const extDesde = () => isoDe(new Date(Date.now() - 30 * 864e5));
 // Los eventos de Externos que tocan: de los últimos 30 días en adelante (los más viejos quedan como estaban).
 function extEventos() { const desde = extDesde(); return convs.filter(c => esEventoExt(c) && !c.archivada && convFechasArr(c).some(f => f >= desde)).sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '')); }
-function extEventosDe(z) { return extEventos().filter(c => (CUENTAS_DE_TIPO[tipoEventoExt(c)] || []).includes(z)); }
+// Corporativo (la cuenta de siempre, para mirar la app por dentro): todos los eventos de Externos.
+function extEventosDe(z) { return z === 'corporativo' ? extEventos() : extEventos().filter(c => (CUENTAS_DE_TIPO[tipoEventoExt(c)] || []).includes(z)); }
+const EXT_CON_CORPORATIVO = () => SUP_EXT.concat([['corporativo', 'Corporativo', 'Ve todo: todos los eventos de Externos (y los shows del Centro de Control). No pide nombre']]);
 // Asignar solas (supervisor_convocatorias): cada cuenta, los eventos de su tipo; se saca lo que ya no le toca.
 let extSincronizando = null;
 async function extSincronizar() {
   if (extSincronizando) return extSincronizando;
-  const cuentas = SUP_EXT.map(([z]) => userProfiles.find(p => p.zona === z)).filter(Boolean); if (!cuentas.length) return;
+  const cuentas = EXT_CON_CORPORATIVO().map(([z]) => userProfiles.find(p => p.zona === z)).filter(Boolean); if (!cuentas.length) return;
   extSincronizando = (async () => {
     const desde = extDesde();
     for (const cu of cuentas) {
@@ -19092,16 +19098,20 @@ async function extCambiarTipo(id, v) {
 }
 function renderSupExt() {
   const cont = document.getElementById('supSecExt'); if (!cont) return;
-  const cuentas = SUP_EXT.map(([z]) => userProfiles.find(p => p.zona === z)).filter(Boolean), faltan = SUP_EXT.filter(([z]) => !cuentas.some(p => p.zona === z));
+  const cuentas = EXT_CON_CORPORATIVO().map(([z]) => userProfiles.find(p => p.zona === z)).filter(Boolean), faltan = SUP_EXT.filter(([z]) => !cuentas.some(p => p.zona === z));
   const nombreConv = id => ((convs.find(x => x.id === id) || {}).nombre || '');
-  const tarjetas = SUP_EXT.map(([z, t, sub]) => {
+  const appUrl = location.origin + '/supervisor-mobile';
+  const acceso = '<div class="ext-app"><span class="ext-app-t">App de supervisores</span><a class="ext-app-u" href="' + e(appUrl) + '" target="_blank" rel="noopener">' + e(appUrl.replace(/^https?:\/\//, '')) + '</a>'
+    + '<a class="btn btn-primary btn-sm" href="' + e(appUrl) + '" target="_blank" rel="noopener" title="Abre la app en otra pestaña: entrás con el usuario y la contraseña de una cuenta">Abrir la app ↗</a>'
+    + '<button class="btn btn-sec btn-sm" onclick="extCopiarLinkApp()">Copiar link</button></div>';
+  const tarjetas = EXT_CON_CORPORATIVO().map(([z, t, sub]) => {
     const cu = cuentas.find(p => p.zona === z), u = supTurnos.find(x => x.zona === z), n = cu ? supConvLinks.filter(l => l.supervisor_id === cu.id && convs.some(c => c.id === l.conv_id && esEventoExt(c))).length : 0;
     return '<div class="zona-card' + (cu ? '' : ' falta') + '"><div class="zona-n">' + t + '</div><div class="ext-sub">' + e(sub) + '</div>'
       + '<div class="zona-u">' + (cu ? 'Usuario: <b>' + usuarioDeZona(z) + '</b>' : 'Sin cuenta todavía') + '</div>'
       + (!cu || !zonaClaves ? '' : zonaClaves[z] ? '<div class="zona-k">Contraseña: <b>' + (zonaClaveVisible[z] ? e(zonaClaves[z].clave) : '••••••••') + '</b><button type="button" class="zona-ver" onclick="verClaveZona(\'' + z + '\');renderSupExt()">' + (zonaClaveVisible[z] ? 'Ocultar' : 'Ver') + '</button></div>'
         : '<div class="zona-k sin">Contraseña: no está guardada (ponele una con "Cambiar contraseña")</div>')
       + (cu ? '<div class="zona-ult">' + n + (n === 1 ? ' evento' : ' eventos') + (u ? ' · Último: ' + e(u.nombre + ' ' + u.apellido) + (nombreConv(u.conv_id) ? ' en ' + e(nombreConv(u.conv_id)) : '') : '') + '</div>' : '')
-      + (cu ? '<button class="btn btn-sec btn-xs" onclick="claveZona(\'' + cu.id + '\')">Cambiar contraseña</button>' : '<button class="btn btn-sec btn-xs" onclick="crearZonas(\'' + z + '\', true)">Crear</button>') + '</div>';
+      + (cu ? '<button class="btn btn-sec btn-xs" onclick="claveZona(\'' + cu.id + '\')">Cambiar contraseña</button>' : '<button class="btn btn-sec btn-xs" onclick="crearZonas(\'' + z + '\', ' + (z !== 'corporativo') + ')">Crear</button>') + '</div>';
   }).join('');
   const evs = extEventos().filter(c => !(ocultarFin && finalizado(c)));
   const filas = evs.map(c => {
@@ -19115,15 +19125,16 @@ function renderSupExt() {
     + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
     + (cuentas.length && zonaClaves && cuentas.some(p => zonaClaves[p.zona]) ? '<button class="btn btn-sec btn-sm" onclick="copiarAccesosExt()" title="Usuarios y contraseñas, para mandar por WhatsApp">Copiar accesos</button>' : '')
     + (faltan.length ? '<button class="btn btn-primary btn-sm" onclick="crearZonas(null, true)">' + (faltan.length === SUP_EXT.length ? 'Crear las ' + SUP_EXT.length + ' cuentas' : 'Crear las que faltan (' + faltan.length + ')') + '</button>' : '') + '</div></div>'
-    + '<div class="zonas-grid">' + tarjetas + '</div>'
+    + acceso + '<div class="zonas-grid">' + tarjetas + '</div>'
     + '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 4px"><div class="zonas-t" style="font-size:14px">Qué eventos ve cada cuenta</div><label class="cv-ocultar"><input type="checkbox" class="cb" id="extOcultarFin"' + (ocultarFin ? ' checked' : '') + ' onchange="elegirOcultarFin(this.checked)"> Ocultar finalizados</label></div><div class="zonas-s" style="margin-bottom:10px">Los de Externos desde hace 30 días en adelante, por su tipo. El tipo sale de la disponibilidad del evento; si hace falta, se cambia acá.</div>'
     + (evs.length ? '<div class="ext-evs"><div class="ext-ev cab"><span>Evento</span><span>Fechas</span><span>Tipo</span><span>Lo ven</span></div>' + filas + '</div>' : '<div class="empty">Todavía no hay eventos de Externos de acá en adelante.</div>');
 }
 function copiarAccesosExt() {
-  const lista = SUP_EXT.map(([z]) => z).filter(z => userProfiles.some(p => p.zona === z) && zonaClaves && zonaClaves[z]).map(z => ({ zona: z, password: zonaClaves[z].clave }));
+  const lista = EXT_CON_CORPORATIVO().map(([z]) => z).filter(z => userProfiles.some(p => p.zona === z) && zonaClaves && zonaClaves[z]).map(z => ({ zona: z, password: zonaClaves[z].clave }));
   if (!lista.length) { toast('Todavía no hay contraseñas guardadas: ponéselas con "Cambiar contraseña"'); return; }
-  mostrarClavesZonas(lista, 'Accesos de las cuentas de Eventos externos', true);
+  mostrarClavesZonas(lista, 'Accesos de las cuentas de Eventos externos', true, true);
 }
+async function extCopiarLinkApp() { const ok = await copiarAlPortapapeles(location.origin + '/supervisor-mobile'); toast(ok ? 'Link de la app copiado' : 'No se pudo copiar: ' + location.origin + '/supervisor-mobile'); }
 function renderZonasCuentas() {
   const cont = document.getElementById('zonasCuentas'); if (!cont) return;
   const cuentas = userProfiles.filter(p => p.zona);
@@ -19146,16 +19157,16 @@ function renderZonasCuentas() {
 }
 // El texto para mandar por WhatsApp: el link de la app y, por zona, usuario y contraseña.
 let zonasClaveTexto = '';
-function mostrarClavesZonas(lista, titulo, guardadas) {
+function mostrarClavesZonas(lista, titulo, guardadas, deExternos) {
   // Si quedaron guardadas, se pueden volver a ver acá; si no (falta cuentas-zona-claves.sql), es la única vez.
   if (guardadas) { zonaClaves = zonaClaves || {}; lista.forEach(x => { zonaClaves[x.zona] = { zona: x.zona, clave: x.password, actualizada: new Date().toISOString() }; }); }
   const aviso = document.getElementById('zonasClaveAviso');
   if (aviso) aviso.textContent = guardadas ? 'Quedan guardadas en Supervisores (' + (lista.length && lista.every(x => esZonaExt(x.zona)) ? 'Eventos externos' : 'Cuentas por zona') + '): las ve sólo el equipo del panel.'
     : 'Estas contraseñas no quedaron guardadas (falta correr cuentas-zona-claves.sql en Supabase) y no se pueden volver a ver. Copialas ahora.';
-  const ext = lista.length && lista.every(x => esZonaExt(x.zona));
+  const ext = deExternos || (lista.length && lista.every(x => esZonaExt(x.zona)));
   zonasClaveTexto = (ext ? 'App de supervisores (Eventos externos: pasar lista):\n' : 'App de supervisores (Centro de Control):\n') + location.origin + '/supervisor-mobile\n\n'
     + lista.map(x => zonaNombre(x.zona) + '\nUsuario: ' + usuarioDeZona(x.zona) + '\nContraseña: ' + x.password).join('\n\n')
-    + (ext ? '\n\nAl entrar a cada evento, cada uno pone su nombre y apellido.' : '\n\nAl entrar a cada show, cada supervisor pone su nombre y apellido.');
+    + (ext ? '\n\nAl entrar a cada evento, cada uno pone su nombre y apellido' + (lista.some(x => x.zona === 'corporativo') ? ' (Corporativo no: es para mirar todo)' : '') + '.' : '\n\nAl entrar a cada show, cada supervisor pone su nombre y apellido.');
   document.getElementById('zonasClaveTitulo').textContent = titulo;
   document.getElementById('zonasClaveTexto').value = zonasClaveTexto;
   renderZonasCuentas(); renderSupExt();

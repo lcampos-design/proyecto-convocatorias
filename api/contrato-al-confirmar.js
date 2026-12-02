@@ -77,7 +77,7 @@ async function verificarAdmin(req) { const q = await quienLlama(req); return !!q
 async function puedeTurno(servicio, quien, convId) {
   if (!quien) return false;
   if (ROLES_PANEL.includes(quien.rol)) return true;
-  if (quien.rol !== 'supervisor' || !ZONAS_EXTERNOS.includes(quien.zona)) return false;
+  if (quien.rol !== 'supervisor' || !(ZONAS_EXTERNOS.includes(quien.zona) || quien.zona === 'corporativo')) return false;
   const r = await sbJson(servicio, `supervisor_convocatorias?select=conv_id&supervisor_id=eq.${quien.id}&conv_id=eq.${convId}&limit=1`);
   return r.ok && Array.isArray(r.data) && r.data.length > 0;
 }
