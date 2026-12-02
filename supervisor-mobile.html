@@ -198,6 +198,8 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .lista-turnos{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
 .turno-chip{display:inline-flex;align-items:center;min-height:40px;font:600 12.5px var(--inc-fuente);background:var(--tarjeta);border:0;color:var(--tinta);border-radius:999px;padding:0 14px;cursor:pointer;white-space:nowrap}
 .turno-chip.on{background:var(--tinta);color:var(--fondo)}
+#listaDias .turno-chip{min-height:36px;font-weight:700}
+.turno-chip small{font-weight:500;opacity:.75;margin-left:6px}
 .lista-sector{width:100%;min-height:46px;padding:10px 12px;background:var(--fondo);border:2px solid var(--linea);border-radius:12px;font:16px var(--inc-fuente);color:var(--tinta);margin-bottom:10px}
 .lista-resumen{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
 .lista-resumen span{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:0 11px;border-radius:999px;background:var(--tarjeta);color:var(--gris);font:600 12px var(--inc-fuente)}
@@ -545,6 +547,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
   <div class="wrap">
     <div class="titulo"><h1 class="sec-t"><span class="mano">Pasar</span>lista</h1><div class="titulo-s" id="listaSub"></div></div>
   <div class="lista-top">
+    <div class="lista-turnos" id="listaDias"></div>
     <div class="lista-turnos" id="listaTurnos"></div>
     <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
     <div class="lista-resumen" id="listaResumen"></div>
@@ -701,13 +704,16 @@ async function initAuth() {
 // le pone el dominio) y, al abrir cada show, quien supervisa pone su nombre y su apellido. Va en
 // cada incidencia que carga y la gerencia ve quién está a cargo de cada zona. Una vez por show:
 // si cambia la persona, "No soy yo".
-const SV_ZONAS = { anillo: 'Anillo', bowl: 'Bowl', platea_baja: 'Platea baja', platea_alta: 'Platea alta', cortatickets: 'Cortatickets', calle: 'Calle', vip: 'VIP', coordinador: 'Coordinador', corporativo: 'Corporativo' };
+const SV_ZONAS = { anillo: 'Anillo', bowl: 'Bowl', platea_baja: 'Platea baja', platea_alta: 'Platea alta', cortatickets: 'Cortatickets', calle: 'Calle', vip: 'VIP', coordinador: 'Coordinador', corporativo: 'Corporativo',
+  // Las de Eventos externos (2-dic, cuentas-externos.sql): pasan lista en los eventos de Externos que les asigna el panel.
+  servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones' };
+const svEsExt = z => z === 'servicios' || z === 'acreditaciones' || z === 'asistente_acreditaciones';
 // Coordinador y Corporativo (cuentas-coordinador-corporativo.sql): como las de zona, pero sin un
 // sector propio: no abren en un piso, la sala arranca en "Todas las zonas" y cargan en cualquier lugar.
-const svSinSector = z => z === 'coordinador' || z === 'corporativo';
+const svSinSector = z => z === 'coordinador' || z === 'corporativo' || svEsExt(z);
 // Corporativo la usan todos en SBS para mirar la app por dentro: no pide nombre (lo que cargue dice "Corporativo").
 const svSinNombre = z => z === 'corporativo';
-const svQuienTitulo = z => z === 'coordinador' ? '¿Quién coordina hoy?' : z === 'corporativo' ? '¿Quién está en Corporativo hoy?' : '¿Quién supervisa ' + SV_ZONAS[z] + ' hoy?';
+const svQuienTitulo = z => z === 'coordinador' ? '¿Quién coordina hoy?' : z === 'corporativo' ? '¿Quién está en Corporativo hoy?' : svEsExt(z) ? '¿Quién es hoy el ' + SV_ZONAS[z] + '?' : '¿Quién supervisa ' + SV_ZONAS[z] + ' hoy?';
 // En "¿Dónde pasó?", el piso con el que abre cada zona (después puede elegir otro).
 const SV_ZONA_PISO = { anillo: 'PB', bowl: 'PB', platea_baja: 'P1', vip: 'VIP', platea_alta: 'P3', cortatickets: 'CT', calle: 'EXT' };
 const SV_DOMINIO_ZONAS = 'zonas.show-bs.com';
@@ -720,7 +726,8 @@ function svTurnoDe(convId) { try { const t = JSON.parse(localStorage.getItem(svC
 function svPedirTurno(convId, cambio) {
   svTurnoConv = convId;
   document.getElementById('svTurnoTitulo').textContent = svQuienTitulo(svZona);
-  document.getElementById('svTurnoSub').textContent = cambio ? 'Poné tu nombre y apellido: desde ahora, lo que cargues va con tu nombre.' : 'Antes de empezar, poné tu nombre y apellido. Va en cada incidencia que cargues.';
+  document.getElementById('svTurnoSub').textContent = svEsExt(svZona) ? 'Antes de empezar, poné tu nombre y apellido: queda registrado quién pasó lista en este evento.'
+    : cambio ? 'Poné tu nombre y apellido: desde ahora, lo que cargues va con tu nombre.' : 'Antes de empezar, poné tu nombre y apellido. Va en cada incidencia que cargues.';
   ['svTurnoNombre', 'svTurnoApellido'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('svTurnoErr').style.display = 'none';
   document.getElementById('svTurno').classList.remove('hidden');
@@ -834,6 +841,7 @@ function renderHome() {
       fs.filter(f => f < hoy && f >= SV_ANTERIORES_DESDE).forEach(f => items.push({ c, f, g: 'anteriores' }));
     }
     else if (vienen.length) items.push({ c, f: vienen[0], g: vienen[0] === hoy ? 'hoy' : 'proximos', varias: fs.length });
+    else if (svZona && svEsExt(svZona)) items.push({ c, f: fs[fs.length - 1], g: 'anteriores', varias: fs.length });
   });
   if (!items.length) { cont.innerHTML = `<div class="empty-state"><div class="empty-title">Sin shows de hoy en adelante</div><div>Cuando se sume uno, aparece acá</div></div>`; return; }
   const orden = (a, b) => (a.f || '9999').localeCompare(b.f || '9999') || String(a.c.nombre || '').localeCompare(String(b.c.nombre || ''));
@@ -889,7 +897,10 @@ async function openShow(convId, fecha) {
   const c = convs.find(x => x.id === convId); if (!c) return;
   if (fecha !== undefined) svFechaAbierta = fecha;   // la fecha de la tarjeta que se tocó
   const fTxt = svFechaDe(c) ? fmtFecha(svFechaDe(c)) : '';
-  if (!enControl(c)) return openConv(convId);
+  if (!enControl(c)) {
+    if (svZona && svEsExt(svZona) && !svTurnoDe(convId) && !svTerminado(c)) { svPedirTurno(convId); return; }
+    return openConv(convId);
+  }
   // La cuenta de una zona: antes de empezar, quién supervisa hoy (una vez por show).
   if (svZona && !svSinNombre(svZona) && !svTurnoDe(convId) && !svTerminado(c)) { svPedirTurno(convId); return; }
   // El nombre del show, sin "— Movistar Arena" (son todos del Arena), como en la sala y en la gerencia.
@@ -1367,20 +1378,29 @@ async function sendFeedback() {
 // fecha como id. Así lo que marca el supervisor y lo que marca RRHH caen en
 // la misma casilla.
 function slotsDe(c) {
-  if (Array.isArray(c.turnos) && c.turnos.length) return c.turnos.map(t => ({ id: t.id, fecha: t.fecha, horario: t.horario || c.horario || '' })).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  if (Array.isArray(c.turnos) && c.turnos.length) return c.turnos.map(t => ({ id: t.id, fecha: t.fecha, horario: t.horario || c.horario || '', nombre: t.nombre || '', franja: t.franja || '' })).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || svRango(a) - svRango(b));
   const fs = String(c.fecha || '').split(',').map(f => f.trim()).filter(Boolean).sort();
   const hpf = (c.horarios_por_fecha && typeof c.horarios_por_fecha === 'object') ? c.horarios_por_fecha : {};
   return fs.map(f => ({ id: f, fecha: f, horario: hpf[f] || c.horario || '' }));
 }
-let lista = [], listaSlotId = null;
-
+// El orden de los turnos de un día, como en el panel: TM, TC, TT, TN (por el nombre; si no, la franja o la hora) y, en
+// cada momento, primero los de operador (ECSA).
+function svRango(t) {
+  const m = String((t && t.nombre) || '').toUpperCase().match(/(^|[^A-Z])T([MCTN])(?![A-Z])/);
+  const hh = String((t && t.horario) || '').match(/(\d{1,2})[:.](\d{2})/), min = hh ? Number(hh[1]) * 60 + Number(hh[2]) : 1439;
+  const fr = t && t.franja, mom = m ? { M: 0, C: 1, T: 2, N: 3 }[m[2]] : fr === 'Mañana' ? 0 : fr === 'Tarde' ? 2 : fr === 'Noche' ? 3 : hh ? (Number(hh[1]) < 10 ? 0 : Number(hh[1]) < 13 ? 1 : Number(hh[1]) < 19 ? 2 : 3) : 4;
+  return mom * 10000 + (/ecsa|operador/i.test((t && t.nombre) || '') ? 0 : 5000) + min;
+}
+let lista = [], listaSlotId = null, listaDia = '';
+function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const slots = slotsDe(c);
-  if (!slots.length) { toast('Este recital no tiene fechas cargadas'); return; }
-  // Arranca en el turno de hoy; si no hay, en el próximo; si ya pasaron todos, en el último.
-  const hoy = new Date(); const hoyISO = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
-  listaSlotId = (slots.filter(x => x.fecha === hoyISO)[0] || slots.filter(x => x.fecha >= hoyISO)[0] || slots[slots.length - 1]).id;
+  if (!slots.length) { toast('Este evento no tiene fechas cargadas'); return; }
+  // Arranca en el día de hoy; si no hay, en el próximo; si ya pasaron todos, en el último (o el que se abrió).
+  const hoyISO = svHoyISO(), dias = [...new Set(slots.map(s => s.fecha))];
+  listaDia = dias.includes(svFechaAbierta) ? svFechaAbierta : dias.includes(hoyISO) ? hoyISO : dias.find(f => f >= hoyISO) || dias[dias.length - 1];
+  listaSlotId = (slots.find(s => s.fecha === listaDia) || slots[0]).id;
   document.getElementById('listaSub').textContent = c.nombre;
   document.getElementById('listaSector').innerHTML = '<option value="">Todos los sectores</option>' +
     (c.puestos || []).map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
@@ -1392,21 +1412,32 @@ async function openLista() {
 }
 function cerrarLista() { openConv(currentConvId); }
 function elegirTurno(id) { listaSlotId = id; renderLista(); }
-
+function elegirDia(f) { const c = convs.find(x => x.id === currentConvId); if (!c) return; listaDia = f; listaSlotId = (slotsDe(c).find(s => s.fecha === f) || {}).id || listaSlotId; renderLista(); }
+// Un turno de la grilla (con nombre): ahí van los asignados a ese turno; si no, todos los del evento.
+function svSlotDeLista(c) { return slotsDe(c).find(s => s.id === listaSlotId) || null; }
+function svEnLista(c) {
+  const sl = svSlotDeLista(c);
+  if (!sl || !sl.nombre) return lista;
+  return lista.filter(x => { const a = (x.asignaciones || {})[sl.id]; return a && a !== 'rechazado'; });
+}
+const svDiaCorto = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
 function renderLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const slots = slotsDe(c);
-  document.getElementById('listaTurnos').innerHTML = slots.map(sl =>
-    `<button class="turno-chip${sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${esc(sl.id)}')">${fmtFecha(sl.fecha)}${sl.horario ? ' · ' + esc(sl.horario) : ''}</button>`).join('');
+  const slots = slotsDe(c), dias = [...new Set(slots.map(s => s.fecha))], delDia = slots.filter(s => s.fecha === listaDia);
+  // Los días arriba (si hay más de uno) y, abajo, los turnos de ese día (si hay más de uno o tienen nombre).
+  document.getElementById('listaDias').innerHTML = dias.length > 1 ? dias.map(f => `<button class="turno-chip${f === listaDia ? ' on' : ''}" onclick="elegirDia('${esc(f)}')">${esc(svDiaCorto(f))}</button>`).join('') : '';
+  document.getElementById('listaTurnos').innerHTML = delDia.length > 1 || delDia.some(s => s.nombre) || dias.length === 1
+    ? delDia.map(sl => `<button class="turno-chip${sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${esc(sl.id)}')">${sl.nombre ? esc(sl.nombre) + (sl.horario ? '<small>' + esc(sl.horario) + '</small>' : '') : fmtFecha(sl.fecha) + (sl.horario ? ' · ' + esc(sl.horario) : '')}</button>`).join('') : '';
+  const sl = svSlotDeLista(c), base = svEnLista(c);
   const marca = x => (x.presentes || {})[listaSlotId] || '';
-  const pres = lista.filter(x => marca(x) === 'presente').length;
-  const aus = lista.filter(x => marca(x) === 'ausente').length;
+  const pres = base.filter(x => marca(x) === 'presente').length;
+  const aus = base.filter(x => marca(x) === 'ausente').length;
   document.getElementById('listaResumen').innerHTML =
-    `<span>Convocados <strong>${lista.length}</strong></span><span class="lr-p">Vinieron <strong>${pres}</strong></span><span class="lr-a">Faltaron <strong>${aus}</strong></span><span class="lr-s">Sin marcar <strong>${lista.length - pres - aus}</strong></span>`;
+    `<span>${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-p">Vinieron <strong>${pres}</strong></span><span class="lr-a">Faltaron <strong>${aus}</strong></span><span class="lr-s">Sin marcar <strong>${base.length - pres - aus}</strong></span>`;
   const sector = document.getElementById('listaSector').value;
-  const filas = lista.filter(x => !sector || x.puesto_id === sector);
+  const filas = base.filter(x => !sector || x.puesto_id === sector);
   const body = document.getElementById('listaBody');
-  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${lista.length ? 'Nadie en este sector' : 'Nadie convocado todavía'}</div></div>`; return; }
+  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   body.innerHTML = filas.map(x => {
     const m = marca(x);
     const initials = String(x.nombre || '').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
@@ -1429,13 +1460,28 @@ async function marcar(postId, valor) {
   // Volver a tocar el mismo botón lo deja sin marcar: equivocarse tiene vuelta atrás.
   const actual = (x.presentes || {})[listaSlotId];
   const nuevo = actual === valor ? null : valor;
-  const antes = Object.assign({}, x.presentes || {});
-  if (nuevo) x.presentes = Object.assign({}, antes, { [listaSlotId]: nuevo }); else { x.presentes = Object.assign({}, antes); delete x.presentes[listaSlotId]; }
+  const antes = Object.assign({}, x.presentes || {}), slot = listaSlotId;
+  if (nuevo) x.presentes = Object.assign({}, antes, { [slot]: nuevo }); else { x.presentes = Object.assign({}, antes); delete x.presentes[slot]; }
   renderLista();
-  // La base valida que el recital sea de este supervisor y que la persona
-  // esté convocada; el teléfono no decide nada.
-  const { data, error } = await sb.rpc('sup_presente', { p_post_id: postId, p_conv_id: currentConvId, p_slot_id: listaSlotId, p_valor: nuevo });
-  if (error || !data || !data.ok) { x.presentes = antes; renderLista(); toast((data && data.error) || 'No se pudo guardar'); }
+  // La base valida que el evento sea de esta cuenta y que la persona esté convocada; el teléfono no decide nada.
+  const { data, error } = await sb.rpc('sup_presente', { p_post_id: postId, p_conv_id: currentConvId, p_slot_id: slot, p_valor: nuevo });
+  if (error || !data || !data.ok) { x.presentes = antes; renderLista(); toast((data && data.error) || 'No se pudo guardar'); return; }
+  // En un turno de la grilla, la P manda el contrato de esa jornada (y sacarla anula el que no firmó), como en el panel.
+  const c = convs.find(z => z.id === currentConvId), sl = c && slotsDe(c).find(s => s.id === slot);
+  if (sl && sl.nombre && (nuevo === 'presente' || actual === 'presente')) svContratoTurno(postId, slot, x.nombre);
+}
+async function svContratoTurno(postId, slotId, quien) {
+  try {
+    const { data: { session } } = await sb.auth.getSession(); if (!session) return;
+    const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token }, body: JSON.stringify({ accion: 'turno', post: postId, turno: slotId }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 || r.status === 403) return;
+    if (d.enviado || d.porGoogle) toast('Le sale el contrato de la jornada a ' + quien);
+    else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien);
+    else if (d.error === 'sin_monto') toast('El turno no tiene monto: el contrato no salió (avisale a RR. HH.)');
+    else if (d.error === 'sin_mail') toast(quien + ' no tiene mail: el contrato no salió (avisale a RR. HH.)');
+    else if (d.error) toast('El contrato no salió: avisale a RR. HH.');
+  } catch (_) {}
 }
 
 // ── INCIDENCIAS: catálogo, semáforo y plano ─────────────────────

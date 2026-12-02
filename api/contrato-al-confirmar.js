@@ -55,18 +55,31 @@ const areaDe = conv => String((conv && conv.area) || '').toLowerCase().startsWit
 export const ORIGEN_TURNO = 'turno';
 const SB_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rbW1pZnl6bGlpaW1tdGx6ZXFvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMjM0MTAsImV4cCI6MjA5NjY5OTQxMH0.QU5JBRH_rbTzUu12oeWmCDmJv6B3UUVKPA5HyeuuzSg';
 const ROLES_PANEL = ['admin', 'admin_movistar', 'admin_externos'];
-// Quien llama tiene que estar logueado y tener ficha de admin (como en send-email).
-async function verificarAdmin(req) {
+// Quien llama: logueado, con su ficha (rol y zona). El panel (admin) siempre; desde el 2-dic también las cuentas de
+// Eventos externos (cuentas-externos.sql), que pasan lista desde la app, pero sólo en un evento que tengan asignado.
+const ZONAS_EXTERNOS = ['servicios', 'acreditaciones', 'asistente_acreditaciones'];
+async function quienLlama(req) {
   const token = String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
-  if (!token) return false;
+  if (!token) return null;
   try {
     const ru = await fetch(`${SB_URL}/auth/v1/user`, { headers: { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY } });
-    if (!ru.ok) return false;
+    if (!ru.ok) return null;
     const user = await ru.json();
-    const rp = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${encodeURIComponent(user.id)}&select=rol`, { headers: { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY } });
+    let rp = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${encodeURIComponent(user.id)}&select=rol,zona`, { headers: { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY } });
+    if (!rp.ok) rp = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${encodeURIComponent(user.id)}&select=rol`, { headers: { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY } });
     const perfil = rp.ok ? await rp.json() : [];
-    return ROLES_PANEL.includes(Array.isArray(perfil) && perfil[0] ? perfil[0].rol : null);
-  } catch (_) { return false; }
+    const f = Array.isArray(perfil) && perfil[0] ? perfil[0] : {};
+    return { id: user.id, rol: f.rol || null, zona: f.zona || null };
+  } catch (_) { return null; }
+}
+async function verificarAdmin(req) { const q = await quienLlama(req); return !!q && ROLES_PANEL.includes(q.rol); }
+// ¿Puede mandar el contrato de un turno de esta convocatoria? El panel, o una cuenta de Externos con el evento asignado.
+async function puedeTurno(servicio, quien, convId) {
+  if (!quien) return false;
+  if (ROLES_PANEL.includes(quien.rol)) return true;
+  if (quien.rol !== 'supervisor' || !ZONAS_EXTERNOS.includes(quien.zona)) return false;
+  const r = await sbJson(servicio, `supervisor_convocatorias?select=conv_id&supervisor_id=eq.${quien.id}&conv_id=eq.${convId}&limit=1`);
+  return r.ok && Array.isArray(r.data) && r.data.length > 0;
 }
 // Qué hacer con el contrato de un turno. Sin efectos: devuelve el plan.
 //  con la P: si ya salió (o lo firmó), nada; si está armado sin salir, se manda; si no hay, se arma y se manda.
@@ -82,12 +95,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hoyLarga = () => new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).toUpperCase();
 
 async function contratoTurno(req, res, cuerpo, servicio, resend) {
-  if (!(await verificarAdmin(req))) return res.status(401).json({ error: 'Hace falta la sesión del panel' });
+  const quien = await quienLlama(req);
+  if (!quien) return res.status(401).json({ error: 'Hace falta la sesión del panel' });
   const postId = String(cuerpo.post || ''), turnoId = String(cuerpo.turno || '').slice(0, 80);
   if (!UUID.test(postId) || !turnoId) return res.status(400).json({ error: 'Datos inválidos' });
   const rp = await sbJson(servicio, `postulaciones?select=id,conv_id,persona_id,puesto_id,nombre,cuit,presentes,asignaciones&id=eq.${postId}`);
   const post = rp.ok && Array.isArray(rp.data) ? rp.data[0] : null;
   if (!post) return res.status(404).json({ error: 'No está esa postulación' });
+  if (!(await puedeTurno(servicio, quien, post.conv_id))) return res.status(403).json({ error: 'Ese evento no está asignado a esta cuenta' });
   // Lo que manda es lo que dice la base (el panel la guarda antes de llamar): presente y asignada a ese turno.
   const presente = ((post.presentes || {})[turnoId] === 'presente') && Object.prototype.hasOwnProperty.call(post.asignaciones || {}, turnoId);
   const [rconv, rc] = await Promise.all([
