@@ -64,6 +64,15 @@ body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-seri
 .cv-mes-t{font-size:15px;font-weight:700;color:#111827}
 .cv-mes-n{font-size:12.5px;color:#6b7280}
 .cv-mes .btn{margin-left:auto}
+.cv-vistas{display:flex;gap:22px;border-bottom:1px solid var(--r-line);margin:0;padding:4px 24px 0;background:#fff}
+.cv-list.cvd{display:block}
+.cv-vista{border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:#6b7280;padding:8px 0 10px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.cv-vista span{font-weight:500;color:#9ca3af;margin-left:4px}
+.cv-vista.on{color:#111827;border-bottom-color:#111827}
+.cvd-mes{background:#fff;border:1px solid var(--r-line);border-radius:12px;padding:6px 16px 4px;margin:0 0 14px}
+.cvd-mes .disps-fila:last-child{border-bottom:none}
+.cvd-intro{font-size:12.5px;color:#6b7280;margin:0 2px 12px;line-height:1.5}
+.dstat-sel{border:1px solid var(--r-line);border-radius:6px;font:inherit;font-size:12px;padding:1px 4px;background:#fff;color:inherit;cursor:pointer}
 .cv-pasaron{margin:22px 2px 0;padding-top:12px;border-top:1px dashed #d1d5db;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af}
 .srch{flex:1;min-width:160px;padding:7px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;outline:none}
 .srch:focus{border-color:#534AB7;box-shadow:0 0 0 3px rgba(83,74,183,.1)}
@@ -1857,9 +1866,10 @@ tr:hover td{background:#f9f9fb}
 <!-- CONVOCATORIAS -->
 <div id="sec-convs" class="sec">
   <div id="cv-list">
-    <div class="sec-cab"><div class="sec-cab-t"><b>Convocatorias</b><span>Los shows y eventos, con sus puestos, la disponibilidad, los turnos y los contratos</span></div><div class="sec-cab-acc"><button class="btn btn-sec" onclick="openDisps()" title="Todas las rondas de disponibilidad (generales y de cada convocatoria), abiertas o cerradas, con quiénes se anotaron; y el link del mes"><i class="ic ic-calendario"></i> Disponibilidades</button>
+    <div class="sec-cab"><div class="sec-cab-t"><b>Convocatorias</b><span>Los shows y eventos, con sus puestos, la disponibilidad, los turnos y los contratos</span></div><div class="sec-cab-acc">
       <button class="btn btn-sec" id="btnFichasArena" onclick="fichasArena(true)" title="Lee ahora las fichas técnicas del Arena: el armado del campo, los horarios y lo que pide cada show (lo hace solo una vez por día y al abrir el panel)"><i class="ic ic-calendario"></i> ↻ Fichas del Arena</button>
       <button class="btn btn-primary" onclick="openAddConv()">+ Nueva convocatoria</button></div></div>
+    <div class="cv-vistas" id="cvVistas" role="tablist" aria-label="Qué ver"></div>
     <div class="ctrlbar">
       <div class="cv-areas" id="cvAreas" role="tablist" aria-label="Área"></div>
       <input type="text" class="srch" id="cvSrch" placeholder="Buscar convocatoria..." oninput="renderCvList()">
@@ -2603,7 +2613,7 @@ tr:hover td{background:#f9f9fb}
     <div class="frow">
       <div class="fg"><label>Mes</label><input type="month" class="fi" id="dmMes" onchange="renderDispMes()"></div>
       <div class="fg"><label>Área</label><select class="fi" id="dmArea" onchange="renderDispMes()"><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="">Todas</option></select></div>
-      <div class="fg"><label>Qué dispo</label><select class="fi" id="dmTipo" onchange="dmCambiarTipo()"><option value="">La de los eventos del mes</option><option value="acr">Acreditaciones: mañana, tarde y noche</option></select></div>
+      <div class="fg"><label>Qué dispo</label><select class="fi" id="dmTipo" onchange="dmCambiarTipo()"><option value="">La de los eventos del mes</option><option value="srv">Servicios: la general del mes</option><option value="acr">Acreditaciones: mañana, tarde y noche</option></select></div>
     </div>
     <div id="dmBody"></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mDispMes')">Cerrar</button></div>
@@ -3971,6 +3981,8 @@ async function loadAll() {
   if (plCfg && plCfg.value && typeof plCfg.value === 'object') contratoPlantillas = plCfg.value;
   const empCfg = (cfgData || []).find(c => c.key === 'contrato_empresas');
   contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
+  const dtCfg = (cfgData || []).find(c => c.key === 'dispo_tipo');
+  dispoTipos = (dtCfg && dtCfg.value && typeof dtCfg.value === 'object') ? dtCfg.value : {};
   const vincCfg = (cfgData || []).find(c => c.key === 'dispo_vinculos');
   dispoVinculos = (vincCfg && vincCfg.value && typeof vincCfg.value === 'object') ? vincCfg.value : {};
   const docsCfg = (cfgData || []).find(c => c.key === 'documentos_firma');
@@ -6639,6 +6651,9 @@ async function downloadCvFileById(id) { await bajarCvArchivo(id); }
 const CV_AREAS = [['movistar_arena', 'Movistar Arena', 'show', 'shows'], ['externos', 'Externos', 'evento', 'eventos'], ['espana', 'España', 'evento', 'eventos'], ['', 'Todas', 'convocatoria', 'convocatorias']];
 let cvArea = (() => { try { const a = localStorage.getItem('convArea'); return a !== null && CV_AREAS.some(x => x[0] === a) ? a : 'movistar_arena'; } catch (_) { return 'movistar_arena'; } })();
 function elegirAreaConv(a) { cvArea = a; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
+// Shows y eventos | Disponibilidades (2-dic): las generales ya no se mezclan con los eventos.
+let cvVista = (() => { try { return localStorage.getItem('convVista') === 'disps' ? 'disps' : 'eventos'; } catch (_) { return 'eventos'; } })(), cvDispsContados = false;
+function elegirVistaConv(v) { cvVista = v === 'disps' ? 'disps' : 'eventos'; try { localStorage.setItem('convVista', cvVista); } catch (_) {} renderCvList(); }
 function enAreaConv(c, a) { const x = normArea(c.area); return !a || x === a || (x === 'ambas' && a !== 'espana'); }
 function mesDeConv(c) { const s = slotsDe(c)[0]; return s && s.fecha ? String(s.fecha).slice(0, 7) : ''; }
 const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -6646,17 +6661,22 @@ function nombreDeMes(m) { const [y, mm] = String(m).split('-'); return (MESES_LA
 function renderCvList() {
   const q = document.getElementById('cvSrch').value.toLowerCase().trim();
   const arch = document.getElementById('cvArchF') ? document.getElementById('cvArchF').value : 'activas';
-  const base = convs.filter(c => {
+  const todas = convs.filter(c => {
     if (arch === 'activas' && c.archivada) return false;
     if (arch === 'archivadas' && !c.archivada) return false;
     if (q && !c.nombre.toLowerCase().includes(q)) return false;
     return true;
   });
+  const vistas = document.getElementById('cvVistas');
+  if (vistas) vistas.innerHTML = [['eventos', 'Shows y eventos', todas.filter(c => !esGeneral(c) && enAreaConv(c, cvArea)).length], ['disps', 'Disponibilidades', todas.filter(c => esGeneral(c) && enAreaConv(c, cvArea)).length]]
+    .map(([k, t, n]) => `<button type="button" class="cv-vista${cvVista === k ? ' on' : ''}" role="tab" aria-selected="${cvVista === k}" onclick="elegirVistaConv('${k}')">${t} <span>${n}</span></button>`).join('');
+  const base = todas.filter(c => cvVista === 'disps' ? esGeneral(c) : !esGeneral(c));
   // España sólo aparece si tiene alguna (o si es la elegida).
   document.getElementById('cvAreas').innerHTML = CV_AREAS.filter(([k]) => k !== 'espana' || cvArea === 'espana' || base.some(c => normArea(c.area) === 'espana'))
     .map(([k, nombre]) => `<button type="button" class="cv-area${k === cvArea ? ' on' : ''}" role="tab" aria-selected="${k === cvArea}" onclick="elegirAreaConv('${k}')">${nombre} <span>${base.filter(c => enAreaConv(c, k)).length}</span></button>`).join('');
   const filtered = base.filter(c => enAreaConv(c, cvArea));
   const cont = document.getElementById('cvCards');
+  if (cvVista === 'disps') { cont.innerHTML = '<div class="cv-list cvd">' + cvDispsHTML(filtered, todas) + '</div>'; if (!cvDispsContados) { cvDispsContados = true; cargarTodosLosConteos().then(ok => { if (ok && cvVista === 'disps') renderCvList(); }); } return; }
   if (!filtered.length) { cont.innerHTML = `<div class="no-convs"><div class="no-convs-title">${convs.length === 0 ? 'Todavía no hay convocatorias' : 'Sin resultados'}</div><div class="no-convs-sub">${convs.length === 0 ? 'Creá una para cargar puestos y cupos.' : 'Probá con otro filtro.'}</div>${convs.length === 0 ? `<button class="btn btn-primary" onclick="openAddConv()">+ Crear primera convocatoria</button>` : ''}</div>`; return; }
   const [, , uno, varios] = CV_AREAS.find(x => x[0] === cvArea) || CV_AREAS[3];
   const hoyMes = hoyLocalISO().slice(0, 7), archivadas = arch === 'archivadas';
@@ -6672,6 +6692,51 @@ function renderCvList() {
   cont.innerHTML = `<div class="cv-list">${vienen.map(m => bloque(m, false)).join('')}`
     + (vienen.length && pasaron.length ? '<div class="cv-pasaron">Ya pasaron</div>' : '') + pasaron.map(m => bloque(m, true)).join('')
     + (porMes[''] ? bloque('', false) : '') + '</div>';
+}
+// La vista Disponibilidades: en Externos, cada mes con sus dos generales (Servicios y Acreditaciones); después las
+// otras generales y las rondas propias de cada evento. En el Arena, las generales por mes (va a tener su propia manera).
+function cvDispFila(g) {
+  const n = dispConteos.has(g.id) ? dispConteos.get(g.id) : null;
+  return '<div class="disps-fila"><div class="disps-main"><div class="disps-n">' + e(g.nombre) + '</div><div class="disps-d">' + e([resumenFechasTexto(g.fecha), areaLargo(g.area)].filter(Boolean).join(' · ')) + '</div></div>'
+    + '<span class="disp-estado ' + (g.disp_abierta ? 'abierta' : 'cerrada') + '">' + (g.disp_abierta ? 'Abierta' : 'Cerrada') + '</span>'
+    + '<span class="disps-cuenta">' + (n == null ? '…' : n + (n === 1 ? ' anotado' : ' anotados')) + '</span>'
+    + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + g.id + '\')">Ver anotados</button></div>';
+}
+function cvDispTipoHTML(tipo, mes) {
+  const acr = tipo === 'acreditaciones', g = acr ? dmAcrGeneral(mes) : dmSrvGeneral(mes), dias = acr ? dmAcrDias(mes) : dmSrvDias(mes);
+  const sub = acr ? 'Cada día con mañana, tarde y noche · para los eventos de acreditaciones' : 'Cada día · para hidratación, boletería y los demás servicios';
+  const nombre = '<div class="disps-n">' + DISPO_TIPOS[tipo] + ' <span class="disps-tipo general">General del mes</span></div>';
+  if (!g) return '<div class="disps-fila"><div class="disps-main">' + nombre + '<div class="disps-d">' + sub + ' · todavía no está armada (' + dias.length + ' día' + (dias.length === 1 ? '' : 's') + ')</div></div>'
+    + '<button class="btn btn-primary btn-sm" onclick="cvDispArmar(\'' + tipo + '\',\'' + mes + '\')">Armarla</button></div>';
+  const n = dispConteos.has(g.id) ? dispConteos.get(g.id) : null, nDias = new Set(slotsDe(g).map(s => s.fecha)).size, faltan = dias.filter(x => !slotsDe(g).some(s => s.fecha === x)).length;
+  return '<div class="disps-fila"><div class="disps-main">' + nombre + '<div class="disps-d">' + sub + ' · ' + nDias + ' día' + (nDias === 1 ? '' : 's') + (faltan ? ' · <b style="color:#9a3412">' + faltan + ' día' + (faltan === 1 ? '' : 's') + ' de eventos sin sumar</b>' : '') + '</div></div>'
+    + '<span class="disp-estado ' + (g.disp_abierta ? 'abierta' : 'cerrada') + '">' + (g.disp_abierta ? 'Abierta' : 'Cerrada') + '</span>'
+    + '<span class="disps-cuenta">' + (n == null ? '…' : n + (n === 1 ? ' anotado' : ' anotados')) + '</span>'
+    + (faltan ? '<button class="btn btn-sec btn-sm" onclick="cvDispArmar(\'' + tipo + '\',\'' + mes + '\')">Sumar los días</button>' : '')
+    + '<button class="btn btn-sec btn-sm" onclick="openDispMes(\'' + mes + '\',\'' + (acr ? 'acr' : 'srv') + '\')" title="El link, el mensaje para el canal de difusión y el mail">Link y mail</button>'
+    + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + g.id + '\')">Ver anotados</button></div>';
+}
+function cvDispsHTML(generales, todas) {
+  const hoyMes = hoyLocalISO().slice(0, 7), sig = (() => { const x = new Date(hoyMes + '-15T12:00:00'); x.setMonth(x.getMonth() + 1); return x.toISOString().slice(0, 7); })();
+  const ultima = c => { const s = slotsDe(c); return s.length ? String(s[s.length - 1].fecha).slice(0, 7) : ''; };
+  const ext = cvArea === 'externos';
+  let html = '';
+  if (ext) {
+    const meses = [...new Set([hoyMes, sig].concat(generales.filter(tipoDeGeneral).map(mesDeConv), todas.filter(esEventoExt).map(mesDeConv)).filter(m => m && m >= hoyMes))].sort();
+    html += '<div class="cvd-intro">Una disponibilidad general por mes para <b>servicios</b> y otra para <b>acreditaciones</b>. Cada evento toma la gente de la suya (se cambia en el evento, en «Dispo»). Los días se suman solos cuando cargás un evento.</div>';
+    html += meses.map(m => '<div class="cv-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
+    const viejas = generales.filter(g => tipoDeGeneral(g) && ultima(g) < hoyMes).sort((a, b) => ultima(b).localeCompare(ultima(a)));
+    const otras = generales.filter(g => !tipoDeGeneral(g)).sort((a, b) => ultima(b).localeCompare(ultima(a)));
+    if (otras.length) html += '<div class="disps-grupo">Otras disponibilidades generales</div><div class="cvd-mes">' + otras.map(cvDispFila).join('') + '</div>';
+    if (viejas.length) html += '<div class="disps-grupo">De meses que ya pasaron</div><div class="cvd-mes">' + viejas.map(cvDispFila).join('') + '</div>';
+  } else {
+    const l = generales.slice().sort((a, b) => ultima(b).localeCompare(ultima(a)));
+    html += l.length ? '<div class="cvd-mes">' + l.map(cvDispFila).join('') + '</div>' : '<div class="empty">No hay disponibilidades generales en esta área.</div>';
+  }
+  // Las rondas propias de cada evento (las que tienen la ronda abierta o gente anotada).
+  const rondas = todas.filter(c => !esGeneral(c) && !c.archivada && enAreaConv(c, cvArea) && (c.disp_abierta || dispConteos.get(c.id) > 0) && ultima(c) >= hoyMes);
+  if (rondas.length) html += '<div class="disps-grupo">Rondas propias de cada evento</div><div class="cvd-mes">' + rondas.map(cvDispFila).join('') + '</div>';
+  return html;
 }
 function cvRowHTML(c) {
   const cPosts = posts.filter(p => p.convId === c.id);
@@ -10689,6 +10754,7 @@ function renderDetStats() {
     (conf('no') ? `<span class="dstat dstat-link" onclick="openConfirmaciones('no')" title="Ver quiénes avisaron que no vienen">No vienen: <strong style="color:#991b1b">${conf('no')}</strong></span>` : '') +
     (sinResp() ? `<span class="dstat dstat-link" onclick="openConfirmaciones('sin')" title="Ver quiénes todavía no contestaron el mail">Sin respuesta: <strong>${sinResp()}</strong></span>` : '') +
     // Los contratos de este evento salen por LEG (30-nov): bien a la vista, para no mandar uno por la empresa equivocada.
+    (esEventoExt(c) ? `<span class="dstat" title="De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)">Dispo: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}</select></span>` : '') +
     (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '');
 }
 function renderPuestos() { const c = convs.find(x => x.id === currentConvId); if (!c) { document.getElementById('puestosContainer').innerHTML = ''; return; } if (!(c.puestos || []).length) { document.getElementById('puestosContainer').innerHTML = '<div class="empty">No hay puestos. Agregá el primero.</div>'; return; } document.getElementById('puestosContainer').innerHTML = (c.puestos || []).map(p => puestoCardHTML(p, c)).join(''); }
@@ -10929,8 +10995,8 @@ async function saveConv() {
   if (currentConvId) { const c = convs.find(x => x.id === currentConvId); if (c) { document.getElementById('detTitle').textContent = c.nombre; renderDetStats(); } }
   renderCvList(); closeM('mConv');
   try { await sbUpsert('convocatorias', d); toast(editConvId ? 'Convocatoria actualizada' : 'Convocatoria creada'); } catch (_) { return; }
-  // La dispo de acreditaciones del mes se arma sola o suma los días nuevos (1-dic).
-  try { await acrSeguirEvento(d); } catch (_) {}
+  // La dispo del mes de su tipo (servicios o acreditaciones) se arma sola o suma los días nuevos (1-dic; 2-dic las dos).
+  try { await dispoSeguirEvento(d); } catch (_) {}
   // La empresa de los contratos (SBS o LEG), en config.contrato_empresas.
   const emp = d.area === 'espana' ? 'sbs' : document.getElementById('cEmpresa').value;
   if ((contratoEmpresas[d.id] === 'leg' ? 'leg' : 'sbs') !== emp) await cambiarEmpresaContrato(d.id, emp);
@@ -16808,6 +16874,28 @@ function waLink(tel) {
 // Una convocatoria es una "disponibilidad general" si está marcada (disponibilidad-general.sql);
 // sin la marca en la base, si se llama así.
 function esGeneral(c) { return !!c && (c.disp_general === true || (c.disp_general == null && /disponibilidad general/i.test(c.nombre || ''))); }
+// Las dos generales del mes de Externos (2-dic): Servicios (cada día) y Acreditaciones (cada día con mañana, tarde y
+// noche). Cada evento de Externos toma la gente de una de las dos: acreditaciones (por el nombre, los turnos o los puestos
+// de operador) o servicios (el resto: hidratación, boletería…); se cambia en el evento (config.dispo_tipo).
+const DISPO_TIPOS = { servicios: 'Servicios', acreditaciones: 'Acreditaciones' };
+let dispoTipos = {};
+function tipoDeGeneral(g) { if (!esGeneral(g)) return ''; const n = String(g.nombre || ''); return /acreditaciones/i.test(n) ? 'acreditaciones' : /servicios/i.test(n) ? 'servicios' : ''; }
+function esEventoExt(c) { const a = normArea(c && c.area); return !!c && !esGeneral(c) && (a === 'externos' || a === 'ambas'); }
+// Acreditaciones: si lo dice el nombre, un turno o un puesto (operador, acreditación), o si tiene la grilla de Turnos.
+function tipoDispoAuto(c) { const t = s => /acredit|operador/i.test(String(s || '')); return t(c && c.nombre) || ((c && c.turnos) || []).some(x => t(x && x.nombre)) || ((c && c.puestos) || []).some(p => t(p && p.nombre)) || tgEsGrilla(c) ? 'acreditaciones' : 'servicios'; }
+function tipoDispoDe(c) { const v = dispoTipos[c && c.id]; return DISPO_TIPOS[v] ? v : tipoDispoAuto(c); }
+async function cambiarTipoDispo(v) {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !DISPO_TIPOS[v]) return;
+  try {
+    const { data, error } = await sb.from('config').select('value').eq('key', 'dispo_tipo').maybeSingle(); if (error) throw error;
+    const base = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {}); base[c.id] = v;
+    const r = await sb.from('config').upsert({ key: 'dispo_tipo', value: base, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
+    dispoTipos = base;
+  } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); renderDetStats(); return; }
+  const gs = [...new Set(slotsDe(c).map(s => String(s.fecha || '').slice(0, 7)))].map(m => v === 'acreditaciones' ? dmAcrGeneral(m) : dmSrvGeneral(m)).filter(Boolean);
+  toast(gs.length ? '✓ La gente sale de ' + gs.map(g => String(g.nombre).replace(/^Disponibilidad general · /, '')).join(' y ') : '✓ Listo. Todavía no está armada la de ' + DISPO_TIPOS[v] + ' de ese mes: se arma en Convocatorias › Disponibilidades');
+  renderDetStats();
+}
 // Las generales que tienen días de esta convocatoria (ahí puede estar la gente que se anotó para estas fechas).
 // Además, las elegidas a mano (1-dic, Thomas: "necesito que se tome la dispo de esta, estoy en Maná y Airbag y no me
 // toma esta disponibilidad"): config.dispo_vinculos { id de la convocatoria: [ids de disponibilidades] }, aunque no
@@ -16819,7 +16907,9 @@ function dispGeneralesPara(c) {
   const manual = dispVinculadas(c).map(id => convs.find(g => g.id === id)).filter(Boolean);
   if (esGeneral(c)) return manual;
   const dias = new Set(slotsDe(c).map(s => s.fecha));
-  const auto = convs.filter(g => g.id !== c.id && !g.archivada && esGeneral(g) && slotsDe(g).some(s => dias.has(s.fecha)));
+  // Las dos del mes de Externos (Servicios, Acreditaciones) sólo para los eventos de Externos de ese tipo (2-dic); las otras, como siempre.
+  const sirve = g => !tipoDeGeneral(g) || (esEventoExt(c) && tipoDeGeneral(g) === tipoDispoDe(c));
+  const auto = convs.filter(g => g.id !== c.id && !g.archivada && esGeneral(g) && sirve(g) && slotsDe(g).some(s => dias.has(s.fecha)));
   return auto.concat(manual.filter(g => !auto.includes(g)));
 }
 // Las disponibilidades que se pueden elegir a mano: las generales que no estén archivadas, las más nuevas primero.
@@ -17128,13 +17218,14 @@ function dmEventos() {
   const mes = (document.getElementById('dmMes') || {}).value || '', area = (document.getElementById('dmArea') || {}).value || '';
   // "Todas" son las dos de Argentina: España tiene lo suyo.
   // Sin la dispo de acreditaciones del mes: esa va por su lado ("Qué dispo": Acreditaciones).
-  return convs.filter(c => !c.archivada && !(esGeneral(c) && /acreditaciones/i.test(c.nombre || '')) && (area ? c.area === area || c.area === 'ambas' : c.area !== 'espana') && dmMesDe(c).includes(mes))
+  return convs.filter(c => !c.archivada && !tipoDeGeneral(c) && (area ? c.area === area || c.area === 'ambas' : c.area !== 'espana') && dmMesDe(c).includes(mes))
     .map(c => ({ c, dias: slotsDe(c).filter(s => String(s.fecha || '').startsWith(mes)) }))
     .sort((a, b) => String(a.dias[0].fecha).localeCompare(String(b.dias[0].fecha)));
 }
 function dmLink() {
   const mes = document.getElementById('dmMes').value, area = document.getElementById('dmArea').value;
   if (dmEsAcr()) { const g = dmAcrGeneral(mes); return g ? location.origin + '/disponibilidad?conv=' + g.id : ''; }
+  if (dmEsSrv()) { const g = dmSrvGeneral(mes); return g ? location.origin + '/disponibilidad?conv=' + g.id : ''; }
   return location.origin + '/disponibilidad?mes=' + mes + (area ? '&area=' + area : '');
 }
 // ── LA DISPO DE ACREDITACIONES DEL MES (30-nov, paso 1 del video de RR. HH.) ──
@@ -17143,12 +17234,16 @@ function dmLink() {
 // marcó ese día y esa franja aparece en "Con dispo ese día y franja". En el celular sale "Hola, Abril / Tu dispo de
 // diciembre" (disponibilidad.html).
 const dmEsAcr = () => ((document.getElementById('dmTipo') || {}).value || '') === 'acr', dmAcrContados = new Set();
-function dmCambiarTipo() { if (dmEsAcr()) document.getElementById('dmArea').value = 'externos'; renderDispMes(); }
+const dmEsSrv = () => ((document.getElementById('dmTipo') || {}).value || '') === 'srv';
+function dmCambiarTipo() { if (dmEsAcr() || dmEsSrv()) document.getElementById('dmArea').value = 'externos'; renderDispMes(); }
 function dmAcrGeneral(mes) { return convs.find(c => !c.archivada && esGeneral(c) && /acreditaciones/i.test(c.nombre || '') && slotsDe(c).some(s => String(s.fecha || '').startsWith(mes))) || null; }
 // Los días: los de los eventos de Externos de ese mes; si todavía no hay ninguno, todos los del mes.
-function dmAcrDias(mes) {
+function dmAcrDias(mes) { return dmDiasDeTipo(mes, 'acreditaciones'); }
+function dmSrvDias(mes) { return dmDiasDeTipo(mes, 'servicios'); }
+function dmSrvGeneral(mes) { return convs.find(c => !c.archivada && tipoDeGeneral(c) === 'servicios' && slotsDe(c).some(s => String(s.fecha || '').startsWith(mes))) || null; }
+function dmDiasDeTipo(mes, tipo) {
   const ds = new Set();
-  convs.filter(c => !c.archivada && !esGeneral(c) && (c.area === 'externos' || c.area === 'ambas')).forEach(c => slotsDe(c).forEach(s => { if (String(s.fecha || '').startsWith(mes)) ds.add(s.fecha); }));
+  convs.filter(c => !c.archivada && esEventoExt(c) && tipoDispoDe(c) === tipo).forEach(c => slotsDe(c).forEach(s => { if (String(s.fecha || '').startsWith(mes)) ds.add(s.fecha); }));
   if (!ds.size) { const [y, m] = mes.split('-').map(Number); for (let d = new Date(y, m - 1, 1, 12); d.getMonth() === m - 1; d.setDate(d.getDate() + 1)) ds.add(isoDe(d)); }
   return [...ds].sort();
 }
@@ -17173,6 +17268,42 @@ async function acrArmar(mes, callado) {
   if (!callado) toast(!g ? '✓ Dispo de acreditaciones armada: ' + dias.length + ' días' : nuevos ? '✓ Se sumaron ' + Math.round(nuevos / 3) + ' días' : 'Ya estaban todos los días');
   return { g: g || nueva, nuevos, nueva: !g };
 }
+async function srvArmar(mes, callado) {
+  const g = dmSrvGeneral(mes), dias = dmSrvDias(mes), ts = g ? tgTurnos(g).slice() : [];
+  let nuevos = 0;
+  dias.forEach(f => { if (!ts.some(t => t.fecha === f)) { ts.push({ id: uid(), fecha: f, horario: '' }); nuevos++; } });
+  if (g && !nuevos && g.disp_abierta) return { g, nuevos: 0, nueva: false };
+  ts.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const fecha = [...new Set(ts.map(t => t.fecha))].join(',');
+  let nueva = null;
+  try {
+    if (g) { await sbUpdate('convocatorias', g.id, { turnos: ts, fecha, disp_abierta: true }); Object.assign(g, { turnos: ts, fecha, disp_abierta: true }); }
+    else {
+      const d = { id: uid(), nombre: 'Disponibilidad general · Servicios · ' + dmNombreMes(mes), fecha, area: 'externos', descripcion: 'La dispo del mes para los servicios de Externos (hidratación, boletería y los demás): cada día con eventos.', horario: null, turnos: ts, venue: null, remuneracion: null, fecha_limite: null, link_whatsapp: null, contratos_habilitados: false, disp_abierta: true };
+      if (convs.some(x => 'disp_general' in x)) d.disp_general = true;
+      await sbUpsert('convocatorias', d); nueva = Object.assign({}, d, { puestos: [] }); convs.push(nueva);
+    }
+  } catch (_) { return null; }
+  if (!callado) toast(!g ? '✓ Dispo de servicios armada: ' + dias.length + ' días' : nuevos ? '✓ Se sumaron ' + nuevos + ' días' : 'Ya estaban todos los días');
+  return { g: g || nueva, nuevos, nueva: !g };
+}
+// Al guardar un evento de Externos (2-dic): la general de su tipo (servicios o acreditaciones) de cada mes del evento se
+// arma sola o suma los días nuevos. Sólo los meses que vienen (editar un evento viejo no arma nada).
+async function dispoSeguirEvento(d) {
+  const c = convs.find(x => x.id === (d && d.id)) || d;
+  if (!esEventoExt(c)) return;
+  const tipo = tipoDispoDe(c), hoyMes = hoyLocalISO().slice(0, 7), acr = tipo === 'acreditaciones';
+  const meses = [...new Set(slotsDe(c).map(s => String(s.fecha || '').slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m) && m >= hoyMes))].sort();
+  for (const mes of meses) {
+    const r = await (acr ? acrArmar(mes, true) : srvArmar(mes, true)); if (!r) continue;
+    const n = acr ? Math.round(r.nuevos / 3) : r.nuevos, cual = acr ? 'acreditaciones' : 'servicios';
+    if (r.nueva) toast('Se armó sola la dispo de ' + cual + ' de ' + dmNombreMes(mes) + ' (' + n + ' día' + (n === 1 ? '' : 's') + '): mandá el link desde Convocatorias › Disponibilidades');
+    else if (n) toast('La dispo de ' + cual + ' de ' + dmNombreMes(mes) + ' sumó ' + n + ' día' + (n === 1 ? '' : 's') + ' nuevo' + (n === 1 ? '' : 's'));
+  }
+  try { renderCvList(); } catch (_) {}
+}
+async function cvDispArmar(tipo, mes) { const r = tipo === 'acreditaciones' ? await acrArmar(mes) : await srvArmar(mes); if (r) renderCvList(); }
+async function dmSrvArmar() { const mes = document.getElementById('dmMes').value; if (!mes) return; if (await srvArmar(mes)) { renderDispMes(); try { renderCvList(); } catch (_) {} } }
 async function dmAcrArmar() {
   const mes = document.getElementById('dmMes').value; if (!mes) return;
   if (await acrArmar(mes)) { renderDispMes(); try { renderCvList(); } catch (_) {} }
@@ -17206,6 +17337,18 @@ function dmAcrHTML(mes) {
   h += `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:#374151">${nDias} días con Mañana, Tarde y Noche <span class="disp-estado ${g.disp_abierta ? 'abierta' : 'cerrada'}">${g.disp_abierta ? 'Abierta' : 'Cerrada'}</span>${n != null ? '<span style="color:#6b7280">' + n + (n === 1 ? ' anotado' : ' anotados') + '</span>' : ''}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${faltan.length ? `<button class="btn btn-sec btn-sm" onclick="dmAcrArmar()" title="Días de eventos de Externos que se cargaron después">Sumar ${faltan.length === 1 ? 'el día nuevo' : 'los ' + faltan.length + ' días nuevos'}</button>` : ''}${g.disp_abierta ? '' : `<button class="btn btn-primary btn-sm" onclick="dmAcrAbrir('${g.id}')">Abrir la ronda</button>`}<button class="btn btn-sec btn-sm" onclick="closeM('mDispMes');dispsVer('${g.id}')">Ver anotados</button></div>`;
   if (n == null && !dmAcrContados.has(g.id)) { dmAcrContados.add(g.id); cargarConteosDisp([g.id]).then(() => { if (document.getElementById('mDispMes').style.display !== 'none' && dmEsAcr()) renderDispMes(); }); }
+  return h + titulo('2 · El link y el mensaje para el canal de difusión') + dmLinkHTML() + titulo('3 · Mandarlo por mail') + dmMailHTML();
+}
+function dmSrvHTML(mes) {
+  const g = dmSrvGeneral(mes), dias = dmSrvDias(mes), titulo = t => `<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#9ca3af;margin:18px 0 8px">${t}</div>`;
+  const deEventos = convs.some(c => !c.archivada && esEventoExt(c) && tipoDispoDe(c) === 'servicios' && slotsDe(c).some(s => String(s.fecha || '').startsWith(mes)));
+  let h = titulo('1 · La dispo de servicios de ' + e(dmNombreMes(mes))).replace('margin:18px', 'margin:6px');
+  if (!g) return h + `<div style="font-size:13px;color:#374151;line-height:1.5">Todavía no está armada. Va con ${dias.length} días (${deEventos ? 'los días con eventos de servicios de Externos' : 'todos los días del mes: todavía no hay eventos de servicios'}): cada uno la marca una sola vez para todo el mes. Después, en cada evento de servicios, aparece en Disponibilidad, Agregar personas y Turnos.</div>
+    <button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="dmSrvArmar()">Armarla</button>`;
+  const nDias = new Set(slotsDe(g).map(s => s.fecha)).size, faltan = dias.filter(x => !slotsDe(g).some(s => s.fecha === x)), n = dispConteos.get(g.id);
+  h += `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:#374151">${nDias} días <span class="disp-estado ${g.disp_abierta ? 'abierta' : 'cerrada'}">${g.disp_abierta ? 'Abierta' : 'Cerrada'}</span>${n != null ? '<span style="color:#6b7280">' + n + (n === 1 ? ' anotado' : ' anotados') + '</span>' : ''}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${faltan.length ? `<button class="btn btn-sec btn-sm" onclick="dmSrvArmar()" title="Días de eventos de servicios que se cargaron después">Sumar ${faltan.length === 1 ? 'el día nuevo' : 'los ' + faltan.length + ' días nuevos'}</button>` : ''}${g.disp_abierta ? '' : `<button class="btn btn-primary btn-sm" onclick="dmAcrAbrir('${g.id}')">Abrir la ronda</button>`}<button class="btn btn-sec btn-sm" onclick="closeM('mDispMes');dispsVer('${g.id}')">Ver anotados</button></div>`;
+  if (n == null && !dmAcrContados.has(g.id)) { dmAcrContados.add(g.id); cargarConteosDisp([g.id]).then(() => { if (document.getElementById('mDispMes').style.display !== 'none' && dmEsSrv()) renderDispMes(); }); }
   return h + titulo('2 · El link y el mensaje para el canal de difusión') + dmLinkHTML() + titulo('3 · Mandarlo por mail') + dmMailHTML();
 }
 function dmNombreMes(m) { try { return new Date(m + '-01T00:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); } catch (_) { return m; } }
@@ -17331,6 +17474,7 @@ async function borrarGrupo() {
 }
 function dmMensaje() {
   const evs = dmEventos(), mes = dmNombreMes(document.getElementById('dmMes').value);
+  if (dmEsSrv()) return `📅 Disponibilidad de servicios de ${mes}\n\nMarcá qué días podés trabajar en los servicios (hidratación, boletería y los demás), una sola vez para todo el mes:\n${dmLink()}\n\nRR. HH. elige y te avisa para confirmar.`;
   if (dmEsAcr()) return `📅 Dispo de acreditaciones de ${mes}\n\nMarcá qué días y turnos podés trabajar (mañana, tarde o noche), una sola vez para todos los eventos del mes:\n${dmLink()}\n\nRR. HH. elige y te avisa el turno para confirmar.`;
   return `📅 Disponibilidad de ${mes}\n\nMarcá qué días podés trabajar en los eventos de ${mes.split(' ')[0]}:\n${dmLink()}\n\n`
     + evs.map(x => `• ${x.c.nombre} — ${x.dias.map(d => fechaDMA(d.fecha).slice(0, 5)).join(', ')}`).join('\n')
@@ -17374,11 +17518,13 @@ function renderDisps() {
 }
 // Ver anotados: entra a la convocatoria y abre su disponibilidad (ahí se eligen y se suman a un puesto).
 function dispsVer(id) { closeM('mDisps'); openDetail(id); openDispAdmin(); }
-function openDispMes(mes) {
+function openDispMes(mes, tipo) {
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1);   // el mes que viene
   document.getElementById('dmMes').value = mes || (d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
   const area = document.getElementById('dmArea');
   if (mes && area && [...area.options].some(o => o.value === cvArea)) area.value = cvArea;
+  const t = tipo != null ? tipo : (mes && cvArea === 'externos' ? 'srv' : null);
+  if (t != null) { document.getElementById('dmTipo').value = t; if (t) area.value = 'externos'; }
   showM('mDispMes'); renderDispMes();
 }
 // ── LOS EVENTOS DEL GOOGLE CALENDAR (los del Arena y los de Externos) ──
@@ -17446,6 +17592,7 @@ function renderDispMes() {
   const cuerpo = document.getElementById('dmBody'); if (!cuerpo) return;
   if (!mes) { cuerpo.innerHTML = ''; return; }
   if (dmEsAcr()) { cuerpo.innerHTML = dmAcrHTML(mes); dmContar(); return; }
+  if (dmEsSrv()) { cuerpo.innerHTML = dmSrvHTML(mes); dmContar(); return; }
   if (dmCal.mes !== mes) dmCargarCalendario(mes);
   if (!evs.length) { cuerpo.innerHTML = dmCalendarioHTML(mes) + `<div class="empty">No hay convocatorias con fechas en ${e(dmNombreMes(mes))} para esta área.</div>`; return; }
   const cerradas = evs.filter(x => !x.c.disp_abierta).length;
@@ -17500,19 +17647,19 @@ async function dmAbrirRondas() {
 let dmRestantes = [];
 async function dmMandar(restantes) {
   const dest = Array.isArray(restantes) ? restantes : dmDestinatarios(), mes = document.getElementById('dmMes').value; if (!dest.length) return;
-  const acr = dmEsAcr(), acrG = acr ? dmAcrGeneral(mes) : null;
-  if (acr && !acrG) { toast('Primero armá la dispo de acreditaciones del mes'); return; }
-  if (acr && !acrG.disp_abierta) { toast('Primero abrí la ronda: si no, el link no acepta respuestas'); return; }
-  if (!acr && dmEventos().some(x => !x.c.disp_abierta)) { toast('Primero abrí la ronda de todas: si no, esos eventos no salen en el link'); return; }
-  if (!confirm(`¿Mandar el link de la ${acr ? 'dispo de acreditaciones' : 'disponibilidad'} de ${dmNombreMes(mes)} a ${dest.length} persona(s)?`)) return;
+  const acr = dmEsAcr(), srv = dmEsSrv(), acrG = acr ? dmAcrGeneral(mes) : srv ? dmSrvGeneral(mes) : null;
+  if ((acr || srv) && !acrG) { toast('Primero armá la dispo de ' + (acr ? 'acreditaciones' : 'servicios') + ' del mes'); return; }
+  if ((acr || srv) && !acrG.disp_abierta) { toast('Primero abrí la ronda: si no, el link no acepta respuestas'); return; }
+  if (!acr && !srv && dmEventos().some(x => !x.c.disp_abierta)) { toast('Primero abrí la ronda de todas: si no, esos eventos no salen en el link'); return; }
+  if (!confirm(`¿Mandar el link de la ${acr ? 'dispo de acreditaciones' : srv ? 'dispo de servicios' : 'disponibilidad'} de ${dmNombreMes(mes)} a ${dest.length} persona(s)?`)) return;
   const btn = document.getElementById('dmMandarBtn'), cuantos = document.getElementById('dmCuantos'); btn.disabled = true;
-  const asunto = acr ? `Dispo de acreditaciones de ${dmNombreMes(mes)} — Show Business Solutions` : `Disponibilidad de ${dmNombreMes(mes)} — Show Business Solutions`;
+  const asunto = acr ? `Dispo de acreditaciones de ${dmNombreMes(mes)} — Show Business Solutions` : srv ? `Disponibilidad de servicios de ${dmNombreMes(mes)} — Show Business Solutions` : `Disponibilidad de ${dmNombreMes(mes)} — Show Business Solutions`;
   let ok = 0, mal = 0, tope = null, cortadoEn = -1;
   for (let i = 0; i < dest.length; i++) {
     const p = dest[i];
     cuantos.textContent = `Mandando ${i + 1} de ${dest.length}…`;
     const areaMail = document.getElementById('dmArea').value || p.area, from = areaMail === 'movistar_arena' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
-    const texto = acr ? `Hola ${String(p.nombre || '').trim().split(/\s+/)[0] || ''}:\n\nYa está abierta la dispo de acreditaciones de ${dmNombreMes(mes)}. Marcá qué días y turnos podés (mañana, tarde o noche), una sola vez para todos los eventos del mes:\n${dmLink()}\n\nRR. HH. elige y te avisa el turno para confirmar.\n\nShow Business Solutions` : `Hola ${String(p.nombre || '').trim().split(/\s+/)[0] || ''}:\n\nYa está abierta la disponibilidad de ${dmNombreMes(mes)}. Marcá qué días podés trabajar en este link (se completa con tu CUIL):\n${dmLink()}\n\n`
+    const texto = srv ? `Hola ${String(p.nombre || '').trim().split(/\s+/)[0] || ''}:\n\nYa está abierta la disponibilidad de servicios de ${dmNombreMes(mes)}. Marcá qué días podés trabajar (hidratación, boletería y los demás servicios), una sola vez para todo el mes:\n${dmLink()}\n\nRR. HH. elige y te avisa para confirmar.\n\nShow Business Solutions` : acr ? `Hola ${String(p.nombre || '').trim().split(/\s+/)[0] || ''}:\n\nYa está abierta la dispo de acreditaciones de ${dmNombreMes(mes)}. Marcá qué días y turnos podés (mañana, tarde o noche), una sola vez para todos los eventos del mes:\n${dmLink()}\n\nRR. HH. elige y te avisa el turno para confirmar.\n\nShow Business Solutions` : `Hola ${String(p.nombre || '').trim().split(/\s+/)[0] || ''}:\n\nYa está abierta la disponibilidad de ${dmNombreMes(mes)}. Marcá qué días podés trabajar en este link (se completa con tu CUIL):\n${dmLink()}\n\n`
       + dmEventos().map(x => `• ${x.c.nombre} — ${x.dias.map(d => fechaDMA(d.fecha).slice(0, 5)).join(', ')}`).join('\n') + '\n\nSi te seleccionan, te llega la confirmación.\n\nShow Business Solutions';
     try {
       const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
