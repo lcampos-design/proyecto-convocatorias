@@ -312,15 +312,30 @@ export function cuilesACorregir(filas, personas, ctx) {
   }
   return out;
 }
+// ¿El documento de la ficha se parece al de la planilla? Un número de menos o de más, dos distintos (o dos al revés),
+// otro prefijo o dígito verificador, o el DNI solo. Si no se parece en nada, es otra persona aunque se llame igual
+// (1-dic: "Díaz Díaz" con el CUIL incompleto le mandó el contrato a "Ruiz Díaz", que tiene otro CUIL).
+export function docParecido(a, b) {
+  a = String(a || '').replace(/\D/g, ''); b = String(b || '').replace(/\D/g, '');
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const na = nucleoDe(a), nb = nucleoDe(b);
+  if (na && nb && na === nb) return true;
+  if (a.length === b.length) { let dif = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) dif++; if (dif <= 2) return true; }
+  if (Math.abs(a.length - b.length) === 1) { const [l, s] = a.length > b.length ? [a, b] : [b, a]; for (let i = 0; i < l.length; i++) if (l.slice(0, i) + l.slice(i + 1) === s) return true; }
+  return false;
+}
 export function elegirPorNombre(cands, fila) {
   const ap = palabrasDe(fila.apellido), nom = palabrasDe(fila.nombre)[0];
   if (!ap.length || !nom) return null;
   // Con un CUIL válido en la planilla, quien tenga otro DNI es otra persona con el mismo nombre (13-nov: un
   // contrato le llegó a una homónima de la nómina): por el nombre sólo se busca si el CUIL está mal escrito.
   const nPlanilla = cuilValido(fila.cuil) ? nucleoDe(fila.cuil) : '';
-  const coincide = c => { const t = new Set(palabrasDe(c.nombre)); return ap.every(w => t.has(w)) && t.has(nom); };
+  // Cada palabra del apellido tiene que estar las veces que aparece ("Díaz Díaz" no es "Ruiz Díaz"), y el primer nombre.
+  const cuenta = ws => ws.reduce((m, w) => m.set(w, (m.get(w) || 0) + 1), new Map());
+  const coincide = c => { const t = cuenta(palabrasDe(c.nombre)); return [...cuenta(ap)].every(([w, n]) => (t.get(w) || 0) >= n) && t.has(nom); };
   for (const fuente of ['nomina', 'inscripcion']) {
-    const l = (cands || []).filter(c => c.fuente === fuente && c.nucleo && coincide(c) && (!nPlanilla || c.nucleo === nPlanilla));
+    const l = (cands || []).filter(c => c.fuente === fuente && c.nucleo && coincide(c) && (!nPlanilla || c.nucleo === nPlanilla) && docParecido(fila.cuil, c.cuit || c.nucleo));
     if (!l.length) continue;
     if (new Set(l.map(c => c.nucleo)).size > 1) return { ambigua: true, nombre: l[0].nombre, porNombre: true };
     return Object.assign({}, l.slice().sort((a, b) => (b.email ? 1 : 0) - (a.email ? 1 : 0))[0], { como: 'nombre' });
@@ -649,6 +664,15 @@ export default async function handler(req, res) {
     registro.push({ fila, resultado, detalle, persona: personas.get(fila.cuil), contratoId });
   }
 
+  // Las filas que ya no están en la planilla con ese CUIL (se corrigió el número o se borró la fila) quedan como
+  // "fila_borrada" y dejan de figurar entre lo que hay que corregir (1-dic: la fila con el CUIL incompleto de una
+  // persona seguía en "Dos documentos: revisar" después de corregirlo). Los contratos no se tocan.
+  const borradas = filasBorradas(filas, antes);
+  if (borradas.length) {
+    const cuerpoB = borradas.map(x => ({ fecha, cuil: x.cuil, marca: null, resultado: 'fila_borrada', detalle: 'Ya no está en la planilla con ese CUIL (se corrigió el número o se borró la fila)', actualizado: ahora() }));
+    if (conArea) await sbFetch(servicio, 'planilla_presentes?on_conflict=area,fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: cuerpoB.map(x => Object.assign({ area }, x)) });
+    else await sbFetch(servicio, 'planilla_presentes?on_conflict=fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: cuerpoB });
+  }
   // Lo que pasó con cada fila, para el panel.
   if (registro.length) {
     const filasReg = registro.map(({ fila, resultado, detalle, persona, contratoId }) => ({
@@ -659,5 +683,12 @@ export default async function handler(req, res) {
     if (conArea) await sbFetch(servicio, 'planilla_presentes?on_conflict=area,fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: filasReg.map(x => Object.assign({ area }, x)) });
     else await sbFetch(servicio, 'planilla_presentes?on_conflict=fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: filasReg });
   }
-  return res.status(200).json(Object.assign({ ok: true, fecha, show: show || (conv && conv.nombre) || '', filas: filas.length }, cuenta, { cuiles: cuilesACorregir(filas, personas, ctx) }));
+  return res.status(200).json(Object.assign({ ok: true, fecha, show: show || (conv && conv.nombre) || '', filas: filas.length }, cuenta, { borradas: borradas.length, cuiles: cuilesACorregir(filas, personas, ctx) }));
+}
+// Las filas registradas de esa fecha que ya no vienen en la planilla. Sólo si el script mandó la planilla entera
+// (al menos la mitad de lo que había): una lectura a medias no tiene que dar de baja a nadie.
+export function filasBorradas(filas, antes) {
+  const ahora = new Set((filas || []).map(f => f.cuil));
+  if (!filas || !filas.length || filas.length * 2 < antes.size) return [];
+  return [...antes.values()].filter(x => !ahora.has(x.cuil) && x.resultado !== 'fila_borrada');
 }
