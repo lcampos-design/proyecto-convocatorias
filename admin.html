@@ -1301,6 +1301,7 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .tg-tabla.liq tr.tot td{font-weight:700;border-bottom:none}
 .tg-tabla.liq .tg-gris{font-size:inherit}
 .liq-ayuda{font-size:12.5px;color:var(--r-muted);margin:0 0 12px;line-height:1.5}
+.liq-sel{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin:0 0 10px}
 #mLiq .tg-tabla td{padding:10px 12px}
 .tg-p{width:34px;height:30px;border-radius:7px;border:1.5px solid #6B7280;background:#fff;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit;color:#3F3F46}
 .tg-p:hover{border-color:var(--tg-azul)}
@@ -2164,6 +2165,7 @@ tr:hover td{background:#f9f9fb}
       <option value="firmado">Firmados</option><option value="anulado">Anulados</option>
     </select>
     <button class="btn btn-sec btn-sm" id="btnCtZip" onclick="bajarContratosZip()" title="Baja en un solo archivo los contratos firmados que estás viendo">↓ Bajar los firmados</button>
+    <button class="btn btn-sec btn-sm" onclick="openLiqQuincena()" title="Lo que cobra cada persona en la quincena según los contratos que salieron, con el CBU: el Excel para liquidar">↓ Liquidación de la quincena</button>
     <button class="btn btn-sec btn-sm" onclick="openPlantilla()" title="El texto legal del contrato">Modelo de contrato</button>
     <button class="btn btn-sec btn-sm" onclick="openDocsFirma()" title="Constancias, planillas: lo que algunas personas firman además del contrato">Documentos para firmar</button>
   </div>
@@ -5956,19 +5958,22 @@ function armarHoja(libro, h, nombre, idLogo) {
   const fuente = extra => Object.assign({ name: EXCEL_FUENTE, size: 10, color: { argb: 'FF000000' } }, extra || {});
   const borde = { style: 'thin', color: { argb: 'FFE5E7EB' } };
 
-  // Arriba: el logo, el título y de dónde salió.
-  hoja.getRow(1).height = 26; hoja.getRow(2).height = 18; hoja.getRow(3).height = 8; hoja.getRow(4).height = 8;
-  if (idLogo !== null) hoja.addImage(idLogo, { tl: { col: 0.15, row: 0.1 }, ext: { width: 46, height: 46 } });
-  const t = hoja.getCell(1, 2); t.value = h.titulo || nombre; t.font = fuente({ size: 14, bold: true, color: { argb: 'FF' + EXCEL_NEGRO } }); t.alignment = { vertical: 'middle' };
-  const hoy = new Date();
-  const st = hoja.getCell(2, 2); st.value = (h.subtitulo ? h.subtitulo + ' · ' : '') + 'Show Business Solutions · ' + String(hoy.getDate()).padStart(2, '0') + '/' + String(hoy.getMonth() + 1).padStart(2, '0') + '/' + hoy.getFullYear();
-  st.font = fuente({ size: 9, color: { argb: 'FF6B7280' } }); st.alignment = { vertical: 'top' };
+  // Arriba: el logo, el título y de dónde salió (salvo que la hoja pida la cabecera en la fila 1: h.sinArriba).
+  const arriba = h.sinArriba ? 0 : EXCEL_ARRIBA;
+  if (!h.sinArriba) {
+    hoja.getRow(1).height = 26; hoja.getRow(2).height = 18; hoja.getRow(3).height = 8; hoja.getRow(4).height = 8;
+    if (idLogo !== null) hoja.addImage(idLogo, { tl: { col: 0.15, row: 0.1 }, ext: { width: 46, height: 46 } });
+    const t = hoja.getCell(1, 2); t.value = h.titulo || nombre; t.font = fuente({ size: 14, bold: true, color: { argb: 'FF' + EXCEL_NEGRO } }); t.alignment = { vertical: 'middle' };
+    const hoy = new Date();
+    const st = hoja.getCell(2, 2); st.value = (h.subtitulo ? h.subtitulo + ' · ' : '') + 'Show Business Solutions · ' + String(hoy.getDate()).padStart(2, '0') + '/' + String(hoy.getMonth() + 1).padStart(2, '0') + '/' + hoy.getFullYear();
+    st.font = fuente({ size: 9, color: { argb: 'FF6B7280' } }); st.alignment = { vertical: 'top' };
+  }
 
   // Los datos.
   const cabeceras = new Set(h.cabeceras || [0]);
   const negritas = new Set(h.negritas || []);
   filas.forEach((f, i) => {
-    const fila = hoja.getRow(EXCEL_ARRIBA + 1 + i);
+    const fila = hoja.getRow(arriba + 1 + i);
     const vacia = !f.some(v => v !== '');
     if (vacia) { fila.height = 8; return; }
     const esCab = cabeceras.has(i);
@@ -5977,6 +5982,8 @@ function armarHoja(libro, h, nombre, idLogo) {
     for (let j = 0; j < f.length; j++) {
       const c = fila.getCell(j + 1);
       c.value = f[j];
+      // El formato de la columna (h.formatos[j], p. ej. moneda), sólo en los números.
+      if (!esCab && h.formatos && h.formatos[j] && typeof f[j] === 'number') c.numFmt = h.formatos[j];
       if (esCab) {
         c.font = fuente({ bold: true, color: { argb: 'FFFFFFFF' } });
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + EXCEL_NEGRO } };
@@ -6002,7 +6009,7 @@ function armarHoja(libro, h, nombre, idLogo) {
   // La primera cabecera queda fija al bajar y con filtro, si es la primera fila
   // (en las planillas por sector hay varias y ahí no tiene sentido).
   if (cabeceras.has(0) && cabeceras.size === 1 && texto.length > 1) {
-    const filaCab = EXCEL_ARRIBA + 1;
+    const filaCab = arriba + 1;
     hoja.views = [{ showGridLines: false, state: 'frozen', ySplit: filaCab }];
     hoja.autoFilter = { from: { row: filaCab, column: 1 }, to: { row: filaCab + texto.length - 1, column: ancho } };
   }
@@ -12137,19 +12144,63 @@ async function tgRefrescarContratos(postId) {
 // contrato, que se pueda descargar un excel de eso") ──
 // Para cualquier evento: cada contrato que salió (sin los anulados) es una jornada con su monto. Los eventos con grilla
 // de turnos la tienen en Turnos › Liquidación (por turno y presente): ahí se va directo.
-let liqConvId = null, liqContratos = [];
+let liqConvId = null, liqContratos = [], liqModo = 'evento', liqQ = '';
 const LIQ_ESTADOS = { pendiente: 'Sin enviar', enviado: 'Enviado', visto: 'Lo abrió', firmado: 'Firmado' };
+const LIQ_COLS = 'id,conv_id,persona_id,postulacion_id,puesto_id,nombre,cuil,puesto,estado,fecha_show,origen,monto_numero,fecha_firma';
+const LIQ_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+// La quincena de una fecha ("2026-11-2"), su rango y su texto ("2da quincena de Noviembre").
+const liqQDe = f => f.slice(0, 7) + '-' + (Number(f.slice(8, 10)) <= 15 ? '1' : '2');
+function liqQRango(q) {
+  const [a, m, n] = q.split('-'), ult = new Date(Number(a), Number(m), 0).getDate();
+  return { ini: a + '-' + m + '-' + (n === '1' ? '01' : '16'), fin: a + '-' + m + '-' + (n === '1' ? '15' : String(ult).padStart(2, '0')), texto: (n === '1' ? '1ra' : '2da') + ' quincena de ' + LIQ_MESES[Number(m) - 1] };
+}
+// Para un evento: la quincena de sus jornadas; si cruza, el mes (o los meses).
+function liqQuincenaTexto(fechas) {
+  const qs = [...new Set(fechas.map(liqQDe))];
+  if (qs.length === 1) return liqQRango(qs[0]).texto;
+  return [...new Set(fechas.map(f => LIQ_MESES[Number(f.slice(5, 7)) - 1]))].join(' y ');
+}
+// Las últimas quincenas para elegir (la que corre y las siete anteriores).
+function liqQuincenas() {
+  const out = []; let d = new Date(hoyLocalISO() + 'T12:00:00');
+  for (let i = 0; i < 8; i++) { const iso = d.toISOString().slice(0, 10); out.push(liqQDe(iso)); d = new Date(d.getTime() - (Number(iso.slice(8, 10)) <= 15 ? Number(iso.slice(8, 10)) : Number(iso.slice(8, 10)) - 15) * 864e5); }
+  return [...new Set(out)];
+}
+// El show de una jornada, como en la planilla de liquidaciones: el nombre y, si el evento tiene varias fechas, cuál es.
+function liqShowDe(k) {
+  const c = convs.find(x => x.id === k.conv_id); if (!c) return '';
+  const nombre = String(c.nombre || '').split(' — ')[0].trim(), fs = convFechasArr(c).slice().sort(), i = fs.indexOf(k.fecha_show);
+  return fs.length > 1 && i >= 0 ? nombre + ' ' + (i + 1) : nombre;
+}
 async function openLiquidacion() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   if (tgEsGrilla(c)) { await openTurnosAcr(); tgIrA('liquidacion'); return; }
-  liqConvId = c.id; liqContratos = [];
+  liqModo = 'evento'; liqConvId = c.id; liqContratos = [];
   document.getElementById('liqTitle').textContent = String(c.nombre || '').split(' — ')[0] + ' · Liquidación';
   document.getElementById('liqBody').innerHTML = '<div class="empty">Cargando…</div>';
   showM('mLiq');
-  const { data, error } = await sb.from('contratos').select('id,persona_id,postulacion_id,puesto_id,nombre,cuil,puesto,estado,fecha_show,origen,monto_numero,fecha_firma').eq('conv_id', c.id).neq('estado', 'anulado').order('fecha_show').range(0, 1999);
+  const { data, error } = await sb.from('contratos').select(LIQ_COLS).eq('conv_id', c.id).neq('estado', 'anulado').order('fecha_show').range(0, 1999);
   if (error) { document.getElementById('liqBody').innerHTML = '<div class="empty">No se pudieron leer los contratos: ' + e(error.message || '') + '</div>'; return; }
   liqContratos = (data || []).filter(k => k.estado !== 'anulado');
   document.getElementById('liqBody').innerHTML = liquidacionHTML(c);
+}
+// La liquidación de la quincena (Contratos › un área): todos los contratos que salieron con fecha en la quincena.
+async function openLiqQuincena(q) {
+  liqModo = 'quincena'; liqConvId = null; liqContratos = [];
+  if (!ctArea) ctArea = 'arena';
+  if (q) liqQ = q;
+  if (!liqQ) { const hoy = hoyLocalISO(), d = Number(hoy.slice(8, 10)); liqQ = liqQuincenas()[d <= 15 ? 1 : 1] || liqQDe(hoy); }   // la anterior a la que corre
+  const r = liqQRango(liqQ), area = (CT_AREAS.find(x => x[0] === ctArea) || CT_AREAS[0])[1];
+  document.getElementById('liqTitle').textContent = area + ' · Liquidación · ' + r.texto;
+  document.getElementById('liqBody').innerHTML = '<div class="empty">Cargando…</div>';
+  showM('mLiq');
+  const rc = await traerEnTandas((a, b) => sb.from('contratos').select(LIQ_COLS).gte('fecha_show', r.ini).lte('fecha_show', r.fin).neq('estado', 'anulado').order('fecha_show').order('id').range(a, b), 'liq_quincena');
+  if (rc.error && !(rc.data || []).length) { document.getElementById('liqBody').innerHTML = '<div class="empty">No se pudieron leer los contratos: ' + e(rc.error.message || '') + '</div>'; return; }
+  liqContratos = (rc.data || []).filter(k => k.estado !== 'anulado' && ctEnArea(k, ctArea));
+  document.getElementById('liqBody').innerHTML = liquidacionHTML(null);
+}
+function liqSelectorHTML() {
+  return `<div class="liq-sel">Quincena <select class="filt" onchange="openLiqQuincena(this.value)">${liqQuincenas().map(q => `<option value="${q}"${q === liqQ ? ' selected' : ''}>${e(liqQRango(q).texto)} ${q.slice(0, 4)}</option>`).join('')}</select></div>`;
 }
 // Una fila por persona: cuántos contratos (jornadas), cuántos firmó y la suma de los montos de sus contratos.
 function liqFilas() {
@@ -12169,24 +12220,31 @@ function liqFilas() {
 function liquidacionHTML(c) {
   const filas = liqFilas(), total = filas.reduce((s, r) => s + r.total, 0), nC = filas.reduce((s, r) => s + r.contratos, 0), nF = filas.reduce((s, r) => s + r.firmados, 0);
   const fechas = [...new Set(liqContratos.map(k => k.fecha_show).filter(Boolean))].sort();
-  const ayuda = `<div class="liq-ayuda">Según los contratos que salieron para este evento (sin los anulados): cada jornada vale lo que dice su contrato.${fechas.length ? ' Fechas: ' + fechas.map(f => e(fechaDMA(f))).join(', ') + '.' : ''}${filas.some(r => r.sinMonto) ? ' <b>*</b> Algún contrato no tiene monto.' : ''}</div>`;
-  if (!filas.length) return ayuda + '<div class="empty">Todavía no salió ningún contrato de este evento.</div>';
+  const shows = liqModo === 'quincena' ? [...new Set(liqContratos.map(k => String(((convs.find(x => x.id === k.conv_id) || {}).nombre) || '').split(' — ')[0]).filter(Boolean))].sort() : [];
+  const ayuda = (liqModo === 'quincena' ? liqSelectorHTML() : '') + `<div class="liq-ayuda">Según los contratos que salieron ${liqModo === 'quincena' ? 'con fecha en la quincena' : 'para este evento'} (sin los anulados): cada jornada vale lo que dice su contrato.${liqModo === 'quincena' ? (shows.length ? ' Shows: ' + shows.map(e).join(', ') + '.' : '') : fechas.length ? ' Fechas: ' + fechas.map(f => e(fechaDMA(f))).join(', ') + '.' : ''}${filas.some(r => r.sinMonto) ? ' <b>*</b> Algún contrato no tiene monto.' : ''}</div>`;
+  if (!filas.length) return ayuda + '<div class="empty">' + (liqModo === 'quincena' ? 'No salió ningún contrato con fecha en esa quincena.' : 'Todavía no salió ningún contrato de este evento.') + '</div>';
   return ayuda + `<div class="tbl-wrap" style="margin:0"><table class="tg-tabla liq"><thead><tr><th>Apellido y nombre</th><th>CUIL</th><th>Puesto</th><th>Jornadas</th><th>Firmados</th><th>Total</th></tr></thead><tbody>
     ${filas.map(r => `<tr><td><b>${e(r.apNom)}</b></td><td>${e(tgCuil(r.cuil))}</td><td>${e([...r.puestos].join(' / '))}</td><td><b>${r.contratos}</b></td><td>${r.firmados}</td><td>${tgPlata(r.total)}${r.sinMonto ? ' <span class="tg-gris" title="Algún contrato no tiene monto">*</span>' : ''}</td></tr>`).join('')}
     <tr class="tot"><td>Total</td><td></td><td></td><td>${nC}</td><td>${nF}</td><td>${tgPlata(total)}</td></tr></tbody></table></div>`;
 }
-// El Excel: Resumen por persona (con el CBU) y Detalle por contrato.
+// El Excel, con el modelo de la planilla de liquidaciones (2-dic, Thomas): una fila por persona (CUIL, apellido y
+// nombre, CBU, área, quincena, jornadas totales, total) y debajo una por jornada (fecha, show, posición, monto).
 async function liqExcel() {
-  const c = convs.find(x => x.id === liqConvId); if (!c) return;
-  const filas = liqFilas(); if (!filas.length) { toast('Todavía no salió ningún contrato de este evento'); return; }
+  const c = liqModo === 'evento' ? convs.find(x => x.id === liqConvId) : null;
+  if (liqModo === 'evento' && !c) return;
+  const filas = liqFilas(); if (!filas.length) { toast(liqModo === 'quincena' ? 'No salió ningún contrato con fecha en esa quincena' : 'Todavía no salió ningún contrato de este evento'); return; }
   const banco = await cargarDatosBancarios(), cbuDe = r => { const s = banco.get(docNucleo(r.cuil)); return s ? s.cbu || '' : ''; };
-  const resumen = [['cuil', 'apellido y nombre', 'cbu', 'puesto', 'jornadas', 'firmados', 'total']].concat(filas.map(r => [tgCuil(r.cuil), r.apNom, cbuDe(r), [...r.puestos].join(' / '), r.contratos, r.firmados, r.total]));
-  resumen.push(['', 'Total', '', '', filas.reduce((s, r) => s + r.contratos, 0), filas.reduce((s, r) => s + r.firmados, 0), filas.reduce((s, r) => s + r.total, 0)]);
-  const detalle = [['cuil', 'apellido y nombre', 'cbu', 'lugar', 'fecha', 'puesto', 'monto', 'contrato']];
-  filas.forEach(r => r.detalle.forEach(k => detalle.push([tgCuil(r.cuil), r.apNom, cbuDe(r), c.venue || '', k.fecha_show || '', k.puesto || '', montoANumero(k.monto_numero) || '', LIQ_ESTADOS[k.estado] || k.estado || ''])));
-  const show = String(c.nombre || '').split(' — ')[0];
-  const archivo = 'liquidacion-' + String(c.nombre || 'evento').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.xlsx';
-  await descargarLibro(archivo, [{ nombre: 'Resumen', titulo: 'Liquidación · ' + show, subtitulo: 'Según los contratos que salieron', filas: resumen }, { nombre: 'Detalle por contrato', titulo: 'Detalle por contrato · ' + show, filas: detalle }]);
+  const area = c ? areaLargo(c.area) : (CT_AREAS.find(x => x[0] === ctArea) || CT_AREAS[0])[1];
+  const quincena = c ? liqQuincenaTexto([...new Set(liqContratos.map(k => k.fecha_show).filter(Boolean))]) : liqQRango(liqQ).texto;
+  const hoja = [['CUIL', 'Apellido y nombre', 'CBU', 'Área', 'Quincena', 'Jornadas totales', 'Total ($)', 'Fecha jornada', 'Show', 'Posición jornada', 'Monto jornada ($)']], negritas = [];
+  filas.forEach(r => {
+    negritas.push(hoja.length);
+    hoja.push([String(r.cuil || '').replace(/\D/g, ''), r.apNom.replace(',', ''), cbuDe(r), area, quincena, r.contratos, r.total, '', '', '', '']);
+    r.detalle.slice().sort((a, b) => String(a.fecha_show || '').localeCompare(String(b.fecha_show || ''))).forEach(k => hoja.push(['', '', '', '', '', '', '', fechaDMA(k.fecha_show), liqShowDe(k), k.puesto || '', montoANumero(k.monto_numero) || '']));
+  });
+  const limpio = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase();
+  const archivo = 'liquidacion-' + (c ? limpio(c.nombre || 'evento') : limpio(area) + '-' + liqQ) + '.xlsx';
+  await descargarLibro(archivo, [{ nombre: 'Liquidaciones', filas: hoja, sinArriba: true, negritas, formatos: { 6: '"$"#,##0.00', 10: '"$"#,##0.00' }, anchos: [14, 28, 26, 16, 26, 16, 14, 14, 24, 20, 18] }]);
 }
 function tgLiqFilas(c) {
   const ts = tgTurnos(c).slice().sort((a, b) => a.fecha.localeCompare(b.fecha) || tgOrdenFranja(a.franja) - tgOrdenFranja(b.franja)), porPersona = new Map();
