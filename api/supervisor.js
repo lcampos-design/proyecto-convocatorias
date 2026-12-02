@@ -27,8 +27,10 @@ const ROLES_PANEL = ['admin', 'admin_externos', 'admin_movistar'];
 // esa zona ese día. El usuario es corto ("plateabaja") y la app le agrega el dominio.
 const ZONAS = { calle: 'Calle', cortatickets: 'Cortatickets', anillo: 'Anillo', bowl: 'Bowl', platea_baja: 'Platea baja', platea_alta: 'Platea alta', vip: 'VIP', coordinador: 'Coordinador', corporativo: 'Corporativo',
   // Las de Eventos externos (2-dic, cuentas-externos.sql): pasan lista en los eventos de Externos que les asigna el panel.
-  servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones' };
-const EXTERNOS = ['servicios', 'acreditaciones', 'asistente_acreditaciones'];
+  servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones',
+  // El Corporativo de Externos, aparte del del Arena (cuentas-externos-corporativo.sql): ve todos los eventos de Externos.
+  corporativo_externos: 'Corporativo' };
+const EXTERNOS = ['servicios', 'acreditaciones', 'asistente_acreditaciones', 'corporativo_externos'];
 // Coordinador y Corporativo (cuentas-coordinador-corporativo.sql): como las de zona, pero sin un
 // sector propio; su nombre es ése solo ("Coordinador"), no "Supervisor Coordinador".
 const SIN_SECTOR = ['coordinador', 'corporativo'].concat(EXTERNOS);
@@ -184,7 +186,7 @@ export default async function handler(req, res) {
     if (!perfil.ok && !zona) perfil = await guardarFicha({ id: creado.id, nombre, rol: rolNuevo });
     if (!perfil.ok) {
       await fetch(`${SB_URL}/auth/v1/admin/users/${creado.id}`, { method: 'DELETE', headers: conServicio(servicio) }).catch(() => {});
-      return res.status(zona ? 409 : 500).json({ error: zona ? (EXTERNOS.includes(zona) ? 'Primero hay que correr cuentas-externos.sql en Supabase' : SIN_SECTOR.includes(zona) ? 'Primero hay que correr cuentas-coordinador-corporativo.sql en Supabase' : 'Primero hay que correr cuentas-zona.sql en Supabase') : 'Se creó la cuenta pero no la ficha. Se deshizo todo; probá de nuevo.' });
+      return res.status(zona ? 409 : 500).json({ error: zona ? (zona === 'corporativo_externos' ? 'Primero hay que correr cuentas-externos-corporativo.sql en Supabase' : EXTERNOS.includes(zona) ? 'Primero hay que correr cuentas-externos.sql en Supabase' : SIN_SECTOR.includes(zona) ? 'Primero hay que correr cuentas-coordinador-corporativo.sql en Supabase' : 'Primero hay que correr cuentas-zona.sql en Supabase') : 'Se creó la cuenta pero no la ficha. Se deshizo todo; probá de nuevo.' });
     }
 
     const guardada = zona ? await guardarClaveZona(servicio, zona, password, auth.user.email) : false;

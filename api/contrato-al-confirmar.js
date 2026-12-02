@@ -57,7 +57,7 @@ const SB_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS
 const ROLES_PANEL = ['admin', 'admin_movistar', 'admin_externos'];
 // Quien llama: logueado, con su ficha (rol y zona). El panel (admin) siempre; desde el 2-dic también las cuentas de
 // Eventos externos (cuentas-externos.sql), que pasan lista desde la app, pero sólo en un evento que tengan asignado.
-const ZONAS_EXTERNOS = ['servicios', 'acreditaciones', 'asistente_acreditaciones'];
+const ZONAS_EXTERNOS = ['servicios', 'acreditaciones', 'asistente_acreditaciones', 'corporativo_externos'];
 async function quienLlama(req) {
   const token = String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return null;
@@ -77,7 +77,7 @@ async function verificarAdmin(req) { const q = await quienLlama(req); return !!q
 async function puedeTurno(servicio, quien, convId) {
   if (!quien) return false;
   if (ROLES_PANEL.includes(quien.rol)) return true;
-  if (quien.rol !== 'supervisor' || !(ZONAS_EXTERNOS.includes(quien.zona) || quien.zona === 'corporativo')) return false;
+  if (quien.rol !== 'supervisor' || !ZONAS_EXTERNOS.includes(quien.zona)) return false;
   const r = await sbJson(servicio, `supervisor_convocatorias?select=conv_id&supervisor_id=eq.${quien.id}&conv_id=eq.${convId}&limit=1`);
   return r.ok && Array.isArray(r.data) && r.data.length > 0;
 }

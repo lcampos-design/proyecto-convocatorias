@@ -199,6 +199,9 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .turno-chip{display:inline-flex;align-items:center;min-height:40px;font:600 12.5px var(--inc-fuente);background:var(--tarjeta);border:0;color:var(--tinta);border-radius:999px;padding:0 14px;cursor:pointer;white-space:nowrap}
 .turno-chip.on{background:var(--tinta);color:var(--fondo)}
 #listaDias .turno-chip{min-height:36px;font-weight:700}
+.lista-area{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:16px 4px 6px;font:700 13px var(--inc-fuente);color:var(--tinta)}
+.lista-area:first-child{margin-top:4px}
+.lista-area span:last-child{font-weight:500;font-size:12px;color:var(--suave,#6b7280)}
 .turno-chip small{font-weight:500;opacity:.75;margin-left:6px}
 .lista-sector{width:100%;min-height:46px;padding:10px 12px;background:var(--fondo);border:2px solid var(--linea);border-radius:12px;font:16px var(--inc-fuente);color:var(--tinta);margin-bottom:10px}
 .lista-resumen{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
@@ -654,8 +657,19 @@ let convs = [], people = [];
 let currentConvId = null, fbPersonId = null, fbConvId = null, controlIds = null;
 let deferredInstall = null;
 
+// ── La app de Eventos externos (2-dic, Thomas: "que la URL sea distinta a la del Arena"): /externos es esta misma página,
+// con su nombre; las cuentas de Externos van solas ahí y las del Arena, a /supervisor-mobile. ──
+const SV_APP_EXT = /^\/externos(\/|$)/.test(location.pathname) || new URLSearchParams(location.search).get('app') === 'externos';
+if (SV_APP_EXT) {
+  document.title = 'Eventos externos — Show Business Solutions';
+  document.querySelectorAll('.sv-rot').forEach(el => { el.innerHTML = '<b>Eventos</b> · <span class="sv-mano">externos</span>'; });
+  const lt = document.querySelector('.login-t'); if (lt) lt.innerHTML = 'Eventos externos<span class="mano">Pasar lista</span>';
+  document.querySelectorAll('.login-y, .login-m').forEach(el => { el.style.display = 'none'; });
+  const le = document.getElementById('loginEmail'); if (le) le.placeholder = 'Ej: servicios';
+  const ht = document.querySelector('#screenHome .sec-t'); if (ht) ht.innerHTML = '<span class="mano">Tus</span>eventos';
+}
 // ── PWA Manifest ──
-const manifest = { name:'Supervisores — Show Business Solutions', short_name:'Supervisores', start_url:'.', display:'standalone', background_color:'#141414', theme_color:'#262626', icons:[{src:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="%23141414"/><text x="50" y="63" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" fill="%23ffffff">SBS</text></svg>',sizes:'192x192',type:'image/svg+xml'}] };
+const manifest = { name: SV_APP_EXT ? 'Eventos externos — Show Business Solutions' : 'Supervisores — Show Business Solutions', short_name: SV_APP_EXT ? 'Externos' : 'Supervisores', start_url:'.', display:'standalone', background_color:'#141414', theme_color:'#262626', icons:[{src:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="%23141414"/><text x="50" y="63" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="34" fill="%23ffffff">SBS</text></svg>',sizes:'192x192',type:'image/svg+xml'}] };
 const mBlob = new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'});
 document.getElementById('pwaManifest').href = URL.createObjectURL(mBlob);
 
@@ -706,13 +720,13 @@ async function initAuth() {
 // si cambia la persona, "No soy yo".
 const SV_ZONAS = { anillo: 'Anillo', bowl: 'Bowl', platea_baja: 'Platea baja', platea_alta: 'Platea alta', cortatickets: 'Cortatickets', calle: 'Calle', vip: 'VIP', coordinador: 'Coordinador', corporativo: 'Corporativo',
   // Las de Eventos externos (2-dic, cuentas-externos.sql): pasan lista en los eventos de Externos que les asigna el panel.
-  servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones' };
-const svEsExt = z => z === 'servicios' || z === 'acreditaciones' || z === 'asistente_acreditaciones';
+  servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones', corporativo_externos: 'Corporativo' };
+const svEsExt = z => z === 'servicios' || z === 'acreditaciones' || z === 'asistente_acreditaciones' || z === 'corporativo_externos';
 // Coordinador y Corporativo (cuentas-coordinador-corporativo.sql): como las de zona, pero sin un
 // sector propio: no abren en un piso, la sala arranca en "Todas las zonas" y cargan en cualquier lugar.
 const svSinSector = z => z === 'coordinador' || z === 'corporativo' || svEsExt(z);
 // Corporativo la usan todos en SBS para mirar la app por dentro: no pide nombre (lo que cargue dice "Corporativo").
-const svSinNombre = z => z === 'corporativo';
+const svSinNombre = z => z === 'corporativo' || z === 'corporativo_externos';
 const svQuienTitulo = z => z === 'coordinador' ? '¿Quién coordina hoy?' : z === 'corporativo' ? '¿Quién está en Corporativo hoy?' : svEsExt(z) ? '¿Quién es hoy el ' + SV_ZONAS[z] + '?' : '¿Quién supervisa ' + SV_ZONAS[z] + ' hoy?';
 // En "¿Dónde pasó?", el piso con el que abre cada zona (después puede elegir otro).
 const SV_ZONA_PISO = { anillo: 'PB', bowl: 'PB', platea_baja: 'P1', vip: 'VIP', platea_alta: 'P3', cortatickets: 'CT', calle: 'EXT' };
@@ -805,6 +819,9 @@ async function loadData() {
     svZona = null;
     try { const { data: z, error: zErr } = await sb.rpc('sup_mi_zona'); if (!zErr && z && SV_ZONAS[z]) svZona = z; } catch (_) {}
     if (svZona) { currentUserName = (svSinSector(svZona) ? '' : 'Supervisor ') + SV_ZONAS[svZona]; document.getElementById('homeSubtitle').textContent = 'Cuenta de ' + SV_ZONAS[svZona]; }
+    // Cada cuenta, en su app: las de Externos en /externos; las del Arena, en /supervisor-mobile (la sesión sigue).
+    if (svZona && svEsExt(svZona) && !SV_APP_EXT) { location.replace('/externos'); return; }
+    if (svZona && !svEsExt(svZona) && SV_APP_EXT) { location.replace('/supervisor-mobile'); return; }
 
     setLoad(true, 50);
     const { data: misConvs, error: cErr } = await sb.rpc('sup_convocatorias');
@@ -898,7 +915,7 @@ async function openShow(convId, fecha) {
   if (fecha !== undefined) svFechaAbierta = fecha;   // la fecha de la tarjeta que se tocó
   const fTxt = svFechaDe(c) ? fmtFecha(svFechaDe(c)) : '';
   if (!enControl(c)) {
-    if (svZona && svEsExt(svZona) && !svTurnoDe(convId) && !svTerminado(c)) { svPedirTurno(convId); return; }
+    if (svZona && svEsExt(svZona) && !svSinNombre(svZona) && !svTurnoDe(convId) && !svTerminado(c)) { svPedirTurno(convId); return; }
     return openConv(convId);
   }
   // La cuenta de una zona: antes de empezar, quién supervisa hoy (una vez por show).
@@ -1438,7 +1455,13 @@ function renderLista() {
   const filas = base.filter(x => !sector || x.puesto_id === sector);
   const body = document.getElementById('listaBody');
   if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
-  body.innerHTML = filas.map(x => {
+  // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos vinieron. Primero el área de la cuenta
+  // (acreditaciones para las de acreditaciones; los demás servicios para la de servicios).
+  const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => svZona === 'servicios' ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;
+  const grupos = [];
+  filas.forEach(x => { const n = x.puesto || 'Sin sector'; let g = grupos.find(y => y.n === n); if (!g) grupos.push(g = { n, l: [] }); g.l.push(x); });
+  grupos.sort((a, b) => (mia(b.n) ? 1 : 0) - (mia(a.n) ? 1 : 0) || a.n.localeCompare(b.n, 'es'));
+  const fila = x => {
     const m = marca(x);
     const initials = String(x.nombre || '').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
     return `<div class="person-row" style="cursor:default">
@@ -1452,7 +1475,10 @@ function renderLista() {
         <button class="pl-btn pl-a${m === 'ausente' ? ' on' : ''}" onclick="marcar('${x.post_id}','ausente')">Faltó</button>
       </div>
     </div>`;
-  }).join('');
+  };
+  body.innerHTML = grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector')
+    ? grupos.map(g => { const v = g.l.filter(x => marca(x) === 'presente').length; return `<div class="lista-area"><span>${esc(g.n)}</span><span>${v} de ${g.l.length} vinieron</span></div>` + g.l.map(fila).join(''); }).join('')
+    : filas.map(fila).join('');
 }
 
 async function marcar(postId, valor) {
