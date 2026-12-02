@@ -2496,7 +2496,7 @@ tr:hover td{background:#f9f9fb}
   <div class="modal modal-xl">
     <div class="modal-title"><span id="masTitulo">Agregar personas al puesto</span><button class="mclose" onclick="closeM('mMasiva')">✕</button></div>
     <div class="tge-filtros">
-      <input type="text" class="srch" id="masNomF" placeholder="Buscar por nombre…" oninput="updateMasivaPreview(true)" style="flex:1;min-width:180px">
+      <input type="text" class="srch" id="masNomF" placeholder="Buscar por nombre…" oninput="masBuscar()" style="flex:1;min-width:180px">
       <select class="filt" id="masAreaF"><option value="">Área: todas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select>
       <select class="filt" id="masStF"><option value="">Estado: todos</option><option value="pendiente">Pendiente</option><option value="contactado">Contactado</option><option value="confirmado">Confirmado</option></select>
       <select class="filt" id="masOrden"><option value="dispo">Primero los que marcaron dispo</option><option value="fb">Mejor feedback primero</option><option value="nombre">Por nombre</option></select>
@@ -13409,14 +13409,25 @@ function openMasiva() { const c = convs.find(x => x.id === currentConvId); const
 }
 // Los de la nómina que pasan los filtros de la ventana, sin los que ya están en el puesto, ordenados: recomendados,
 // mejor feedback (promedio), después por nombre.
+// El feedback de todos en una pasada (cuántos, cuántos con puntaje, el promedio): con miles de personas, mirar los
+// feedbacks persona por persona en cada comparación del orden tildaba la ventana (2-dic).
+let masFb = new Map(), masBuscaT = null;
+function masIndiceFb() {
+  const m = new Map();
+  feedbacks.forEach(f => { const r = m.get(f.persona_id) || { n: 0, evals: 0, s: 0, k: 0 }; r.n++; if (f.puntaje != null) r.evals++; const pr = promedioFb(f); if (pr != null) { r.s += pr; r.k++; } m.set(f.persona_id, r); });
+  return m;
+}
+const masPromDe = id => { const r = masFb.get(id); return r && r.k ? r.s / r.k : null; };
+function masBuscar() { clearTimeout(masBuscaT); masBuscaT = setTimeout(() => updateMasivaPreview(true), 120); }
 function masivaFiltrados() {
   const c = convs.find(x => x.id === currentConvId), puestoNom = (((c || {}).puestos || []).find(x => x.id === currentPuestoId) || {}).nombre || '';
+  masFb = masIndiceFb();
   const v = id => (document.getElementById(id) || {}).value || '';
   const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), posF = '', zonaF = v('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
   const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
   const probarAca = p => aProbarEnPuesto(p, puestoNom, (c || {}).area).length > 0;
   // El feedback como en la nómina: el semáforo de la ficha, si tiene o no, y el promedio 4 o más.
-  const fbDe = ['con', 'sin', 'p4'].includes(semF) ? (() => { const m = new Map(); feedbacks.forEach(x => { const r = m.get(x.persona_id) || { n: 0, s: 0, k: 0 }; r.n++; const pr = promedioFb(x); if (pr != null) { r.s += pr; r.k++; } m.set(x.persona_id, r); }); return m; })() : null;
+  const fbDe = ['con', 'sin', 'p4'].includes(semF) ? masFb : null;
   return people.filter(x => {
     if (alreadyIn.has(x.id) || x.out_flag) return false;
     if (af && x.area !== af) return false;
@@ -13434,26 +13445,28 @@ function masivaFiltrados() {
     if (tagF === '_probar' ? !probarAca(x) : tagF && !(x.etiquetas || []).some(t => String(t).toLowerCase() === tagF.toLowerCase())) return false;
     if (rec && !x.recomendado) return false;
     return true;
-  }).sort((a, b) => ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((promedioDe(b.id) ?? -1) - (promedioDe(a.id) ?? -1)) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
+  }).sort((a, b) => ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((masPromDe(b.id) ?? -1) - (masPromDe(a.id) ?? -1)) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
 }
-// Los días de este evento que la persona marcó en la dispo (la del evento o una general de sus días).
+// Los días de este evento que cada persona marcó en la dispo (la del evento o una general de sus días), por documento,
+// en una pasada; masDispoDe los lee de ahí.
 let masDispoLista = false;
-function masDispoDe(c, p) {
-  const doc = docNucleo(p.cuit); if (!doc) return [];
-  const slots = slotsDe(c), fechas = new Set(slots.map(s => s.fecha)), out = new Set();
-  tgDispo.forEach(r => { if (tgDoc(r) !== doc) return; (r.fechas || []).forEach(id => { const s = slots.find(z => z.id === id); if (s) out.add(s.fecha); }); });
-  tgDispoGen.forEach(r => { if (tgDoc(r) !== doc) return; r.dias.forEach(k => { const f = String(k).split('|')[0]; if (fechas.has(f)) out.add(f); }); });
-  return [...out].sort();
+function masDispoIndice(c) {
+  const slots = slotsDe(c), fechaDeSlot = new Map(slots.map(s => [s.id, s.fecha])), fechas = new Set(slots.map(s => s.fecha)), idx = new Map();
+  const add = (doc, f) => { if (!doc || !f) return; let s = idx.get(doc); if (!s) idx.set(doc, s = new Set()); s.add(f); };
+  tgDispo.forEach(r => { const doc = tgDoc(r); (r.fechas || []).forEach(id => add(doc, fechaDeSlot.get(id))); });
+  tgDispoGen.forEach(r => { const doc = tgDoc(r); r.dias.forEach(k => { const f = String(k).split('|')[0]; if (fechas.has(f)) add(doc, f); }); });
+  return idx;
 }
+function masDispoDe(c, p, idx) { const doc = docNucleo(p.cuit); if (!doc) return []; const s = (idx || masDispoIndice(c)).get(doc); return s ? [...s].sort() : []; }
 function updateMasivaPreview(desdeBusca) {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
   const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length);
   document.getElementById('masLibres').textContent = libres;
   const orden = (document.getElementById('masOrden') || {}).value || 'dispo';
-  const dispoDe = new Map();
-  let match = masivaFiltrados().map(x => { const d = masDispoLista ? masDispoDe(c, x) : []; dispoDe.set(x.id, d); return x; });
+  const dispoDe = new Map(), idx = masDispoLista ? masDispoIndice(c) : null;
+  let match = masivaFiltrados().map(x => { const d = idx ? masDispoDe(c, x, idx) : []; dispoDe.set(x.id, d); return x; });
   const porNombre = (a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
-  if (orden === 'dispo') match.sort((a, b) => (dispoDe.get(b.id).length ? 1 : 0) - (dispoDe.get(a.id).length ? 1 : 0) || ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((promedioDe(b.id) ?? -1) - (promedioDe(a.id) ?? -1)) || porNombre(a, b));
+  if (orden === 'dispo') match.sort((a, b) => (dispoDe.get(b.id).length ? 1 : 0) - (dispoDe.get(a.id).length ? 1 : 0) || ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((masPromDe(b.id) ?? -1) - (masPromDe(a.id) ?? -1)) || porNombre(a, b));
   else if (orden === 'nombre') match.sort(porNombre);
   masUltimos = match;
   const conDispo = match.filter(x => dispoDe.get(x.id).length).length;
@@ -13461,9 +13474,9 @@ function updateMasivaPreview(desdeBusca) {
   document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos para sumar más.' : match.length > libres ? 'Con «Sumar a todos» entran los primeros ' + libres + ' (los cupos que quedan).' : '';
   const bt = document.getElementById('masTodosBtn'); if (bt) { bt.textContent = 'Agregar a todos los que se ven (' + Math.min(match.length, libres) + ')'; bt.disabled = !match.length || !libres; }
   const tb = document.getElementById('masTbody'); if (!tb) return;
-  const sem = x => evaluacionesDe(x.id) ? calcSemaforo(x.id) : 0;
+  const sem = x => (masFb.get(x.id) || {}).evals ? calcSemaforo(x.id) : 0;
   tb.innerHTML = match.length ? match.slice(0, 300).map(x => {
-    const nfb = cuantosFb(x.id), s = sem(x), prom = promedioDe(x.id), d = dispoDe.get(x.id) || [];
+    const nfb = (masFb.get(x.id) || {}).n || 0, s = sem(x), prom = masPromDe(x.id), d = dispoDe.get(x.id) || [];
     const fb = s ? `<button class="sem sem-${s}" onclick="openFbHistory('${x.id}')" title="Ver el feedback">${s}</button>${prom != null ? ' <b>' + prom.toFixed(1) + '</b> de 5' : ''} <span class="lr-n">${nfb} feedback${nfb === 1 ? '' : 's'}</span>`
       : nfb ? `<button class="fb-obs" onclick="openFbHistory('${x.id}')">${nfb} observaci${nfb === 1 ? 'ón' : 'ones'}</button>` : '<span class="lr-n">sin feedback</span>';
     const chips = (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + (posicionesDe(x).length ? `<span class="pos-chip">${e(posicionesDe(x).join(', '))}</span>` : '');
