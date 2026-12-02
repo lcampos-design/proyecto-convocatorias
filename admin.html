@@ -2476,9 +2476,7 @@ tr:hover td{background:#f9f9fb}
       <select class="filt" id="masSemF" title="El feedback, como en la nómina"></select>
       <select class="filt" id="masIntF" title="Lo que marcó al inscribirse"></select>
       <select class="filt" id="masOcuF" title="El puesto que ya ocupó"></select>
-      <select class="filt" id="masPosF" title="La posición que le asignó el equipo"></select>
       <select class="filt" id="masZonaF" title="La zona de su localidad"></select>
-      <select class="filt" id="masTagF" title="Las etiquetas de la nómina"><option value="">Etiqueta: todas</option></select>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" class="cb" id="masRecF"> Sólo recomendados (★)</label>
     </div>
     <div class="tge-resumen"><span id="masResumen"></span><span>Cupos libres: <strong id="masLibres">0</strong></span><span id="masAviso" style="color:#854F0B"></span></div>
@@ -2852,10 +2850,7 @@ tr:hover td{background:#f9f9fb}
       <select class="filt" id="tgeSemF" onchange="tgElegirRender()" title="El feedback, como en la nómina"></select>
       <select class="filt" id="tgeIntF" onchange="tgElegirRender()" title="Lo que marcó al inscribirse"></select>
       <select class="filt" id="tgeOcuF" onchange="tgElegirRender()" title="El puesto que ya ocupó"></select>
-      <select class="filt" id="tgePosF" onchange="tgElegirRender()" title="La posición que le asignó el equipo"></select>
       <select class="filt" id="tgeZonaF" onchange="tgElegirRender()" title="La zona de su localidad"></select>
-      <select class="filt" id="tgeTagF" onchange="tgElegirRender()" title="Las etiquetas de la nómina"><option value="">Etiqueta: todas</option></select>
-      <span id="tgeFuenteWrap"></span>
     </div>
     <div class="tge-resumen" id="tgeResumen"></div>
     <div class="post-table-wrap" style="max-height:60vh"><table class="tge-tabla">
@@ -11403,27 +11398,6 @@ async function tgCargarDispo(c, sinDibujar) {
   });
   if (!sinDibujar) renderTurnosAcr();
 }
-// De dónde se toma la dispo (1-dic, Thomas: "que te permita seleccionar desde dónde quiero tomar la disponibilidad"):
-// las generales, con ✓ las que ya se usan (por sus fechas o elegidas a mano). Elegir una la suma o la saca.
-function tgFuenteHTML(c) {
-  const ult = g => { const s = slotsDe(g); return (s[s.length - 1] || {}).fecha || ''; };
-  const gens = convs.filter(g => g.id !== c.id && !g.archivada && esGeneral(g)).sort((a, b) => ult(b).localeCompare(ult(a)));
-  const enUso = new Set(dispGeneralesPara(c).map(g => g.id)), manual = new Set(dispVinculadas(c));
-  const n = enUso.size;
-  return `<select class="filt" id="tgeFuente" onchange="tgFuenteCambiar(this.value)" title="De qué disponibilidad se toma la gente: la de este evento y las generales marcadas con ✓. Elegí otra para sumarla, o una con ✓ para sacarla"><option value="">Dispo: esta convocatoria${n ? ' + ' + n + ' general' + (n === 1 ? '' : 'es') : ''}</option>${gens.map(g => `<option value="${g.id}">${enUso.has(g.id) ? '✓ ' : '+ '}${e(g.nombre)}${enUso.has(g.id) && !manual.has(g.id) ? ' (tiene fechas de este evento)' : ''}</option>`).join('')}</select>`;
-}
-async function tgFuenteCambiar(id) {
-  const c = convs.find(x => x.id === tgConvId); if (!c || !id) return;
-  const manual = dispVinculadas(c);
-  if (dispGeneralesPara(c).some(g => g.id === id) && !manual.includes(id)) { toast('Esa disponibilidad ya se usa: tiene fechas de este evento'); tgElegirRender(); return; }
-  try {
-    if (manual.includes(id)) { await dispGuardarVinculos({ [c.id]: manual.filter(x => x !== id) }); toast('Ya no se toma esa disponibilidad'); }
-    else { await dispGuardarVinculos({ [c.id]: manual.concat([id]) }); toast('Listo: también se toma esa disponibilidad'); }
-  } catch (err) { toast('No se pudo guardar: ' + (err.message || err)); return; }
-  await tgCargarDispo(c);
-  const w = document.getElementById('tgeFuenteWrap'); if (w) w.innerHTML = tgFuenteHTML(c);
-  tgElegirRender();
-}
 async function tgRefrescar() {
   const m = document.getElementById('mTurnosAcr');
   if (!m || m.style.display === 'none') { clearInterval(tgReloj); tgReloj = null; return; }
@@ -11862,13 +11836,11 @@ function tgElegirCerrar() { closeM('mTgElegir'); if (tgSlotElegido) { tgSlotEleg
 function tgAbrirElegir() {
   const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, tgSlotElegido); if (!t) return;
   tgElegirSlotId = t.id;
-  document.getElementById('tgeFuenteWrap').innerHTML = tgFuenteHTML(c);
-  // Los filtros de la nómina (1-dic): las opciones salen de sus selects, con el rótulo de cada uno.
+  // Los filtros de la nómina (1-dic; desde el 2-dic sólo Feedback, Le interesa, Ocupó y Localidad: Thomas sacó Posición,
+  // Etiqueta y el selector de dispo). Las opciones salen de los selects de la nómina, con el rótulo de cada uno.
   const copiar = (de, a, primera) => { const s = document.getElementById(de), d = document.getElementById(a); if (!s || !d) return; d.innerHTML = s.innerHTML; if (primera) d.options[0].textContent = primera; d.value = ''; };
-  copiar('nomSemFilter', 'tgeSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'tgeOcuF', 'Ocupó: todos'); copiar('nomPosFilter', 'tgePosF', 'Posición: todas'); copiar('nomZonaFilter', 'tgeZonaF', 'Localidad: todas');
+  copiar('nomSemFilter', 'tgeSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'tgeOcuF', 'Ocupó: todos'); copiar('nomZonaFilter', 'tgeZonaF', 'Localidad: todas');
   if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('tgeIntF', people.map(puestoDePersona), 'Le interesa: todos'); document.getElementById('tgeIntF').value = ''; }
-  document.getElementById('tgeTagF').innerHTML = '<option value="">Etiqueta: todas</option>' + listaEtiquetas().filter(x => !esProbar(x.nombre)).map(x => `<option value="${e(x.nombre)}">${e(x.nombre)} (${x.n})</option>`).join('');
-  document.getElementById('tgeTagF').value = '';
   document.getElementById('tgePie').innerHTML = `<span>Horario de este día: <button type="button" class="tg-link" onclick="tgHorario('${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'cargar')}</button></span><button type="button" class="tg-link peligro" onclick="tgElegirCerrar();tgQuitarCelda('${e(t.id)}')">Borrar este día</button>`;
   document.getElementById('tgElegirTitulo').textContent = (t.nombre || 'Turno') + ' · ' + tgDia(t.fecha) + (t.horario ? ' · ' + t.horario : '');
   document.getElementById('tgeBusca').value = tgBusca || ''; document.getElementById('tgeFiltro').value = ''; document.getElementById('tgeOrden').value = 'dispo';
@@ -11884,7 +11856,7 @@ function tgElegirRender(desdeBusca) {
   const probar = p => p.sinNomina ? [] : aProbarDe(p);
   // Los filtros de la nómina (misma lógica que en la nómina; los que no están en la nómina no los pasan, salvo que estén en cero).
   const v = id => (document.getElementById(id) || {}).value || '';
-  const nf = { sem: v('tgeSemF'), int: v('tgeIntF'), ocu: v('tgeOcuF'), pos: v('tgePosF'), zona: v('tgeZonaF'), tag: v('tgeTagF') };
+  const nf = { sem: v('tgeSemF'), int: v('tgeIntF'), ocu: v('tgeOcuF'), pos: '', zona: v('tgeZonaF'), tag: '' };
   const hayNom = Object.values(nf).some(Boolean);
   const fbDe = ['con', 'sin', 'p4'].includes(nf.sem) ? (() => { const m = new Map(); feedbacks.forEach(f => { const r = m.get(f.persona_id) || { n: 0, s: 0, k: 0 }; r.n++; const pr = promedioFb(f); if (pr != null) { r.s += pr; r.k++; } m.set(f.persona_id, r); }); return m; })() : null;
   const pasaNomina = p => {
@@ -13276,11 +13248,10 @@ async function confirmPicker(estado) {
 function openMasiva() { const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return; document.getElementById('masAreaF').value = ''; document.getElementById('masStF').value = ''; document.getElementById('masNomF').value = '';
   // Los mismos filtros de la nómina (1-dic): las opciones salen de sus selects.
   const copiar = (de, a, primera) => { const s = document.getElementById(de), d = document.getElementById(a); if (!s || !d) return; d.innerHTML = s.innerHTML; if (primera) d.options[0].textContent = primera; d.value = ''; };
-  copiar('nomSemFilter', 'masSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'masOcuF', 'Ocupó: todos'); copiar('nomPosFilter', 'masPosF', 'Posición: todas'); copiar('nomZonaFilter', 'masZonaF', 'Localidad: todas');
+  copiar('nomSemFilter', 'masSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'masOcuF', 'Ocupó: todos'); copiar('nomZonaFilter', 'masZonaF', 'Localidad: todas');
   if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('masIntF', people.map(puestoDePersona), 'Le interesa: todos'); document.getElementById('masIntF').value = ''; }
   document.getElementById('masOrden').value = 'dispo'; document.getElementById('masTitulo').textContent = 'Sumar gente a ' + (p.nombre || 'el puesto');
-  document.getElementById('masTagF').innerHTML = '<option value="">Etiqueta: todas</option><option value="_probar">A probar en este puesto</option>' + listaEtiquetas().filter(t => !esProbar(t.nombre)).map(t => `<option value="${e(t.nombre)}">${e(t.nombre)} (${t.n})</option>`).join('');
-  document.getElementById('masTagF').value = ''; document.getElementById('masRecF').checked = false;
+  document.getElementById('masRecF').checked = false;
   // La dispo de este evento (y de las generales de sus días), para decir quién la marcó; mientras llega, la lista igual.
   masDispoLista = false; updateMasivaPreview(); showM('mMasiva');
   tgCargarDispo(c, true).then(() => { masDispoLista = true; updateMasivaPreview(); }).catch(() => {});
@@ -13290,7 +13261,7 @@ function openMasiva() { const c = convs.find(x => x.id === currentConvId); const
 function masivaFiltrados() {
   const c = convs.find(x => x.id === currentConvId), puestoNom = (((c || {}).puestos || []).find(x => x.id === currentPuestoId) || {}).nombre || '';
   const v = id => (document.getElementById(id) || {}).value || '';
-  const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), posF = v('masPosF'), zonaF = v('masZonaF'), tagF = v('masTagF'), rec = !!(document.getElementById('masRecF') || {}).checked;
+  const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), posF = '', zonaF = v('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
   const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
   const probarAca = p => aProbarEnPuesto(p, puestoNom, (c || {}).area).length > 0;
   // El feedback como en la nómina: el semáforo de la ficha, si tiene o no, y el promedio 4 o más.
@@ -13378,7 +13349,7 @@ async function masSumar(match, masivo) {
   } catch (_) {}
 }
 async function masSumarUno(id) { const per = people.find(x => x.id === id); if (per) await masSumar([per], false); }
-document.addEventListener('change', ev => { if (['masAreaF', 'masStF', 'masOrden', 'masSemF', 'masIntF', 'masOcuF', 'masPosF', 'masZonaF', 'masTagF', 'masRecF'].includes(ev.target.id)) updateMasivaPreview(); });
+document.addEventListener('change', ev => { if (['masAreaF', 'masStF', 'masOrden', 'masSemF', 'masIntF', 'masOcuF', 'masZonaF', 'masRecF'].includes(ev.target.id)) updateMasivaPreview(); });
 
 
 async function doMasiva() { await masSumar(masUltimos.length ? masUltimos : masivaFiltrados(), true); }
