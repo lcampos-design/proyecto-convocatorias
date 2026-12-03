@@ -15148,6 +15148,15 @@ async function sendConfirmationMail() {
   }
 }
 
+// El CUIL de una postulación para los botones de Confirmo / No puedo (3-dic): el de la fila o, si no lo tiene (los que
+// se sumaron con «Agregar personas» o desde la Disponibilidad), el de su ficha o su inscripción. Sin CUIL el mail salía sin
+// los botones (el envío de a uno ya lo buscaba en la ficha; el masivo, no).
+function cuitDePost(post) {
+  const per = post && post.personaId ? personaPorId(post.personaId) : null;
+  const mail = String((per && per.email) || '').trim().toLowerCase();
+  const porMail = mail ? (solicitudes || []).find(s => String(s.email || '').trim().toLowerCase() === mail && s.cuit) : null;
+  return String((post && post.cuit) || (per && per.cuit) || ((per ? solicitudDe(per) : null) || {}).cuit || (porMail && porMail.cuit) || '').replace(/\D/g, '');
+}
 // ── ENVÍO MASIVO DE CONFIRMACIÓN (a los seleccionados) ──
 let bulkMailRecipients = [], bmFromArea = null, bmSinEmail = 0;
 
@@ -15160,7 +15169,7 @@ function openBulkMail(recordatorio) {
   ids.forEach(id => {
     const post = posts.find(x => x.id === id); if (!post) return;
     const email = getPersonaEmail(post);
-    if (email) bulkMailRecipients.push({ email, nombre: post.nombre, cuit: String(post.cuit || '').replace(/\D/g, ''), personaId: post.personaId || null, postulacionId: post.id || null, puestoId: post.puestoId || null });
+    if (email) bulkMailRecipients.push({ email, nombre: post.nombre, cuit: cuitDePost(post), personaId: post.personaId || null, postulacionId: post.id || null, puestoId: post.puestoId || null });
     else bmSinEmail++;
   });
   if (!bulkMailRecipients.length) { toast('Ninguno de los seleccionados tiene email cargado'); return; }
@@ -15194,7 +15203,7 @@ function openBulkMailConv() {
   bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = true; currentPuestoId = null;
   pendientes.forEach(post => {
     const email = getPersonaEmail(post);
-    if (email) bulkMailRecipients.push({ email, nombre: post.nombre, cuit: String(post.cuit || '').replace(/\D/g, ''), personaId: post.personaId || null, postulacionId: post.id || null, puestoId: post.puestoId || null });
+    if (email) bulkMailRecipients.push({ email, nombre: post.nombre, cuit: cuitDePost(post), personaId: post.personaId || null, postulacionId: post.id || null, puestoId: post.puestoId || null });
     else bmSinEmail++;
   });
   if (!bulkMailRecipients.length) {
