@@ -692,7 +692,12 @@ button.fb-obs{border:0;font-family:inherit;cursor:pointer}
 .cc-tile.a-mv .cc-tile-t{color:var(--arena)}.cc-tile.a-ex .cc-tile-t{color:var(--externos)}
 .cc-tile-s{font-size:12.5px;color:var(--r-muted);margin-top:4px;line-height:1.45}
 .cc-tile-x{font-size:12.5px;color:var(--r-muted);margin-top:4px}
-.cc-migas{padding:14px 22px 12px;border-bottom:1px solid var(--r-line)}
+.cc-ruta{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.cc-miga{border:0;background:none;padding:0;font:inherit;font-weight:500;color:var(--r-muted);cursor:pointer}
+.cc-miga:hover{color:var(--r-ink);text-decoration:underline;text-underline-offset:3px}
+.cc-sep{color:var(--r-faint);font-weight:400}
+.sec-cab-t .cc-ruta span{font-size:inherit;color:var(--r-ink)}
+.sec-cab-t .cc-ruta .cc-sep{color:var(--r-faint);font-weight:400}
 .cc-migas-t{flex:1;min-width:200px;display:flex;flex-direction:column;gap:1px}
 .cc-migas-t span{font-size:12px;color:var(--r-muted)}
 .cc-us-cab{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;justify-content:space-between;padding:18px 24px 0}
@@ -1699,7 +1704,7 @@ tr:hover td{background:#f9f9fb}
     <button class="mnav-btn active" data-s="nomina" onclick="goSec('nomina')">Nómina</button>
     <button class="mnav-btn" data-s="solicitudes" onclick="goSec('solicitudes')">Postulantes <span id="solNavBadge" style="background:#dc2626;color:#fff;border-radius:999px;font-size:10px;padding:1px 6px;margin-left:4px;display:none"></span></button>
     <button class="mnav-btn" data-s="convs" onclick="goSec('convs')">Convocatorias</button>
-    <button class="mnav-btn" data-s="contratos" onclick="goSec('contratos')">Contratos</button>
+    <button class="mnav-btn" data-s="contratos" onclick="goSec('contratos')">Documentación digital</button>
     <button class="mnav-btn" data-s="historial" onclick="goSec('historial')">Historial</button>
     <button class="mnav-btn" data-s="feedbacks" onclick="goSec('feedbacks')">Feedbacks</button>
     <button class="mnav-btn" data-s="control" id="navControl" onclick="goSec('control')">Centro de Control</button>
@@ -2040,9 +2045,8 @@ tr:hover td{background:#f9f9fb}
 <!-- CENTRO DE CONTROL (Movistar Arena): incidencias en vivo, separado de Convocatorias -->
 <div id="sec-control" class="sec">
   <!-- 2-dic (Thomas): una sola pestaña, por área. Antes eran dos (Centro de Control y Supervisores). -->
-  <div class="sec-cab"><div class="sec-cab-t"><b>Centro de Control</b><span>Lo que reportan los supervisores en cada evento, sus cuentas y el plano</span></div>
+  <div class="sec-cab"><div class="sec-cab-t"><b id="ccRuta" class="cc-ruta">Centro de Control</b><span>Lo que reportan los supervisores en cada evento, sus cuentas y el plano</span></div>
     <div class="sec-cab-acc"><button class="btn btn-sec" id="ccUsuariosPanelBtn" onclick="openUsuariosPanel()" title="Los usuarios que entran a este panel (RR. HH.): crear uno, cambiarle la contraseña o quitarle el acceso">Usuarios del panel</button></div></div>
-  <div class="ct-cab cc-migas" id="ccMigas" style="display:none"></div>
   <div class="cc-portada" id="ccPortada"></div>
   <div id="ccAreaArena" style="display:none">
   <div id="ccShows" class="cc-layout">
@@ -2217,7 +2221,7 @@ tr:hover td{background:#f9f9fb}
 
 <!-- CONTRATOS -->
 <div id="sec-contratos" class="sec">
-  <div class="sec-cab"><div class="sec-cab-t"><b>Contratos</b><span>Los contratos de cada área, mes por mes: los que salieron, los firmados y los que faltan firmar</span></div></div>
+  <div class="sec-cab"><div class="sec-cab-t"><b>Documentación digital</b><span>Los contratos de cada área, mes por mes, y las vacaciones del corporativo</span></div></div>
   <!-- Arriba: el área (Movistar Arena, Externos, España), sus meses y sus pestañas (los arma renderCtNav). -->
   <div id="ctNav"></div>
   <div class="ctrlbar" id="ctBarra" style="display:none">
@@ -10049,9 +10053,12 @@ function ccIr(v) {
   document.getElementById('ccPortada').style.display = v === 'portada' || v === 'arena' ? '' : 'none';
   document.getElementById('ccAreaArena').style.display = enArena ? '' : 'none';
   document.getElementById('ccAreaExt').style.display = v === 'externos' ? '' : 'none';
-  const migas = document.getElementById('ccMigas'), p = CC_PASOS[v];
-  migas.style.display = p ? '' : 'none';
-  if (p) migas.innerHTML = (v === 'arena' && !admin ? '' : '<button class="btn btn-sec btn-xs" onclick="ccIr(\'' + p[0] + '\')">← ' + e(p[1]) + '</button>') + '<div class="cc-migas-t"><h3>' + e(p[2]) + '</h3></div>';
+  // La ruta, en el título: los pasos anteriores se tocan (la portada, sólo el admin).
+  const ruta = [v]; while (CC_PASOS[ruta[0]]) ruta.unshift(CC_PASOS[ruta[0]][0]);
+  document.getElementById('ccRuta').innerHTML = ruta.map((x, i) => {
+    const t = x === 'portada' ? 'Centro de Control' : CC_PASOS[x][2];
+    return i === ruta.length - 1 || (x === 'portada' && !admin) ? '<span>' + e(t) + '</span>' : '<button type="button" class="cc-miga" onclick="ccIr(\'' + x + '\')">' + e(t) + '</button>';
+  }).join('<span class="cc-sep">›</span>');
   if (v === 'portada' || v === 'arena') ccPintarPortada(v);
   if (v === 'externos') { renderSupExt(); if (zonaClaves === null) cargarClavesZonas(); if (!supTurnos.length) cargarTurnosSup(); }
   if (enArena) { ccTab(v === 'admin' ? 'shows' : v); if (v === 'admin') ccEnVivo(); }
@@ -15818,7 +15825,7 @@ function renderCtNav() {
   const n = m => delArea.filter(c => periodoDe(c) === m).length;
   const borr = contratosBorrados ? contratosBorrados.filter(c => ctEnArea(c, ctArea) && (!ctMes || periodoDe(c) === ctMes)).length : '·';
   const tab = (k, t, cuenta, title) => `<div class="atab${ctTab === k ? ' active' : ''}${k === 'borrados' ? ' atab-out' : ''}" data-ct="${k}" onclick="setCtTab('${k}')"${title ? ' title="' + e(title) + '"' : ''}>${t}${cuenta != null ? ' <span class="tc">' + cuenta + '</span>' : ''}</div>`;
-  nav.innerHTML = `<div class="ct-nav ct-nav-${ctArea}"><div class="ct-cab"><button class="btn btn-sec btn-xs" onclick="setCtArea('')">← Contratos</button><h3>${e(ctNombreArea(ctArea))}</h3></div>`
+  nav.innerHTML = `<div class="ct-nav ct-nav-${ctArea}"><div class="ct-cab"><button class="btn btn-sec btn-xs" onclick="setCtArea('')">← Documentación digital</button><h3>${e(ctNombreArea(ctArea))}</h3></div>`
     + (ctTab === 'presentes' ? '' : `<div class="ct-meses">${meses.map(m => `<button class="ct-mes${ctMes === m ? ' on' : ''}" onclick="setCtMes('${m}')">${e(ctMesTxt(m))}<small>${n(m)}</small></button>`).join('')}<button class="ct-mes${!ctMes ? ' on' : ''}" onclick="setCtMes('')">Todos<small>${delArea.length}</small></button></div>`)
     + `<div class="atabs">${tab('activos', 'Contratos', ctMes ? n(ctMes) : delArea.length)}${ctArea === 'arena' || ctArea === 'externos' ? tab('presentes', 'Por presente', null, 'Los contratos que salen solos de las planillas de presentes') : ''}${tab('borrados', 'Borrados', borr)}</div></div>`;
 }
@@ -15841,8 +15848,7 @@ function renderCtHome() {
       + `<div class="d-tile-n">${mes.length.toLocaleString('es-AR')}</div>`
       + `<div style="font-size:12px;color:#6b7280;margin-top:4px;font-weight:500">${e(ctNombreArea(a))}</div>`
       + `<div style="font-size:11px;color:#9ca3af;margin-top:2px">${firm} firmado${firm === 1 ? '' : 's'} · ${sinFirmar} sin firmar${sel ? ' · ' + l.length.toLocaleString('es-AR') + ' en total' : ''}</div></div>`;
-  }).join('')}<div class="d-tile vac-tile" onclick="openVacaciones()" style="cursor:pointer" title="Las solicitudes de vacaciones del personal corporativo, con firma electrónica"><div class="d-tile-n">${(vacContar.n || 0).toLocaleString('es-AR')}</div><div style="font-size:12px;color:#6b7280;margin-top:4px;font-weight:500">Vacaciones · corporativo</div><div style="font-size:11px;color:#9ca3af;margin-top:2px">${vacContar.n ? 'para derivar a los jefes' : 'ninguna para derivar'} · ${(vacContar.total || 0).toLocaleString('es-AR')} en total</div></div></div>
-  <div class="ct-otros"><button class="btn btn-sec btn-sm" onclick="openPlantilla()" title="El texto legal del contrato">Modelo de contrato</button><button class="btn btn-sec btn-sm" onclick="openDocsFirma()" title="Constancias, planillas: lo que algunas personas firman además del contrato">Documentos para firmar</button></div>`;
+  }).join('')}<div class="d-tile vac-tile" onclick="openVacaciones()" style="cursor:pointer" title="Las solicitudes de vacaciones del personal corporativo, con firma electrónica"><div class="d-tile-n">${vacRecibidas(sel).toLocaleString('es-AR')}</div><div style="font-size:12px;color:#6b7280;margin-top:4px;font-weight:500">Vacaciones · corporativo</div><div style="font-size:11px;color:#9ca3af;margin-top:2px">recibidas${sel && vacContar.meses ? ' en ' + e(ctMesTxt(sel).toLowerCase().replace(/ de \d{4}$|\s\d{4}$/, '')) : ''} · ${vacContar.n ? vacContar.n + ' para derivar' : 'ninguna para derivar'} · ${(vacContar.total || 0).toLocaleString('es-AR')} en total</div></div></div>`;
 }
 
 // ── VACACIONES DEL PERSONAL CORPORATIVO (24-nov) ──────────────
@@ -15870,7 +15876,20 @@ async function vacCargar() {
   vacCfg.areas = (vacCfg.areas || []).map(a => ({ nombre: a.nombre || '', jefe: a.jefe || '' }));
 }
 // Para el recuadro de Contratos: cuántas hay para derivar (sin esperar a abrir).
-async function vacContar() { try { const { data, error } = await sb.from('vacaciones').select('id,estado'); if (!error) { vacContar.n = (data || []).filter(x => x.estado === 'nueva').length; vacContar.total = (data || []).length; if (!ctArea) renderCtHome(); } } catch (_) {} }
+async function vacContar() {
+  try {
+    // Con la fecha en que llegó cada una (para contar las recibidas del mes); si la columna no está, sólo el total.
+    let { data, error } = await sb.from('vacaciones').select('id,estado,created_at');
+    if (error) ({ data, error } = await sb.from('vacaciones').select('id,estado'));
+    if (error) return;
+    const l = data || [];
+    vacContar.n = l.filter(x => x.estado === 'nueva').length; vacContar.total = l.length;
+    vacContar.meses = l.some(x => x.created_at) ? l.reduce((m, x) => { const k = String(x.created_at || '').slice(0, 7); if (k) m[k] = (m[k] || 0) + 1; return m; }, {}) : null;
+    if (!ctArea) renderCtHome();
+  } catch (_) {}
+}
+// Las solicitudes de vacaciones que llegaron en el mes (o todas, sin mes elegido o sin fechas).
+function vacRecibidas(mes) { return mes && vacContar.meses ? (vacContar.meses[mes] || 0) : (vacContar.total || 0); }
 async function openVacaciones() {
   showM('mVac'); document.getElementById('vacCuerpo').innerHTML = '<div class="empty">Cargando...</div>';
   await vacCargar(); vacVer = vacLista.some(v => v.estado === 'nueva') ? 'nueva' : 'todas'; renderVac();
