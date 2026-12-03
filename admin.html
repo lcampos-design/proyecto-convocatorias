@@ -1341,6 +1341,9 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .pos-chip.ocupo{background:#fff;border-color:#6b7280;color:#1a1a1a}
 .pos-chip.interes{background:transparent;border-style:dashed;color:var(--r-muted);font-weight:500}
 .pos-chip.probar{background:#fef3c7;border-color:#f59e0b;color:#92400e}
+.pos-chip.dijo-no{background:#fee2e2;border-color:#fca5a5;color:#991b1b}
+tr.fila-dijo-no td{background:#FAFAFA}
+tr.fila-dijo-no .disp-nom{color:#71717A}
 /* 24-nov, orden: en la lista cada grupo (rótulo + sus chips) es una sola pieza que no se parte; los rótulos van
    en minúscula y apagados, para que lo que se lea sean los chips. */
 .pos-chips:has(.chip-g){gap:5px 12px}
@@ -12448,8 +12451,8 @@ function tgCandidatos(c, t) {
   if (q.length >= 3 || qd.length >= 6) people.filter(p => (q.length >= 3 && nomPelar(p.nombre).includes(q)) || (qd.length >= 6 && String(p.cuit || '').replace(/\D/g, '').includes(qd))).slice(0, 30).forEach(p => add(p, 'nomina'));
   const idx = tgIndice(c), enTurno = (idx.mias.size ? [...idx.mias.values()].flat() : []).filter(x => asignacionesDe(x)[t.id]);
   const yaEn = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] !== 'rechazado').map(x => x.personaId)), dijoNo = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] === 'rechazado').map(x => x.personaId));
-  const orden = { turno: 0, franja: 0, dia: 1, general: 2, nomina: 3 };
-  return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => Object.assign(x, tgAvisos(c, t, x.per, idx), { dijoNo: dijoNo.has(x.per.id), ap: tgApNom(x.per.nombre) }))
+  const orden = { turno: 0, franja: 0, dia: 1, general: 2, nomina: 3 }, rech = rechazadosDeConv(c.id);
+  return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => { const todo = !!rech(x.per); return Object.assign(x, tgAvisos(c, t, x.per, idx), { dijoNo: dijoNo.has(x.per.id) || todo, noEvento: todo, ap: tgApNom(x.per.nombre) }); })
     .filter(x => !q || x.fuente === 'nomina' || nomPelar(x.per.nombre).includes(q) || (qd && String(x.per.cuit || '').includes(qd)))
     .sort((a, b) => (a.dijoNo - b.dijoNo) || ((a.per.sinNomina ? 1 : 0) - (b.per.sinNomina ? 1 : 0)) || (orden[a.fuente] - orden[b.fuente]) || a.avisos.length - b.avisos.length || ((b.descanso == null ? 99 : b.descanso) - (a.descanso == null ? 99 : a.descanso)) || tgColador.compare(a.ap, b.ap));
 }
@@ -12469,7 +12472,7 @@ function tgPintarLista() {
   const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, tgSlotElegido), el = document.getElementById('tgPopLista'); if (!t || !el) return;
   const cands = tgCandidatos(c, t);
   const nota = x => {
-    if (x.dijoNo) return '<span class="no">Avisó que no puede este turno</span>';
+    if (x.dijoNo) return '<span class="no">' + (x.noEvento ? 'Dijo que no a este evento' : 'Avisó que no puede este turno') + '</span>';
     if (x.avisos.length) return '<span class="warn">' + e(x.avisos.join(' · ')) + '</span>';
     if (x.fuente === 'nomina') return '<span class="no">Sin dispo para este turno</span>';
     if (x.fuente === 'general') return '<span>Anotada en «' + e(x.gen || 'la disponibilidad') + '» (no marcó este día)</span>';
@@ -13872,6 +13875,28 @@ function choquesDeFecha(persona, convDestino, puestoDestino) {
   });
   return choques;
 }
+// Quien dijo que no a una convocatoria (o quedó rechazado) y no tiene otro lugar en ella: su postulación (3-dic, Thomas:
+// "cuando una persona rechaza la confirmación, vuelve a estar disponible": que se vea y no se la ofrezca de nuevo).
+// Armado de una pasada; devuelve una función persona → la postulación rechazada, o null.
+function rechazadosDeConv(convId) {
+  const porClave = new Map();
+  posts.forEach(x => {
+    if (x.convId !== convId) return;
+    const doc = docNucleo(x.cuit || (personaPorId(x.personaId) || {}).cuit);
+    [x.personaId, doc ? 'd:' + doc : ''].filter(Boolean).forEach(k => { const l = porClave.get(k) || []; l.push(x); porClave.set(k, l); });
+  });
+  return per => {
+    if (!per || !porClave.size) return null;
+    const doc = docNucleo(per.cuit), l = (porClave.get(per.id) || []).concat(doc ? porClave.get('d:' + doc) || [] : []);
+    if (!l.length || l.some(x => x.estado !== 'rechazado')) return null;
+    return l[l.length - 1];
+  };
+}
+// "Dijo que no" si respondió que no al mail; "Rechazado" si lo sacó RR. HH.; con el puesto.
+function rechazoTxt(post) {
+  const c = convs.find(x => x.id === post.convId), pu = ((c && c.puestos) || []).find(p => p.id === post.puestoId);
+  return (post.confirmacion === 'no' ? 'Dijo que no' : 'Rechazado') + (pu && pu.nombre ? ' · ' + pu.nombre : '');
+}
 // Quién ya está en otro evento alguna de esas fechas, armado de una sola
 // pasada (para marcarlo en listas largas sin recorrer todo por cada persona).
 // excluir(x) dice qué postulaciones no cuentan (por ejemplo, las de este mismo
@@ -14123,19 +14148,24 @@ function updateMasivaPreview(desdeBusca) {
   if (orden === 'dispo') match.sort((a, b) => (dispoDe.get(b.id).length ? 1 : 0) - (dispoDe.get(a.id).length ? 1 : 0) || ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((masPromDe(b.id) ?? -1) - (masPromDe(a.id) ?? -1)) || porNombre(a, b));
   else if (orden === 'nombre') match.sort(porNombre);
   else if (orden === 'shows') { const sh = showsPorPersona(); match.sort((a, b) => (sh.get(b.id) || 0) - (sh.get(a.id) || 0) || porNombre(a, b)); }
-  masUltimos = match;
-  const conDispo = match.filter(x => dispoDe.get(x.id).length).length;
-  document.getElementById('masResumen').innerHTML = `<strong>${match.length.toLocaleString('es-AR')}</strong> persona${match.length === 1 ? '' : 's'}${masDispoLista ? ' · ' + conDispo + ' con dispo para este evento' : ' · viendo quién marcó dispo…'}`;
-  document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos para sumar más.' : match.length > libres ? 'Con «Agregar a todos» entran los primeros ' + libres + ' (los cupos que quedan).' : '';
-  const bt = document.getElementById('masTodosBtn'); if (bt) { bt.textContent = 'Agregar a todos los que se ven (' + Math.min(match.length, libres) + ')'; bt.disabled = !match.length || !libres; }
+  // Quien dijo que no a este evento (en otro puesto) va al final, marcado, y no entra en «Agregar a todos» (3-dic).
+  const rech = rechazadosDeConv(currentConvId), dijoNo = new Map();
+  match.forEach(x => { const r = rech(x); if (r) dijoNo.set(x.id, r); });
+  if (dijoNo.size) match = match.filter(x => !dijoNo.has(x.id)).concat(match.filter(x => dijoNo.has(x.id)));
+  masUltimos = match.filter(x => !dijoNo.has(x.id));
+  const sumables = masUltimos.length, conDispo = masUltimos.filter(x => dispoDe.get(x.id).length).length;
+  document.getElementById('masResumen').innerHTML = `<strong>${match.length.toLocaleString('es-AR')}</strong> persona${match.length === 1 ? '' : 's'}${masDispoLista ? ' · ' + conDispo + ' con dispo para este evento' : ' · viendo quién marcó dispo…'}${dijoNo.size ? ' · ' + dijoNo.size + (dijoNo.size === 1 ? ' dijo' : ' dijeron') + ' que no a este evento (al final)' : ''}`;
+  document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos para sumar más.' : sumables > libres ? 'Con «Agregar a todos» entran los primeros ' + libres + ' (los cupos que quedan).' : '';
+  const bt = document.getElementById('masTodosBtn'); if (bt) { bt.textContent = 'Agregar a todos los que se ven (' + Math.min(sumables, libres) + ')'; bt.disabled = !sumables || !libres; }
   const tb = document.getElementById('masTbody'); if (!tb) return;
   const sem = x => (masFb.get(x.id) || {}).evals ? calcSemaforo(x.id) : 0, shM = showsPorPersona();
   tb.innerHTML = match.length ? match.slice(0, 300).map(x => {
     const nfb = (masFb.get(x.id) || {}).n || 0, s = sem(x), prom = masPromDe(x.id), d = dispoDe.get(x.id) || [];
     const fb = s ? `<button class="sem sem-${s}" onclick="openFbHistory('${x.id}')" title="Ver el feedback">${s}</button>${prom != null ? ' <b>' + prom.toFixed(1) + '</b> de 5' : ''} <span class="lr-n">${nfb} feedback${nfb === 1 ? '' : 's'}</span>`
       : nfb ? `<button class="fb-obs" onclick="openFbHistory('${x.id}')">${nfb} observaci${nfb === 1 ? 'ón' : 'ones'}</button>` : '<span class="lr-n">sin feedback</span>';
-    const chips = (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + posicionesDe(x).map(z => `<span class="pos-chip">${e(z)}</span>`).join('');
-    return `<tr><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${e(x.cuit || '')} · <span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span></div></td>
+    const no = dijoNo.get(x.id);
+    const chips = (no ? `<span class="pos-chip dijo-no" title="Ya respondió en este evento: no se la suma con «Agregar a todos»">${e(rechazoTxt(no))}</span>` : '') + (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + posicionesDe(x).map(z => `<span class="pos-chip">${e(z)}</span>`).join('');
+    return `<tr${no ? ' class="fila-dijo-no"' : ''}><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${e(x.cuit || '')} · <span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span></div></td>
       <td><div class="mas-fb">${fb}${tieneCv(x) ? ` <button class="cv-ojo" onclick="cvRapidaOrigen='disp';cvRapida('${x.id}')" title="Vista rápida del CV" aria-label="Ver el CV"><i class="ic ic-ojo"></i></button>` : ''}</div></td>
       <td style="font-size:12.5px">${!masDispoLista ? '<span class="lr-n">…</span>' : d.length ? '<b>Marcó dispo</b>: ' + d.map(f => e(tgDia(f))).join(' · ') : '<span class="lr-n">Sin dispo para este evento</span>'}</td>
       <td><button type="button" class="tg-asig" onclick="masSumarUno('${x.id}')"${libres ? '' : ' disabled style="opacity:.45;cursor:not-allowed" title="El puesto ya está completo"'}>Agregar</button></td></tr>`;
@@ -14167,7 +14197,12 @@ async function masSumar(match, masivo) {
     checkCupoLleno(currentConvId, currentPuestoId);
   } catch (_) {}
 }
-async function masSumarUno(id) { const per = people.find(x => x.id === id); if (per) await masSumar([per], false); }
+async function masSumarUno(id) {
+  const per = people.find(x => x.id === id); if (!per) return;
+  const no = rechazadosDeConv(currentConvId)(per);
+  if (no && !confirm(per.nombre + ': ' + rechazoTxt(no).replace(/^Rechazado/, 'quedó rechazada').replace(/^Dijo/, 'dijo') + ' en este evento.\n\n¿Sumarla igual?')) return;
+  await masSumar([per], false);
+}
 document.addEventListener('change', ev => { if (['masAreaF', 'masStF', 'masOrden', 'masSemF', 'masIntF', 'masOcuF', 'masZonaF', 'masShowsF', 'masRecF'].includes(ev.target.id)) updateMasivaPreview(); });
 
 
@@ -17713,10 +17748,12 @@ function renderDispBody() {
       : `<span class="disp-fuera">${sol ? 'se inscribió, no está en la nómina' : 'no está en la nómina'}</span>`;
     // Si ya está en la convocatoria (en qué puesto y cómo va); si no, el cuadradito para elegirla.
     const cn = docNucleo(r.cuit), enConv = dispEnConvocatoria(per);
-    const elegible = (per || sol) && !(enConv && enConv.estado !== 'rechazado');
-    const marca = `<input type="checkbox" class="cb" data-cn="${e(cn)}" ${elegible ? `${dispSel.has(cn) ? 'checked ' : ''}onchange="dispMarcar(this.dataset.cn, this.checked)" aria-label="Elegir para sumar a un puesto"`
+    const elegible = (per || sol) && !(enConv && enConv.estado !== 'rechazado'), dijoNo = !!(enConv && enConv.estado === 'rechazado');
+    // Quien dijo que no (3-dic): se puede tildar igual (pregunta antes), pero «elegir a todos» no la toma.
+    const marca = `<input type="checkbox" class="cb" data-cn="${e(cn)}"${dijoNo ? ' data-no="1"' : ''} ${elegible ? `${dispSel.has(cn) ? 'checked ' : ''}onchange="dispMarcar(this.dataset.cn, this.checked, this)" aria-label="Elegir para sumar a un puesto"${dijoNo ? ' title="Ya dijo que no a esta convocatoria: no entra en «elegir a todos»"' : ''}`
       : `disabled title="${enConv ? 'Ya está en la convocatoria' : 'No está en la nómina ni inscripto'}"`}>`;
-    return `<tr${dispSel.has(cn) ? ' class="disp-elegida"' : ''}>
+    const clases = [dispSel.has(cn) ? 'disp-elegida' : '', dijoNo ? 'fila-dijo-no' : ''].filter(Boolean).join(' ');
+    return `<tr${clases ? ' class="' + clases + '"' : ''}>
       <td class="dp-td dp-td-cb">${marca}</td>
       <td class="dp-td dp-td-per">${nombre}<div class="disp-datos">${datos}</div><div class="dp-cuil">${e(r.cuit || '')}</div></td>
       ${cells}
@@ -17726,7 +17763,7 @@ function renderDispBody() {
   const counts = slots.map(s => dispRows.filter(r => Array.isArray(r.fechas) && r.fechas.includes(s.id)).length);
   const foot = resumen ? '<td class="dp-tot"></td>' : counts.map(n => `<td class="dp-tot">${n}</td>`).join('');
   // Los que se ven y se pueden sumar (en la nómina o inscriptos, y todavía no en la convocatoria): los que elige el cuadradito de arriba.
-  const elegible = x => !!(x.per || x.sol) && !(dispEnConvocatoria(x.per) && dispEnConvocatoria(x.per).estado !== 'rechazado');
+  const elegible = x => !!(x.per || x.sol) && !dispEnConvocatoria(x.per);
   dispVisiblesElegibles = visibles.filter(elegible).map(x => docNucleo(x.r.cuit));
   const todas = dispVisiblesElegibles.length && dispVisiblesElegibles.every(cn => dispSel.has(cn));
   html += `<div class="disp-masivo" id="dispMasivo">${dispMasivoHTML()}</div>
@@ -17746,7 +17783,8 @@ let dispBusqueda = '', dispFiltro = '', dispOrden = 'nombre';
 // había inscripto pasa a la nómina con los datos de su inscripción.
 let dispSel = new Set(), dispVisiblesElegibles = [], dispPuestoElegido = '';
 // Su lugar en esta convocatoria, si ya está (en cualquier estado).
-function dispEnConvocatoria(per) { return per ? posts.find(x => x.convId === currentConvId && x.personaId === per.id) || null : null; }
+// Si tiene más de una (por ejemplo, dijo que no y después se la sumó de nuevo), la que sigue en pie.
+function dispEnConvocatoria(per) { if (!per) return null; const l = posts.filter(x => x.convId === currentConvId && x.personaId === per.id); return l.find(x => x.estado !== 'rechazado') || l[l.length - 1] || null; }
 function dispEstadoHTML(post) {
   const c = convs.find(x => x.id === currentConvId), puesto = ((c && c.puestos) || []).find(p => p.id === post.puestoId);
   const estado = post.estado === 'rechazado' ? (post.confirmacion === 'no' ? 'No viene' : 'Rechazado')
@@ -17763,7 +17801,11 @@ function dispMasivoHTML() {
     + `<select class="filt" id="dispPuesto" onchange="dispPuestoElegido=this.value" aria-label="A qué puesto">${puestos.map(p => `<option value="${e(p.id)}"${p.id === dispPuestoElegido ? ' selected' : ''}>${e(p.nombre)} · ${libres(p)} libre${libres(p) === 1 ? '' : 's'}</option>`).join('')}</select>`
     + `<button class="btn btn-primary btn-sm" onclick="dispSumarAlPuesto()">Sumar al puesto</button><button class="btn btn-sec btn-sm" onclick="dispSel.clear();renderDispBody()">Limpiar</button>`;
 }
-function dispMarcar(cn, si) {
+function dispMarcar(cn, si, el) {
+  if (si && el && el.dataset.no) {
+    const r = dispRows.find(x => docNucleo(x.cuit) === cn), n = (r && r.nombre) || 'Esta persona';
+    if (!confirm(n + ' ya dijo que no a esta convocatoria.\n\n¿Elegirla igual (por ejemplo, si después dijo que sí)?')) { el.checked = false; return; }
+  }
   if (si) dispSel.add(cn); else dispSel.delete(cn);
   // Sin volver a dibujar la tabla (no se pierde dónde estabas): la fila, la barra y el cuadradito de arriba.
   const cb = [...document.querySelectorAll('#dispScroll tbody input[data-cn]')].find(x => x.dataset.cn === cn); if (cb) cb.closest('tr').classList.toggle('disp-elegida', si);
