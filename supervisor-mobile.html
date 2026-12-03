@@ -667,6 +667,8 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <input class="l-in" id="svTurnoNombre" autocomplete="given-name" autocapitalize="words" maxlength="40" onkeydown="if(event.key==='Enter')document.getElementById('svTurnoApellido').focus()">
     <label class="lbl" for="svTurnoApellido">Apellido</label>
     <input class="l-in" id="svTurnoApellido" autocomplete="family-name" autocapitalize="words" maxlength="40" onkeydown="if(event.key==='Enter')svEmpezar()">
+    <label class="lbl" for="svTurnoArea" id="svTurnoAreaL" style="display:none">Tu área</label>
+    <select class="l-in" id="svTurnoArea" style="display:none"></select>
     <div class="l-err" id="svTurnoErr"></div>
     <button class="l-btn" id="svTurnoBtn" onclick="svEmpezar()">Empezar</button>
     <button class="sv-turno-volver" onclick="svTurnoVolver()">Volver a los shows</button>
@@ -751,13 +753,31 @@ async function traerSesionDelPanel(rolDeAca) {
   if (!session) return;
   localStorage.removeItem(clave);
   await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+  svMarcarIngreso(session.user && session.user.id);
 }
+const SV_INGRESO = id => 'svIngreso:' + id;
+function svMarcarIngreso(id) { try { if (id) localStorage.setItem(SV_INGRESO(id), String(Date.now())); } catch (_) {} }
+async function svSesionCortada() {
+  try {
+    const { data: { user } } = await sb.auth.getUser();
+    const desde = Number(((user || {}).app_metadata || {}).sesiones_desde) || 0;
+    if (!user || !desde) return false;
+    return (Number(localStorage.getItem(SV_INGRESO(user.id)) || 0) || 0) < desde;
+  } catch (_) { return false; }
+}
+async function svEchar() {
+  await sb.auth.signOut({ scope: 'local' });
+  location.replace(location.pathname + '?cerrada=1');
+}
+document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && currentUserId && await svSesionCortada()) svEchar(); });
 async function initAuth() {
   let { data: { session } } = await sb.auth.getSession();
   if (!session) { try { await traerSesionDelPanel(SV_APP_EXT ? ['supervisor', 'gerencia'] : 'supervisor'); } catch (_) {} ({ data: { session } } = await sb.auth.getSession()); }
+  if (session && await svSesionCortada()) { await sb.auth.signOut({ scope: 'local' }); session = null; history.replaceState(null, '', location.pathname + '?cerrada=1'); }
   if (session) { currentUser = session.user; currentUserId = session.user.id; await loadData(); }
   else {
     showScreen('screenLogin');
+    if (new URLSearchParams(location.search).get('cerrada') === '1') { const err = document.getElementById('loginErr'); err.textContent = 'Se cerró la sesión de esta cuenta: entrá con la contraseña nueva que te pasaron.'; err.style.display = 'block'; }
     // Viene de elegir su contraseña con el mail de acceso (3-dic): que entre con su mail y esa contraseña.
     if (new URLSearchParams(location.search).get('clave') === 'lista') { const err = document.getElementById('loginErr'); err.textContent = 'Tu contraseña quedó guardada: entrá con tu mail y esa contraseña.'; err.style.display = 'block'; err.style.color = 'var(--tinta)'; history.replaceState(null, '', location.pathname); }
   }
@@ -790,7 +810,16 @@ function svTurnoDe(convId) { try { const t = JSON.parse(localStorage.getItem(svC
 function svPedirTurno(convId, cambio) {
   svTurnoConv = convId;
   document.getElementById('svTurnoTitulo').textContent = svQuienTitulo(svZona);
-  document.getElementById('svTurnoSub').textContent = svEsExt(svZona) ? 'Antes de empezar, poné tu nombre y apellido: queda registrado quién pasó lista en este evento.'
+  // El área (3-dic): con una cuenta compartida por muchos supervisores, cada uno elige la suya y ve a su gente.
+  const c = convs.find(x => x.id === convId), pu = (SV_APP_EXT && svEsExt(svZona) && c && c.puestos) || [];
+  const selA = document.getElementById('svTurnoArea'), conArea = pu.length > 1;
+  selA.style.display = document.getElementById('svTurnoAreaL').style.display = conArea ? '' : 'none';
+  if (conArea) {
+    const t0 = svTurnoDe(convId) || {};
+    selA.innerHTML = '<option value="" disabled selected>Elegí tu área</option>' + pu.map(p => '<option value="' + esc(p.id) + '">' + esc(p.nombre) + '</option>').join('') + '<option value="_todas">Todas las áreas</option>';
+    if (cambio && t0.area) selA.value = t0.area; else if (cambio && t0.nombre && !t0.area) selA.value = '_todas';
+  } else selA.innerHTML = '';
+  document.getElementById('svTurnoSub').textContent = svEsExt(svZona) ? (conArea ? 'Antes de empezar, poné tu nombre y apellido y elegí tu área: queda registrado quién pasó lista y ves a la gente de tu área.' : 'Antes de empezar, poné tu nombre y apellido: queda registrado quién pasó lista en este evento.')
     : cambio ? 'Poné tu nombre y apellido: desde ahora, lo que cargues va con tu nombre.' : 'Antes de empezar, poné tu nombre y apellido. Va en cada incidencia que cargues.';
   ['svTurnoNombre', 'svTurnoApellido'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('svTurnoErr').style.display = 'none';
@@ -802,13 +831,16 @@ async function svEmpezar() {
   const err = document.getElementById('svTurnoErr'), btn = document.getElementById('svTurnoBtn');
   const mal = m => { err.textContent = m; err.style.display = 'block'; };
   if (nombre.length < 2 || apellido.length < 2) { mal('Poné tu nombre y tu apellido.'); return; }
+  const selA = document.getElementById('svTurnoArea'), conArea = selA.style.display !== 'none' && selA.options.length > 0;
+  if (conArea && !selA.value) { mal('Elegí tu área.'); return; }
+  const area = conArea && selA.value !== '_todas' ? selA.value : '', areaNombre = area ? (selA.options[selA.selectedIndex] || {}).textContent || '' : '';
   btn.disabled = true; btn.textContent = 'Guardando...';
   let r = null;
   try { r = await sb.rpc('sup_turno', { p_conv_id: svTurnoConv, p_nombre: nombre, p_apellido: apellido }); } catch (_) {}
   btn.disabled = false; btn.textContent = 'Empezar';
   const data = r && r.data;
   if (!r || r.error || !data || !data.ok) { mal((data && data.error) || 'No se pudo guardar. Revisá la conexión y probá de nuevo.'); return; }
-  try { localStorage.setItem(svClaveTurno(svTurnoConv), JSON.stringify({ nombre: data.nombre, apellido: data.apellido })); } catch (_) {}
+  try { localStorage.setItem(svClaveTurno(svTurnoConv), JSON.stringify({ nombre: data.nombre, apellido: data.apellido, area, areaNombre })); } catch (_) {}
   document.getElementById('svTurno').classList.add('hidden');
   const id = svTurnoConv; svTurnoConv = null;
   openShow(id);
@@ -816,7 +848,7 @@ async function svEmpezar() {
 function svTurnoVolver() { document.getElementById('svTurno').classList.add('hidden'); svTurnoConv = null; goHome(); }
 function svNoSoyYo() { svPedirTurno(currentConvId, true); }
 // "Platea baja · Ana López", para las barras.
-function svQuienHoy(convId) { const t = svZona && svTurnoDe(convId); return t ? SV_ZONAS[svZona] + ' · ' + svNom(t.nombre + ' ' + t.apellido) : ''; }
+function svQuienHoy(convId) { const t = svZona && svTurnoDe(convId); return t ? SV_ZONAS[svZona] + ' · ' + svNom(t.nombre + ' ' + t.apellido) + (t.areaNombre ? ' · ' + t.areaNombre : '') : ''; }
 
 // El ojito de la contraseña (Mercedes, 14-nov: "sería bueno que tenga el ojito de ver la contraseña cuando la escribís").
 const OJO_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -836,7 +868,7 @@ async function doLogin() {
   if (error && pass.trim() && pass.trim() !== pass) ({ data, error } = await sb.auth.signInWithPassword({ email, password: pass.trim() }));
   btn.disabled = false; btn.textContent = 'Ingresar';
   if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'Usuario o contraseña incorrectos' : error.message; err.style.display = 'block'; return; }
-  currentUser = data.user; currentUserId = data.user.id; await loadData();
+  currentUser = data.user; currentUserId = data.user.id; svMarcarIngreso(data.user.id); await loadData();
 }
 // Pegar el acceso (1-dic, Thomas: "cuando copiás y pegás la contraseña salta contraseña incorrecta"). Lo pegado en la
 // contraseña reemplaza lo que hubiera (el navegador suele dejar puesta la guardada y lo pegado se sumaba al final) y va
@@ -1101,7 +1133,9 @@ async function openContratos() {
   // Una cuenta de zona arranca en su sector (si hay contratos de ese sector); las demás, en todos.
   const sectores = [...new Set(svCtFechas(svCtDatos).flatMap(x => x.personas.map(svCtGrupo)).filter(Boolean))];
   const propio = svZona && !SV_APP_EXT && sectores.find(sc => svCtClave(sc) === svCtClave(SV_ZONAS[svZona]));
-  if (!svCtSector || !sectores.includes(svCtSector)) svCtSector = propio || '';
+  const tAr = SV_APP_EXT && svTurnoDe(currentConvId), suArea = tAr && tAr.areaNombre && sectores.find(sc => svCtClave(sc) === svCtClave(tAr.areaNombre));
+  if (suArea) svCtSector = suArea;
+  else if (!svCtSector || !sectores.includes(svCtSector)) svCtSector = propio || '';
   svPintarContratos();
 }
 function svPintarContratos() {
@@ -1571,8 +1605,10 @@ async function openLista() {
   listaDia = dias.includes(svFechaAbierta) ? svFechaAbierta : dias.includes(hoyISO) ? hoyISO : dias.find(f => f >= hoyISO) || dias[dias.length - 1];
   listaSlotId = (slots.find(s => s.fecha === listaDia) || slots[0]).id;
   document.getElementById('listaSub').textContent = c.nombre;
-  document.getElementById('listaSector').innerHTML = '<option value="">Todos los sectores</option>' +
+  document.getElementById('listaSector').innerHTML = '<option value="">' + (SV_APP_EXT ? 'Todas las áreas' : 'Todos los sectores') + '</option>' +
     (c.puestos || []).map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
+  // Arranca en el área que eligió al entrar (3-dic); con el selector pasa a otra o a todas.
+  { const t = svTurnoDe(currentConvId); if (t && t.area && (c.puestos || []).some(p => p.id === t.area)) document.getElementById('listaSector').value = t.area; }
   document.getElementById('listaBody').innerHTML = '<div class="empty-state"><div class="empty-title">Cargando...</div></div>';
   showScreen('screenLista');
   const { data, error } = await sb.rpc('sup_lista', { p_conv_id: currentConvId });

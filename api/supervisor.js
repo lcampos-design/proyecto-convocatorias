@@ -342,7 +342,8 @@ export default async function handler(req, res) {
     const elegida = claveElegida(cuerpo.password);
     if (!elegida.ok) return res.status(400).json({ error: elegida.error });
     const password = elegida.clave || generarClave();
-    const cambio = await fetch(`${SB_URL}/auth/v1/admin/users/${id}`, { method: 'PUT', headers: conServicio(servicio), body: JSON.stringify({ password }) });
+    // Cerrar las sesiones (3-dic): desde ahora, la app saca a los celulares que entraron antes (app_metadata.sesiones_desde).
+    const cambio = await fetch(`${SB_URL}/auth/v1/admin/users/${id}`, { method: 'PUT', headers: conServicio(servicio), body: JSON.stringify(cuerpo.cerrar ? { password, app_metadata: { sesiones_desde: Date.now() } } : { password }) });
     if (!cambio.ok) {
       const d = await cambio.json().catch(() => ({}));
       const msg = String(d.msg || d.message || d.error_description || '');
