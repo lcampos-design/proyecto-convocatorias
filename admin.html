@@ -4629,7 +4629,8 @@ function verSolicitudesDe(area) {
 }
 
 function setNomTab(a) { nomAreaTab = a; document.querySelectorAll('#sec-nomina .atab').forEach(t => t.classList.toggle('active', t.dataset.area === a)); nomPage = 1; nomRefresh(); }
-function nomSearch() { nomPage = 1; nomApply(); contarFiltrosNom(); }
+let nomSearchTimer = null;
+function nomSearch() { clearTimeout(nomSearchTimer); nomSearchTimer = setTimeout(() => { nomPage = 1; nomApply(); contarFiltrosNom(); }, 250); }
 function nomFilter() { nomPage = 1; nomApply(); contarFiltrosNom(); nomStats(); }
 function nomRefresh() { llenarBulkProbar(); nomApply(); nomStats(); nomTabCounts(); refreshCandBadge(); refreshTagUI(); }
 // Buscar en la nómina: por nombre (sin tildes y en cualquier orden: "maria
@@ -5106,20 +5107,30 @@ function chipsPuestosHTML(p, max) {
 // Dónde está convocada hoy o más adelante: para verlo en la nómina sin tener
 // que entrar a cada convocatoria. La misma persona por id o por documento,
 // igual que el chequeo de choques. Lo pasado no se muestra.
-function dondeEsta(p) {
-  const hoy = new Date(); const hoyISO = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
-  const doc = docNucleo(p && p.cuit);
-  const salida = [];
+// 3-dic: con un índice (persona y documento → lo que viene), armado una vez por cada dibujo de la nómina: antes cada
+// fila recorría todas las postulaciones buscando a la persona en toda la nómina (~36 s por letra con los datos reales).
+let dondeIdx = null;
+function dondeIndice() {
+  const hoyISO = hoyLocalISO(), k = [posts, posts.length, convs, convs.length, people, people.length, hoyISO];
+  if (dondeIdx && dondeIdx.k.every((v, i) => v === k[i])) return dondeIdx.m;
+  const convPorId = new Map((convs || []).map(c => [c.id, c])), m = new Map();
+  const add = (key, it) => { let l = m.get(key); if (!l) m.set(key, l = []); l.push(it); };
   (posts || []).forEach(x => {
     if (x.estado === 'rechazado') return;
-    const otra = (people || []).find(y => y.id === x.personaId);
-    if (!(x.personaId === p.id || (doc && docNucleo(x.cuit || (otra && otra.cuit)) === doc))) return;
-    const conv = (convs || []).find(c => c.id === x.convId); if (!conv || conv.archivada) return;
-    const porVenir = convFechasArr(conv).filter(f => f >= hoyISO).sort();
-    if (!porVenir.length) return;
-    const puesto = (conv.puestos || []).find(q => q.id === x.puestoId);
-    salida.push({ conv: conv.nombre, convId: conv.id, fecha: porVenir[0], fechas: porVenir, puesto: (puesto && puesto.nombre) || '' });
+    const conv = convPorId.get(x.convId); if (!conv || conv.archivada) return;
+    const porVenir = convFechasArr(conv).filter(f => f >= hoyISO).sort(); if (!porVenir.length) return;
+    const otra = x.personaId ? personaPorId(x.personaId) : null, puesto = (conv.puestos || []).find(q => q.id === x.puestoId);
+    const it = { postId: x.id, conv: conv.nombre, convId: conv.id, fecha: porVenir[0], fechas: porVenir, puesto: (puesto && puesto.nombre) || '' };
+    if (x.personaId) add('id:' + x.personaId, it);
+    const d = docNucleo(x.cuit || (otra && otra.cuit)); if (d) add('doc:' + d, it);
   });
+  dondeIdx = { k, m };
+  return m;
+}
+function dondeEsta(p) {
+  if (!p) return [];
+  const m = dondeIndice(), vistas = new Set(), salida = [], doc = docNucleo(p.cuit);
+  [m.get('id:' + p.id), doc ? m.get('doc:' + doc) : null].forEach(l => (l || []).forEach(it => { if (vistas.has(it.postId)) return; vistas.add(it.postId); salida.push(it); }));
   return salida.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 // Cuántos feedbacks tiene y con qué promedio: es lo que ordena la lista.
@@ -5148,6 +5159,7 @@ function ordenarNomina(lista, modo) {
 
 function renderNomTable() {
   const tbody = document.getElementById('nomTbody');
+  dondeIdx = null;
   // Las etiquetas sólo las tiene una parte de la gente y dejaban la lista despareja.
   // Aparecen al filtrar por una (ahí todos la tienen) y en la ficha de cada persona.
   const verEtiquetas = !!(document.getElementById('nomTagFilter') || {}).value;
