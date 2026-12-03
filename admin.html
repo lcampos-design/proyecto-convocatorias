@@ -19890,6 +19890,7 @@ function extUsuariosHTML() {
   const usan = userProfiles.filter(p => gerenciaExt.has(p.id)), ger = userProfiles.filter(p => p.rol === 'gerencia' && !gerenciaExt.has(p.id));
   return '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Usuarios con su propia cuenta</b><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar usuario</button></div>'
     + (usan.length ? usan.map(p => '<div class="cc-fila"><div class="cc-fila-n">' + e(p.nombre || '—') + '<span>' + e(p.email || '') + (p.rol === 'gerencia' ? ' · también Centro de Control del Arena' : '') + '</span></div>'
+      + '<button class="btn btn-primary btn-xs" onclick="extPonerClave(\'' + p.id + '\')" title="Le ponés vos la contraseña y se la pasás; después la puede cambiar desde la app">Poner contraseña</button>'
       + (p.email ? '<button class="btn btn-sec btn-xs" onclick="extReenviarAcceso(\'' + p.id + '\')" title="Le vuelve a llegar el mail para elegir su contraseña (sirve también si se la olvidó)">Reenviar el mail</button>' : '')
       + '<button class="btn btn-danger btn-xs" onclick="if(confirm(\'¿Sacarle el acceso a Eventos externos?\'))gerExtCambiar(\'' + p.id + '\', false)">Quitar acceso</button></div>').join('')
       : '<div class="cc-vacio">Ninguno todavía. Con «+ Agregar usuario» le llega un mail para elegir su contraseña.</div>')
@@ -19929,6 +19930,20 @@ async function extInvitar() {
     toast(d.invitado ? 'Listo: a ' + nombre + ' le llegó el mail para elegir su contraseña' : nombre + ' quedó agregado, pero ' + (d.error_mail || 'no salió el mail') + ': tocá «Reenviar el mail»');
   } catch (err) { toast('No se pudo agregar: ' + ((err && err.message) || err)); }
   finally { btn.disabled = false; btn.textContent = 'Agregar y mandarle el mail'; }
+}
+// Ponerle la contraseña (3-dic): la escribís vos (o se genera) y sale el texto para mandarle por WhatsApp.
+async function extPonerClave(id) {
+  const p = userProfiles.find(x => x.id === id); if (!p) return;
+  const escrita = prompt('Contraseña para ' + (p.nombre || p.email) + '.\n\nEscribila (8 caracteres o más, sin espacios) o dejá vacío para que se genere una. Después la puede cambiar desde la app («Cambiar mi contraseña»).', '');
+  if (escrita === null) return;
+  const clave = escrita.trim();
+  if (clave && (clave.length < 8 || clave.length > 64 || /\s/.test(clave))) { toast('La contraseña tiene que tener 8 caracteres o más, sin espacios'); return; }
+  try {
+    const r = await fetch('/api/supervisor', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(clave ? { id, password: clave } : { id }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(d.error || 'No se pudo poner la contraseña'); return; }
+    mostrarAccesoSup(p.email || d.email, d.password, p.rol === 'gerencia' ? 'externos_arena' : 'externos', 'Contraseña de ' + (p.nombre || p.email));
+  } catch (err) { toast('Error: ' + ((err && err.message) || err)); }
 }
 async function extReenviarAcceso(id) {
   const p = userProfiles.find(x => x.id === id); if (!p || !p.email) return;
@@ -20093,12 +20108,17 @@ async function saveSupProfile() {
 
 // La contraseña no se guarda en ningún lado: se muestra una vez y listo.
 function mostrarAccesoSup(email, password, tipo, titulo) {
-  const ger = tipo === 'gerencia', panel = tipo === 'panel';
-  const url = location.origin + (panel ? '/admin' : ger ? '/arena' : '/supervisor-mobile');
+  const ger = tipo === 'gerencia', panel = tipo === 'panel', ext = tipo === 'externos' || tipo === 'externos_arena';
+  const url = location.origin + (panel ? '/admin' : ext ? '/externos' : ger ? '/arena' : '/supervisor-mobile');
   document.getElementById('supClaveTitulo').textContent = titulo || (panel ? 'Usuario del panel creado' : ger ? 'Acceso de la gerencia creado' : 'Supervisor creado');
   document.getElementById('supClaveUrl').value = url;
   document.getElementById('supClaveMail').value = email;
   document.getElementById('supClavePass').value = password;
+  if (ext) {
+    supAccesoTexto = 'Eventos externos (pasar lista, feedback y contratos):\n' + url + (tipo === 'externos_arena' ? '\n\nCentro de Control del Arena:\n' + location.origin + '/arena' : '')
+      + '\n\nUsuario: ' + email + '\nContraseña: ' + password + '\n\nLa podés cambiar desde la app: «Cambiar mi contraseña».';
+    showM('mSupClave'); return;
+  }
   supAccesoTexto = (panel ? 'El panel de Convocatorias (después de entrar, cambiá la contraseña con la llave de arriba):\n' : ger ? 'Centro de Control del Movistar Arena (incidencias en vivo):\n' : 'Para cargar los feedbacks y las incidencias:\n') + url + '\n\nUsuario: ' + email + '\nContraseña: ' + password;
   showM('mSupClave');
 }

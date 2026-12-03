@@ -161,6 +161,15 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .person-name{font:600 14px var(--inc-fuente);color:var(--tinta)}
 .person-meta{font:400 11px var(--inc-fuente);color:var(--gris);margin-top:2px}
 /* El semáforo de cada persona: verde, dorado o rojo (los mismos tonos de la gravedad para medio y grave). */
+.sv-mi-clave{background:none;border:0;padding:4px 0 0;font:500 12px var(--inc-fuente);color:var(--tinta-2);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.sv-clave-bg{position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.sv-clave{width:100%;max-width:360px;background:var(--bloque);color:var(--tinta);border:1px solid var(--linea);border-radius:16px;padding:20px}
+.sv-clave-t{font:700 17px var(--inc-fuente);margin-bottom:12px}
+.sv-clave-in{display:block;width:100%;margin-top:10px;padding:12px 14px;border-radius:10px;border:1px solid var(--borde);background:var(--campo);color:var(--tinta);font:400 15px var(--inc-fuente);outline:none}
+.sv-clave-av{font:400 12.5px var(--inc-fuente);color:var(--tinta-2);margin-top:10px;min-height:16px}
+.sv-clave-bt{display:flex;gap:8px;margin-top:14px}.sv-clave-bt button{flex:1;padding:12px;border-radius:10px;font:600 14px var(--inc-fuente);cursor:pointer}
+.sv-clave-no{background:transparent;color:var(--tinta);border:1px solid var(--borde)}.sv-clave-si{background:var(--tinta);color:var(--fondo);border:1px solid var(--tinta)}
+.sv-clave-si:disabled{opacity:.5}
 .sem{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font:700 11px var(--inc-fuente);flex-shrink:0}
 .sem-1{background:#1F6E43;color:#CFF5DC}.sem-2{background:var(--media);color:var(--media-letra)}.sem-3{background:var(--grave);color:var(--grave-letra)}
 .chevron{color:var(--gris);font-size:18px;margin-left:auto;flex-shrink:0}
@@ -466,7 +475,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <div class="tema-menu" role="menu" aria-label="Tema" hidden></div>
   </div>
   <div class="wrap">
-    <div class="titulo"><h1 class="sec-t"><span class="mano">Tus</span>shows</h1><div class="titulo-s" id="homeSubtitle">Supervisor</div></div>
+    <div class="titulo"><h1 class="sec-t"><span class="mano">Tus</span>shows</h1><div class="titulo-s" id="homeSubtitle">Supervisor</div><button type="button" class="sv-mi-clave" id="svMiClave" hidden onclick="svCambiarClave()">Cambiar mi contraseña</button></div>
     <div id="homeContent" style="min-height:40vh">
       <div class="empty-state"><div class="empty-title">Cargando...</div></div>
     </div>
@@ -849,6 +858,30 @@ async function svCuentaDeLaOtraApp(esExt) {
   err.style.display = 'block';
   showScreen('screenLogin');
 }
+// Cambiar la contraseña propia (3-dic): sólo las cuentas personales (las de zona las comparten varios).
+function svCambiarClave() {
+  let m = document.getElementById('svClave');
+  if (m) m.remove();
+  m = document.createElement('div'); m.id = 'svClave'; m.className = 'sv-clave-bg';
+  m.innerHTML = '<div class="sv-clave" role="dialog" aria-label="Cambiar mi contraseña"><div class="sv-clave-t">Cambiar mi contraseña</div>'
+    + '<input type="password" id="svClave1" class="sv-clave-in" placeholder="Contraseña nueva" autocomplete="new-password">'
+    + '<input type="password" id="svClave2" class="sv-clave-in" placeholder="Repetila" autocomplete="new-password" onkeydown="if(event.key===\'Enter\')svGuardarClave()">'
+    + '<div class="sv-clave-av" id="svClaveAv">Al menos 6 caracteres.</div>'
+    + '<div class="sv-clave-bt"><button type="button" class="sv-clave-no" onclick="document.getElementById(\'svClave\').remove()">Cancelar</button><button type="button" class="sv-clave-si" id="svClaveOk" onclick="svGuardarClave()">Guardar</button></div></div>';
+  m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
+  document.body.appendChild(m);
+  setTimeout(() => { const i = document.getElementById('svClave1'); if (i) i.focus(); }, 50);
+}
+async function svGuardarClave() {
+  const a = document.getElementById('svClave1').value, b = document.getElementById('svClave2').value, av = document.getElementById('svClaveAv'), bt = document.getElementById('svClaveOk');
+  if (a.length < 6) { av.textContent = 'Tiene que tener al menos 6 caracteres'; return; }
+  if (a !== b) { av.textContent = 'Las dos no coinciden'; return; }
+  bt.disabled = true; bt.textContent = 'Guardando…';
+  const { error } = await sb.auth.updateUser({ password: a, data: { clave_elegida: Date.now() } });
+  if (error) { av.textContent = /same|different/i.test(error.message || '') ? 'Es la misma que tenías: elegí otra' : /weak|short|least/i.test(error.message || '') ? 'Probá con una más larga, con letras y números' : 'No se pudo cambiar: probá de nuevo'; bt.disabled = false; bt.textContent = 'Guardar'; return; }
+  document.getElementById('svClave').remove();
+  toast('Listo: ya podés entrar con tu contraseña nueva');
+}
 async function doLogout() { await sb.auth.signOut({ scope: 'local' }); location.reload(); }
 
 // El área de un evento, como la guarda el panel ("movistar_arena", "externos", "espana", "ambas").
@@ -872,6 +905,7 @@ async function loadData() {
     svZona = null;
     try { const { data: z, error: zErr } = await sb.rpc('sup_mi_zona'); if (!zErr && z && SV_ZONAS[z]) svZona = z; } catch (_) {}
     if (svZona) { currentUserName = (svSinSector(svZona) ? '' : 'Supervisor ') + SV_ZONAS[svZona]; document.getElementById('homeSubtitle').textContent = 'Cuenta de ' + SV_ZONAS[svZona]; }
+    { const b = document.getElementById('svMiClave'); if (b) b.hidden = !!svZona; }
     // Cada cuenta, en su app: una de la otra área no entra acá; se le dice por dónde (cada link tiene su sesión).
     if (svZona && svEsExt(svZona) !== SV_APP_EXT) { await svCuentaDeLaOtraApp(svEsExt(svZona)); setLoad(false); return; }
 

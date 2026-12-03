@@ -325,8 +325,9 @@ export default async function handler(req, res) {
     if (!ficha || (!ROLES_CUENTA.includes(ficha.rol) && !fichaPanel)) return res.status(400).json({ error: 'Por acá sólo se les cambia la contraseña a los supervisores, la gerencia y los usuarios del panel' });
     if (fichaPanel && auth.rol !== 'admin') return res.status(403).json({ error: 'Sólo un admin de todo el panel puede cambiarle la contraseña a un usuario del panel' });
     if (fichaPanel && id === auth.user.id) return res.status(400).json({ error: 'La tuya se cambia con la llave de arriba' });
-    // A la de una zona se le puede poner una a mano (genérica); si no, se genera.
-    const elegida = ficha.zona ? claveElegida(cuerpo.password) : { ok: true, clave: null };
+    // A la de una zona se le puede poner una a mano (genérica); a las personales también (3-dic, Thomas: "dejame que yo
+    // les ponga las contraseñas, y que después la puedan cambiar"); si no, se genera.
+    const elegida = ficha.zona || ROLES_CUENTA.includes(ficha.rol) ? claveElegida(cuerpo.password) : { ok: true, clave: null };
     if (!elegida.ok) return res.status(400).json({ error: elegida.error });
     const password = elegida.clave || generarClave();
     const cambio = await fetch(`${SB_URL}/auth/v1/admin/users/${id}`, { method: 'PUT', headers: conServicio(servicio), body: JSON.stringify({ password }) });
