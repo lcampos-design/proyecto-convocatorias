@@ -12452,7 +12452,11 @@ function tgCandidatos(c, t) {
   const idx = tgIndice(c), enTurno = (idx.mias.size ? [...idx.mias.values()].flat() : []).filter(x => asignacionesDe(x)[t.id]);
   const yaEn = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] !== 'rechazado').map(x => x.personaId)), dijoNo = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] === 'rechazado').map(x => x.personaId));
   const orden = { turno: 0, franja: 0, dia: 1, general: 2, nomina: 3 }, rech = rechazadosDeConv(c.id);
-  return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => { const todo = !!rech(x.per); return Object.assign(x, tgAvisos(c, t, x.per, idx), { dijoNo: dijoNo.has(x.per.id) || todo, noEvento: todo, ap: tgApNom(x.per.nombre) }); })
+  return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => {
+    const r = rech(x.per), todo = !!r && (r.estado === 'rechazado' || r.confirmacion === 'no'), av = tgAvisos(c, t, x.per, idx);
+    if (r && !todo && !dijoNo.has(x.per.id)) av.avisos = av.avisos.concat('Dijo que no a otro turno de este evento');
+    return Object.assign(x, av, { dijoNo: dijoNo.has(x.per.id) || todo, noEvento: todo, ap: tgApNom(x.per.nombre) });
+  })
     .filter(x => !q || x.fuente === 'nomina' || nomPelar(x.per.nombre).includes(q) || (qd && String(x.per.cuit || '').includes(qd)))
     .sort((a, b) => (a.dijoNo - b.dijoNo) || ((a.per.sinNomina ? 1 : 0) - (b.per.sinNomina ? 1 : 0)) || (orden[a.fuente] - orden[b.fuente]) || a.avisos.length - b.avisos.length || ((b.descanso == null ? 99 : b.descanso) - (a.descanso == null ? 99 : a.descanso)) || tgColador.compare(a.ap, b.ap));
 }
@@ -13878,6 +13882,13 @@ function choquesDeFecha(persona, convDestino, puestoDestino) {
 // Quien dijo que no a una convocatoria (o quedó rechazado) y no tiene otro lugar en ella: su postulación (3-dic, Thomas:
 // "cuando una persona rechaza la confirmación, vuelve a estar disponible": que se vea y no se la ofrezca de nuevo).
 // Armado de una pasada; devuelve una función persona → la postulación rechazada, o null.
+// Una postulación en la que dijo que no: rechazada, respondió que no al mail, o dijo que no a todos sus turnos.
+function postDijoNo(x) {
+  if (!x) return false;
+  if (x.estado === 'rechazado' || x.confirmacion === 'no') return true;
+  const v = Object.values(asignacionesDe(x));
+  return v.length > 0 && v.every(s => s === 'rechazado');
+}
 function rechazadosDeConv(convId) {
   const porClave = new Map();
   posts.forEach(x => {
@@ -13888,14 +13899,16 @@ function rechazadosDeConv(convId) {
   return per => {
     if (!per || !porClave.size) return null;
     const doc = docNucleo(per.cuit), l = (porClave.get(per.id) || []).concat(doc ? porClave.get('d:' + doc) || [] : []);
-    if (!l.length || l.some(x => x.estado !== 'rechazado')) return null;
+    if (!l.length || l.some(x => !postDijoNo(x))) return null;
     return l[l.length - 1];
   };
 }
 // "Dijo que no" si respondió que no al mail; "Rechazado" si lo sacó RR. HH.; con el puesto.
 function rechazoTxt(post) {
   const c = convs.find(x => x.id === post.convId), pu = ((c && c.puestos) || []).find(p => p.id === post.puestoId);
-  return (post.confirmacion === 'no' ? 'Dijo que no' : 'Rechazado') + (pu && pu.nombre ? ' · ' + pu.nombre : '');
+  const as = Object.values(asignacionesDe(post)), aTurnos = as.length > 0 && as.every(s => s === 'rechazado');
+  const que = post.confirmacion === 'no' ? 'Dijo que no' : aTurnos ? 'Dijo que no a ' + (as.length === 1 ? 'su turno' : 'sus ' + as.length + ' turnos') : 'Rechazado';
+  return que + (pu && pu.nombre ? ' · ' + pu.nombre : '');
 }
 // Quién ya está en otro evento alguna de esas fechas, armado de una sola
 // pasada (para marcarlo en listas largas sin recorrer todo por cada persona).
@@ -17748,7 +17761,7 @@ function renderDispBody() {
       : `<span class="disp-fuera">${sol ? 'se inscribió, no está en la nómina' : 'no está en la nómina'}</span>`;
     // Si ya está en la convocatoria (en qué puesto y cómo va); si no, el cuadradito para elegirla.
     const cn = docNucleo(r.cuit), enConv = dispEnConvocatoria(per);
-    const elegible = (per || sol) && !(enConv && enConv.estado !== 'rechazado'), dijoNo = !!(enConv && enConv.estado === 'rechazado');
+    const dijoNo = postDijoNo(enConv), elegible = (per || sol) && (!enConv || dijoNo);
     // Quien dijo que no (3-dic): se puede tildar igual (pregunta antes), pero «elegir a todos» no la toma.
     const marca = `<input type="checkbox" class="cb" data-cn="${e(cn)}"${dijoNo ? ' data-no="1"' : ''} ${elegible ? `${dispSel.has(cn) ? 'checked ' : ''}onchange="dispMarcar(this.dataset.cn, this.checked, this)" aria-label="Elegir para sumar a un puesto"${dijoNo ? ' title="Ya dijo que no a esta convocatoria: no entra en «elegir a todos»"' : ''}`
       : `disabled title="${enConv ? 'Ya está en la convocatoria' : 'No está en la nómina ni inscripto'}"`}>`;
@@ -17784,12 +17797,13 @@ let dispBusqueda = '', dispFiltro = '', dispOrden = 'nombre';
 let dispSel = new Set(), dispVisiblesElegibles = [], dispPuestoElegido = '';
 // Su lugar en esta convocatoria, si ya está (en cualquier estado).
 // Si tiene más de una (por ejemplo, dijo que no y después se la sumó de nuevo), la que sigue en pie.
-function dispEnConvocatoria(per) { if (!per) return null; const l = posts.filter(x => x.convId === currentConvId && x.personaId === per.id); return l.find(x => x.estado !== 'rechazado') || l[l.length - 1] || null; }
+function dispEnConvocatoria(per) { if (!per) return null; const l = posts.filter(x => x.convId === currentConvId && x.personaId === per.id); return l.find(x => !postDijoNo(x)) || l[l.length - 1] || null; }
 function dispEstadoHTML(post) {
   const c = convs.find(x => x.id === currentConvId), puesto = ((c && c.puestos) || []).find(p => p.id === post.puestoId);
-  const estado = post.estado === 'rechazado' ? (post.confirmacion === 'no' ? 'No viene' : 'Rechazado')
+  const no = postDijoNo(post);
+  const estado = post.estado === 'rechazado' ? (post.confirmacion === 'no' ? 'No viene' : 'Rechazado') : no ? 'No viene (dijo que no a su turno)'
     : ({ pendiente: 'Pendiente', en_revision: 'En revisión', aprobado: 'Aprobado, sin confirmar', confirmado: 'Confirmado' })[post.estado] || post.estado;
-  return `<span class="disp-en disp-en-${e(post.estado)}">${e(puesto ? puesto.nombre : 'Sin puesto')} · ${e(estado)}</span>`;
+  return `<span class="disp-en disp-en-${e(no ? 'rechazado' : post.estado)}">${e(puesto ? puesto.nombre : 'Sin puesto')} · ${e(estado)}</span>`;
 }
 function dispMasivoHTML() {
   const n = dispSel.size, c = convs.find(x => x.id === currentConvId), puestos = (c && c.puestos) || [];
@@ -19832,13 +19846,14 @@ function renderSupExt() {
     + '<div class="zonas-grid">' + tarjetas + '</div>'
     + '</div>' + extUsuariosHTML();
 }
-// Los que usan la app de Externos con su propia cuenta (3-dic).
+// Los que usan la app de Externos con su propia cuenta (3-dic). Todos entran también al Centro de Control del Arena
+// (son cuentas de gerencia: Thomas, "que todos tengan acceso a arena y externos").
 function extUsuariosHTML() {
   if (currentUserRole !== 'admin') return '';
   const usan = userProfiles.filter(p => gerenciaExt.has(p.id)), ger = userProfiles.filter(p => p.rol === 'gerencia' && !gerenciaExt.has(p.id));
   return '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Usuarios con su propia cuenta</b><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar usuario</button></div>'
     + (usan.length ? usan.map(p => '<div class="cc-fila"><div class="cc-fila-n">' + e(p.nombre || '—') + '<span>' + e(p.email || '') + (p.rol === 'gerencia' ? ' · también Centro de Control del Arena' : '') + '</span></div>'
-      + (p.rol !== 'gerencia' && p.email ? '<button class="btn btn-sec btn-xs" onclick="extReenviarAcceso(\'' + p.id + '\')" title="Le vuelve a llegar el mail para elegir su contraseña">Reenviar el mail</button>' : '')
+      + (p.email ? '<button class="btn btn-sec btn-xs" onclick="extReenviarAcceso(\'' + p.id + '\')" title="Le vuelve a llegar el mail para elegir su contraseña (sirve también si se la olvidó)">Reenviar el mail</button>' : '')
       + '<button class="btn btn-danger btn-xs" onclick="if(confirm(\'¿Sacarle el acceso a Eventos externos?\'))gerExtCambiar(\'' + p.id + '\', false)">Quitar acceso</button></div>').join('')
       : '<div class="cc-vacio">Ninguno todavía. Con «+ Agregar usuario» le llega un mail para elegir su contraseña.</div>')
     + (ger.length ? '<div class="cc-ger-sumar"><span>De la gerencia, con su usuario de siempre:</span>' + ger.map(p => '<button class="btn btn-sec btn-xs" onclick="gerExtCambiar(\'' + p.id + '\', true)">+ ' + e(p.nombre || p.email || '') + '</button>').join('') + '</div>' : '')
@@ -19854,7 +19869,7 @@ function extAgregarUsuario() {
     m.innerHTML = '<div class="modal" style="max-width:440px"><div class="modal-title"><span>Agregar usuario a Eventos externos</span><button class="mclose" onclick="closeM(\'mExtUsuario\')">✕</button></div>'
       + '<div class="fg"><label>Nombre y apellido</label><input type="text" class="fi" id="extUNombre" autocomplete="off"></div>'
       + '<div class="fg"><label>Mail</label><input type="email" class="fi" id="extUMail" autocomplete="off" onkeydown="if(event.key===\'Enter\')extInvitar()"></div>'
-      + '<div class="cc-vacio" style="margin:-4px 0 6px">Le llega un mail para elegir su contraseña. Después entra a /externos con su mail y esa contraseña, con todas las funciones.</div>'
+      + '<div class="cc-vacio" style="margin:-4px 0 6px">Le llega un mail para elegir su contraseña. Con su mail y esa contraseña entra a /externos (con todas las funciones) y al Centro de Control del Arena.</div>'
       + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mExtUsuario\')">Cancelar</button><button class="btn btn-primary" id="extUBtn" onclick="extInvitar()">Agregar y mandarle el mail</button></div></div>';
     document.body.appendChild(m);
   }
@@ -19868,10 +19883,10 @@ async function extInvitar() {
   if (ya) { closeM('mExtUsuario'); await gerExtCambiar(ya.id, true); toast((ya.nombre || email) + ' ya tenía cuenta: entra a /externos con su contraseña de siempre'); return; }
   const btn = document.getElementById('extUBtn'); btn.disabled = true; btn.textContent = 'Agregando…';
   try {
-    const r = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ email, nombre, rol: 'supervisor', invitar: true }) });
+    const r = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ email, nombre, rol: 'gerencia', invitar: true }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast(d.error || 'No se pudo agregar'); return; }
-    userProfiles.push({ id: d.id, nombre, rol: 'supervisor', email, zona: null });
+    userProfiles.push({ id: d.id, nombre, rol: d.rol || 'gerencia', email, zona: null });
     closeM('mExtUsuario');
     await gerExtCambiar(d.id, true);
     toast(d.invitado ? 'Listo: a ' + nombre + ' le llegó el mail para elegir su contraseña' : nombre + ' quedó agregado, pero ' + (d.error_mail || 'no salió el mail') + ': tocá «Reenviar el mail»');
