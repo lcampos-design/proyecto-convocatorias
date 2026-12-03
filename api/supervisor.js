@@ -12,6 +12,31 @@
 // funcionó; y la contraseña que generaba era al azar y no se mostraba en
 // ningún lado, de modo que ni el admin ni el supervisor la sabían.
 import { randomInt } from 'crypto';
+import { armarMail } from './_lib/mail-sbs.js';
+
+const SITIO = 'https://convocatorias.show-bs.com';
+// El mail para poner la contraseña (3-dic): un link de Supabase para elegirla (vuelve a /admin, que ya se usa para
+// "Olvidé mi contraseña"), con el diseño de los mails de SBS, desde la casilla de Externos.
+async function mandarAcceso(servicio, email, nombre) {
+  const r = await fetch(`${SB_URL}/auth/v1/admin/generate_link`, { method: 'POST', headers: conServicio(servicio), body: JSON.stringify({ type: 'recovery', email, redirect_to: SITIO + '/admin' }) });
+  const j = await r.json().catch(() => ({}));
+  const link = j.action_link || (j.properties && j.properties.action_link);
+  if (!r.ok || !link) return { ok: false, error: 'No se pudo armar el link para la contraseña' };
+  const resend = process.env.RESEND_API_KEY || '';
+  if (!resend) return { ok: false, error: 'Falta configurar RESEND_API_KEY en Vercel' };
+  const pila = String(nombre || '').trim().split(/\s+/)[0] || '';
+  const mail = armarMail({
+    kicker: 'Eventos externos', titulo: 'Tu acceso a la app', hola: 'Hola' + (pila ? ' ' + pila : ''),
+    parrafos: ['Te dimos acceso a la app de Eventos externos de SBS: ahí pasás lista, cargás el feedback y ves los contratos de cada evento.',
+      'Tocá el botón para elegir tu contraseña. Después entrás desde el celular en ' + SITIO.replace('https://', '') + '/externos con tu mail y esa contraseña.'],
+    boton: 'Elegir mi contraseña', link, copiar: true,
+    pie: 'El link vence en una hora. Si venció, pedile a Recursos Humanos que te lo vuelvan a mandar.'
+  });
+  const env = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { 'Authorization': `Bearer ${resend}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: 'convocatorias.externos@show-bs.com', to: [email], subject: 'Tu acceso a Eventos externos · SBS', html: mail.html, text: mail.text }) });
+  if (!env.ok) { const e = await env.json().catch(() => ({})); return { ok: false, error: 'No salió el mail: ' + (e.message || e.error || env.status) }; }
+  return { ok: true };
+}
 
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const SB_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rbW1pZnl6bGlpaW1tdGx6ZXFvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMjM0MTAsImV4cCI6MjA5NjY5OTQxMH0.QU5JBRH_rbTzUu12oeWmCDmJv6B3UUVKPA5HyeuuzSg';
@@ -131,6 +156,14 @@ export default async function handler(req, res) {
 
   const cuerpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
 
+  // ── VOLVER A MANDAR EL MAIL PARA LA CONTRASEÑA (3-dic, usuarios de Eventos externos) ──
+  if (req.method === 'POST' && cuerpo.reinvitar) {
+    const email = String(cuerpo.email || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'El mail no parece válido' });
+    const m = await mandarAcceso(servicio, email, cuerpo.nombre);
+    return m.ok ? res.status(200).json({ ok: true, email }) : res.status(500).json({ error: m.error });
+  }
+
   // ── ALTA ──
   if (req.method === 'POST') {
     const zona = cuerpo.zona == null || cuerpo.zona === '' ? null : String(cuerpo.zona);
@@ -160,7 +193,7 @@ export default async function handler(req, res) {
     const crear = await fetch(`${SB_URL}/auth/v1/admin/users`, {
       method: 'POST',
       headers: conServicio(servicio),
-      body: JSON.stringify({ email, password, email_confirm: true })
+      body: JSON.stringify(Object.assign({ email, password, email_confirm: true }, cuerpo.invitar && !zona ? { user_metadata: { nombre, app: 'externos' } } : {}))
     });
     const creado = await crear.json().catch(() => ({}));
     if (!crear.ok) {
@@ -190,6 +223,11 @@ export default async function handler(req, res) {
     }
 
     const guardada = zona ? await guardarClaveZona(servicio, zona, password, auth.user.email) : false;
+    // Invitado (3-dic): no se muestra ninguna contraseña; le llega el mail para elegir la suya.
+    if (cuerpo.invitar && !zona) {
+      const m = await mandarAcceso(servicio, email, nombre);
+      return res.status(200).json({ ok: true, id: creado.id, email, nombre, rol: rolNuevo, zona: null, invitado: m.ok, error_mail: m.ok ? null : m.error });
+    }
     return res.status(200).json({ ok: true, id: creado.id, email, nombre, rol: rolNuevo, password, zona, usuario: zona ? usuarioDeZona(zona) : email, guardada });
   }
 

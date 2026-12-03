@@ -86,7 +86,7 @@ async function verificarAdmin(req) { const q = await quienLlama(req); return !!q
 async function puedeTurno(servicio, quien, convId) {
   if (!quien) return false;
   if (ROLES_PANEL.includes(quien.rol)) return true;
-  if (quien.rol === 'gerencia') {
+  if (quien.rol === 'gerencia' || (quien.rol === 'supervisor' && !quien.zona)) {   // usuarios propios de Externos (3-dic)
     const rc = await sbJson(servicio, 'config?select=value&key=eq.gerencia_externos');
     const lista = rc.ok && Array.isArray(rc.data) && rc.data[0] && Array.isArray(rc.data[0].value) ? rc.data[0].value : [];
     if (!lista.includes(quien.id)) return false;

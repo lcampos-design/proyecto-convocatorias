@@ -743,6 +743,7 @@ td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;fo
 .cc-fila:first-child{border-top:0;padding-top:2px}
 .cc-fila-n{flex:1;min-width:0;font-size:13.5px;font-weight:500;color:var(--r-ink)}
 .cc-fila-n span{display:block;font-size:12px;font-weight:400;color:var(--r-faint)}
+.cc-ger-sumar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--mac-linea);font-size:12px;color:var(--r-muted)}
 .cc-ger-ext{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--r-muted);white-space:nowrap;cursor:pointer}
 .cc-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,420px));gap:14px;margin:0 0 14px}
 .cc-link{background:#fff;border:1px solid var(--mac-linea);border-radius:12px;padding:14px 16px;box-shadow:var(--mac-sombra);display:flex;flex-direction:column;gap:4px}
@@ -3810,6 +3811,18 @@ async function initAuth() {
   // Se guarda antes de mostrar nada, porque la biblioteca lo limpia al leerlo.
   const vieneDeRecupero = /[#&]type=recovery/.test(location.hash || '');
   const { data: { session } } = await sb.auth.getSession();
+  // Un usuario de la app (no del panel) que viene del mail para elegir su contraseña (3-dic): la elige acá y sigue a su
+  // app (antes, el panel lo mandaba a la app sin dejarlo elegirla).
+  if (session && vieneDeRecupero) {
+    let rol = null; try { ({ data: rol } = await sb.rpc('mi_rol')); } catch (_) {}
+    if (rol === 'supervisor' || rol === 'gerencia') {
+      history.replaceState(null, '', location.pathname);
+      claveSigueA = (session.user.user_metadata || {}).app === 'externos' ? '/externos' : rol === 'gerencia' ? '/centro-control' : '/supervisor-mobile';
+      document.getElementById('loginWrap').style.display = 'flex'; document.getElementById('app').style.display = 'none';
+      openClave(); document.getElementById('claveMail').textContent = session.user.email || '';
+      return;
+    }
+  }
   if (session) {
     showApp(session.user);
     if (vieneDeRecupero) {
@@ -3961,6 +3974,7 @@ function revisarClave() {
   av.textContent = '';
   return a.length >= 6 && a === b;
 }
+let claveSigueA = null;   // adónde sigue quien eligió su contraseña desde el mail de acceso (3-dic)
 async function guardarClave() {
   const a = document.getElementById('claveNueva').value;
   const b = document.getElementById('claveRepe').value;
@@ -3974,6 +3988,8 @@ async function guardarClave() {
     if (error) throw error;
     closeM('mClave');
     toast('Contraseña cambiada');
+    // Desde el mail de acceso (3-dic): a su app, donde entra con su mail y esta contraseña.
+    if (claveSigueA) { const a2 = claveSigueA; claveSigueA = null; await sb.auth.signOut({ scope: 'local' }); location.replace(a2 + '?clave=lista'); return; }
   } catch (err) {
     av.textContent = (err && err.message) ? err.message : 'No se pudo cambiar';
   }
@@ -10878,7 +10894,12 @@ async function gerExtCambiar(id, si) {
   try { const r = await sb.from('config').upsert({ key: 'gerencia_externos', value: [...nuevo], updated_at: new Date().toISOString() }); if (r.error) throw r.error; }
   catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); renderAccesosGerencia(); return; }
   gerenciaExt = nuevo;
+  // Al sacarle el acceso, fuera de sus eventos de Externos (los usuarios propios no los toca la asignación sola).
+  if (!si) for (const l of supConvLinks.filter(l => l.supervisor_id === id && convs.some(c => c.id === l.conv_id && normArea(c.area) === 'externos'))) {
+    try { const { error } = await sb.from('supervisor_convocatorias').delete().eq('supervisor_id', id).eq('conv_id', l.conv_id); if (!error) supConvLinks = supConvLinks.filter(x => x !== l); } catch (_) {}
+  }
   await extSincronizar();
+  try { renderSupExt(); } catch (_) {}
   const g = userProfiles.find(p => p.id === id);
   toast(si ? (g ? g.nombre : 'La cuenta') + ' ya usa Eventos externos: entra por /externos con su usuario' : (g ? g.nombre : 'La cuenta') + ' ya no usa Eventos externos');
   renderAccesosGerencia();
@@ -19729,10 +19750,10 @@ async function extSincronizar() {
   if (!cuentas.length && !gerenciaExt.size && !supConvLinks.some(l => { const u = userProfiles.find(p => p.id === l.supervisor_id) || {}; return u.zona || u.rol === 'gerencia'; })) return;
   extSincronizando = (async () => {
     const desde = extDesde();
-    // La gerencia que también ve Externos (3-dic): todos los eventos; la que no, ninguno de Externos.
-    userProfiles.filter(p => p.rol === 'gerencia').forEach(g => { if (!cuentas.includes(g)) cuentas.push(g); });
+    // La gerencia y los usuarios propios que usan Externos (3-dic): todos los eventos; la gerencia que no, ninguno.
+    userProfiles.filter(p => p.rol === 'gerencia' || gerenciaExt.has(p.id)).forEach(g => { if (!cuentas.includes(g)) cuentas.push(g); });
     for (const cu of cuentas) {
-      const quiero = new Set(cu.rol === 'gerencia' && !gerenciaExt.has(cu.id) ? [] : extEventosDe(cu.zona).map(c => c.id)), tiene = new Set(supConvLinks.filter(l => l.supervisor_id === cu.id).map(l => l.conv_id));
+      const quiero = new Set(!cu.zona && !gerenciaExt.has(cu.id) ? [] : extEventosDe(cu.zona).map(c => c.id)), tiene = new Set(supConvLinks.filter(l => l.supervisor_id === cu.id).map(l => l.conv_id));
       const sumar = [...quiero].filter(id => !tiene.has(id));
       const sacar = [...tiene].filter(id => { const c = convs.find(x => x.id === id); return !quiero.has(id) && (!c || (esEventoExt(c) && convFechasArr(c).some(f => f >= desde))); });
       try {
@@ -19767,8 +19788,61 @@ function renderSupExt() {
     + (cuentas.length && zonaClaves && cuentas.some(p => zonaClaves[p.zona]) ? '<button class="btn btn-sec btn-sm" onclick="copiarAccesosExt()" title="Usuarios y contraseñas, para mandar por WhatsApp">Copiar accesos</button>' : '')
     + (faltan.length ? '<button class="btn btn-primary btn-sm" onclick="crearZonas(null, true)">' + (faltan.length === SUP_EXT.length ? 'Crear las ' + SUP_EXT.length + ' cuentas' : 'Crear las que faltan (' + faltan.length + ')') + '</button>' : '') + '</div></div>'
     + '<div class="zonas-grid">' + tarjetas + '</div>'
-    + (gerenciaExt.size ? '<div class="cc-vacio" style="margin-top:12px">También la usan, con su propio usuario y todas las funciones: ' + userProfiles.filter(p => gerenciaExt.has(p.id)).map(p => e(p.nombre || p.email || '')).join(', ') + '. Se cambia en Movistar Arena › Acceso Arena.</div>' : '')
+    + '</div>' + extUsuariosHTML();
+}
+// Los que usan la app de Externos con su propia cuenta (3-dic).
+function extUsuariosHTML() {
+  if (currentUserRole !== 'admin') return '';
+  const usan = userProfiles.filter(p => gerenciaExt.has(p.id)), ger = userProfiles.filter(p => p.rol === 'gerencia' && !gerenciaExt.has(p.id));
+  return '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Usuarios con su propia cuenta</b><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar usuario</button></div>'
+    + (usan.length ? usan.map(p => '<div class="cc-fila"><div class="cc-fila-n">' + e(p.nombre || '—') + '<span>' + e(p.email || '') + (p.rol === 'gerencia' ? ' · también Centro de Control del Arena' : '') + '</span></div>'
+      + (p.rol !== 'gerencia' && p.email ? '<button class="btn btn-sec btn-xs" onclick="extReenviarAcceso(\'' + p.id + '\')" title="Le vuelve a llegar el mail para elegir su contraseña">Reenviar el mail</button>' : '')
+      + '<button class="btn btn-danger btn-xs" onclick="if(confirm(\'¿Sacarle el acceso a Eventos externos?\'))gerExtCambiar(\'' + p.id + '\', false)">Quitar acceso</button></div>').join('')
+      : '<div class="cc-vacio">Ninguno todavía. Con «+ Agregar usuario» le llega un mail para elegir su contraseña.</div>')
+    + (ger.length ? '<div class="cc-ger-sumar"><span>De la gerencia, con su usuario de siempre:</span>' + ger.map(p => '<button class="btn btn-sec btn-xs" onclick="gerExtCambiar(\'' + p.id + '\', true)">+ ' + e(p.nombre || p.email || '') + '</button>').join('') + '</div>' : '')
     + '</div>';
+}
+// Sumar a alguien por su mail: si ya tiene cuenta (por ejemplo, de la gerencia), se le da el acceso; si no, se crea y le
+// llega el mail para elegir su contraseña.
+function extAgregarUsuario() {
+  let m = document.getElementById('mExtUsuario');
+  if (!m) {
+    m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mExtUsuario'; m.style.display = 'none';
+    m.addEventListener('click', ev => { if (ev.target === m) closeM('mExtUsuario'); });
+    m.innerHTML = '<div class="modal" style="max-width:440px"><div class="modal-title"><span>Agregar usuario a Eventos externos</span><button class="mclose" onclick="closeM(\'mExtUsuario\')">✕</button></div>'
+      + '<div class="fg"><label>Nombre y apellido</label><input type="text" class="fi" id="extUNombre" autocomplete="off"></div>'
+      + '<div class="fg"><label>Mail</label><input type="email" class="fi" id="extUMail" autocomplete="off" onkeydown="if(event.key===\'Enter\')extInvitar()"></div>'
+      + '<div class="cc-vacio" style="margin:-4px 0 6px">Le llega un mail para elegir su contraseña. Después entra a /externos con su mail y esa contraseña, con todas las funciones.</div>'
+      + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mExtUsuario\')">Cancelar</button><button class="btn btn-primary" id="extUBtn" onclick="extInvitar()">Agregar y mandarle el mail</button></div></div>';
+    document.body.appendChild(m);
+  }
+  document.getElementById('extUNombre').value = ''; document.getElementById('extUMail').value = '';
+  showM('mExtUsuario'); setTimeout(() => document.getElementById('extUNombre').focus(), 50);
+}
+async function extInvitar() {
+  const nombre = document.getElementById('extUNombre').value.trim(), email = document.getElementById('extUMail').value.trim().toLowerCase();
+  if (!nombre || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Completá el nombre y un mail válido'); return; }
+  const ya = userProfiles.find(p => String(p.email || '').toLowerCase() === email);
+  if (ya) { closeM('mExtUsuario'); await gerExtCambiar(ya.id, true); toast((ya.nombre || email) + ' ya tenía cuenta: entra a /externos con su contraseña de siempre'); return; }
+  const btn = document.getElementById('extUBtn'); btn.disabled = true; btn.textContent = 'Agregando…';
+  try {
+    const r = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ email, nombre, rol: 'supervisor', invitar: true }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(d.error || 'No se pudo agregar'); return; }
+    userProfiles.push({ id: d.id, nombre, rol: 'supervisor', email, zona: null });
+    closeM('mExtUsuario');
+    await gerExtCambiar(d.id, true);
+    toast(d.invitado ? 'Listo: a ' + nombre + ' le llegó el mail para elegir su contraseña' : nombre + ' quedó agregado, pero ' + (d.error_mail || 'no salió el mail') + ': tocá «Reenviar el mail»');
+  } catch (err) { toast('No se pudo agregar: ' + ((err && err.message) || err)); }
+  finally { btn.disabled = false; btn.textContent = 'Agregar y mandarle el mail'; }
+}
+async function extReenviarAcceso(id) {
+  const p = userProfiles.find(x => x.id === id); if (!p || !p.email) return;
+  try {
+    const r = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ reinvitar: true, email: p.email, nombre: p.nombre }) });
+    const d = await r.json().catch(() => ({}));
+    toast(r.ok ? 'Le volvió a llegar el mail a ' + (p.nombre || p.email) : (d.error || 'No salió el mail'));
+  } catch (err) { toast('No salió el mail'); }
 }
 function copiarAccesosExt() {
   const lista = EXT_CON_CORPORATIVO().map(([z]) => z).filter(z => userProfiles.some(p => p.zona === z) && zonaClaves && zonaClaves[z]).map(z => ({ zona: z, password: zonaClaves[z].clave }));
