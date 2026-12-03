@@ -4318,6 +4318,10 @@ function goSec(s) {
   if (s === 'feedbacks') renderFeedbacksSec();
 }
 
+// A Feedbacks › Falta feedback (desde el Dashboard).
+function dashIrFaltaFb() { fbsTabActual = 'falta'; hiDesdeCarpeta = true; goSec('feedbacks'); fbsTab('falta'); }
+// Si el Dashboard está a la vista, que muestre lo de ahora.
+function dashSiSeVe() { const d = document.getElementById('sec-dashboard'); if (d && d.classList.contains('active')) renderDashboard(); }
 function renderDashboard() {
   const cont = document.getElementById('dashContent'); if (!cont) return;
   const sols = solicitudes || [];
@@ -4332,9 +4336,10 @@ function renderDashboard() {
   // nada con él. Lo que sirve al abrir el panel es saber qué quedó trabado.
   const solPend  = sols.filter(s => s.estado === 'pendiente').length;
   const cvPend   = (people || []).filter(p => p.cv && p.estado === 'pendiente').length;
-  const ctPend   = (contratos || []).filter(c => c.estado !== 'firmado').length;
+  const ctPend   = (contratos || []).filter(c => c.estado !== 'firmado' && c.estado !== 'anulado').length;
   const respPend = (respuestas || []).filter(r => !r.leido).length;
-  const outs     = (people || []).filter(p => p.out_flag).length;
+  let fbFalta = 0; try { fbFalta = fbsFaltaShows().filter(x => x.reciente).reduce((t, x) => t + x.r.faltan.length, 0); } catch (_) {}
+  const vacPend  = vacContar.n || 0;
 
   const tarea = (n, lbl, sub, ir) => `<div class="d-tarea${n ? '' : ' d-ok'}" onclick="${ir}">
       <div class="d-tarea-n">${n.toLocaleString('es-AR')}</div>
@@ -4399,8 +4404,9 @@ function renderDashboard() {
     <div class="d-sub">Lo que está esperando que alguien lo mire. Tocá cualquiera para ir ahí.</div>
     <div class="d-tareas">
       ${tarea(solPend,  'Inscripciones sin aprobar', 'Esperando en Postulantes', "goSec('solicitudes')")}
-      ${tarea(ctPend,   'Contratos sin firmar',      'Enviados o sin enviar',    "goSec('contratos')")}
-      ${tarea(outs,     'Personas en OUT',           'Apartadas de la nómina',   "goSec('nomina');setNomTab('out')")}
+      ${tarea(ctPend,   'Contratos sin firmar',      'Enviados o sin enviar (sin los anulados)', "goSec('contratos')")}
+      ${tarea(fbFalta,  'Feedbacks que faltan',      'De los nuevos, en los shows de los últimos ' + FBS_FALTA_DIAS + ' días', 'dashIrFaltaFb()')}
+      ${tarea(vacPend,  vacPend === 1 ? 'Vacaciones para derivar' : 'Vacaciones para derivar', 'Del personal corporativo, a su jefe', "goSec('contratos');openVacaciones()")}
       ${tarea(sinLista.length, sinLista.length === 1 ? 'Show hoy sin pasar lista' : 'Shows hoy sin pasar lista', 'Nadie marcó presentes todavía', irALista)}
     </div>
 
@@ -15970,6 +15976,7 @@ async function vacContar() {
     if (error) return;
     const l = data || [];
     vacContar.n = l.filter(x => x.estado === 'nueva').length; vacContar.total = l.length;
+    dashSiSeVe();
     vacContar.meses = l.some(x => x.created_at) ? l.reduce((m, x) => { const k = String(x.created_at || '').slice(0, 7); if (k) m[k] = (m[k] || 0) + 1; return m; }, {}) : null;
     if (!ctArea) renderCtHome();
   } catch (_) {}
@@ -16768,6 +16775,7 @@ function refreshSolBadge() {
   const cnt = solicitudes.filter(s => s.estado === 'pendiente').length;
   const b = document.getElementById('solNavBadge');
   if (b) { b.style.display = cnt > 0 ? 'inline' : 'none'; b.textContent = cnt; }
+  dashSiSeVe();
 }
 
 function fillSolLocOptions() {
