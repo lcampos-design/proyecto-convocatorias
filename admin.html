@@ -12992,17 +12992,15 @@ async function exportPresentes() {
     const horarios = grilla ? turnos.filter(t => t.nombre).map(t => t.nombre + (t.horario ? ' ' + t.horario : '')).join(' · ') : [...new Set(turnos.map(t => t.horario).filter(Boolean))].join(' / ');
     const cuposGrilla = turnos.filter(t => t.nombre).reduce((s, t) => s + (Number(t.cupo) || 1), 0);
     const pedidoDia = grilla ? (sinGrilla.length ? Math.max(pedido, cuposGrilla) : cuposGrilla) : pedido;
-    const filas = [
-      ['PLANILLA DE PRESENTES', c.nombre || '', c.venue || '', fechaLinda(f) + (horarios ? ' · ' + horarios : '')],
-      [],
-      ['PEDIDO', 'ASISTENCIAS', 'EXTRAS', 'AUSENTES'],
-      [pedidoDia, asistencias, Math.max(0, asistencias - pedidoDia), ausentes],
-      [],
-      ['VIANDAS'].concat(TIPOS_VIANDA.map(([t]) => t), ['OTRA', 'SIN DATO']),
-      viandas,
-      []
-    ];
-    const cabeceras = [2, 5]; // las filas de encabezado: los totales, las viandas y cada tabla por sector
+    const filas = [['PLANILLA DE PRESENTES', c.nombre || '', c.venue || '', fechaLinda(f) + (horarios ? ' · ' + horarios : '')], []];
+    const cabeceras = []; // las filas de encabezado: los datos del evento, los totales, las viandas y cada tabla por sector
+    // Lo que les llegó por mail (3-dic): para que el supervisor tenga lo mismo que la gente.
+    const datos = datosDelMail(c, f, horarios);
+    if (datos.length) { cabeceras.push(filas.length); filas.push(['DATOS DEL EVENTO', 'Lo que les llegó en el mail de confirmación']); datos.forEach(d => filas.push(d)); filas.push([]); }
+    cabeceras.push(filas.length); filas.push(['PEDIDO', 'ASISTENCIAS', 'EXTRAS', 'AUSENTES']);
+    filas.push([pedidoDia, asistencias, Math.max(0, asistencias - pedidoDia), ausentes], []);
+    cabeceras.push(filas.length); filas.push(['VIANDAS'].concat(TIPOS_VIANDA.map(([t]) => t), ['OTRA', 'SIN DATO']));
+    filas.push(viandas, []);
     // Una tabla por sector, en el orden en que están cargados los puestos; adentro, por turno y apellido.
     // Quien está aprobado sin puesto va al final, en "SIN PUESTO".
     const sectores = (c.puestos || []).map(p => ({ id: p.id, nombre: p.nombre }));
@@ -13013,14 +13011,18 @@ async function exportPresentes() {
         .sort((a, b) => ordT(a.t) - ordT(b.t) || String((a.t || {}).horario || '').localeCompare(String((b.t || {}).horario || '')) || apellidoYNombre(a.x.nombre).apellido.localeCompare(apellidoYNombre(b.x.nombre).apellido, 'es'));
       if (!gente.length) return;
       cabeceras.push(filas.length);
-      filas.push([String(sec.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELEFONO', 'CONFIRMÓ', 'PRESENTES'].concat(grilla ? ['TURNO'] : [], ['HORARIO', 'OBSERVACIÓN', 'BREAK', 'ALIMENTACIÓN', 'NUEVO']));
+      filas.push([String(sec.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELEFONO', 'LOCALIDAD', 'CONFIRMÓ', 'PRESENTES'].concat(grilla ? ['TURNO'] : [], ['HORARIO', 'OBSERVACIÓN', 'BREAK', 'ALIMENTACIÓN', 'NUEVO']));
+      const pu = (c.puestos || []).find(p => p.id === sec.id) || {};
       gente.forEach((en, i) => {
         const x = en.x, pers = personaDe(x);
+        // Lo que falte en la nómina, de su inscripción (3-dic: "la info que tenemos de ellos en la plataforma").
+        const sol = solicitudDe(pers || { cuit: x.cuit }) || {}, dato = k => String((pers && pers[k]) || sol[k] || '').trim();
+        const cuil = String((pers && pers.cuit) || x.cuit || sol.cuit || '').replace(/\D/g, '');
         const nm = apellidoYNombre(x.nombre || (pers && pers.nombre) || '');
         // 22-nov: a los nuevos el feedback es obligatorio (su primer show, o su primer mes en el área).
         const nuevo = rotuloNuevo(trayectoriaDe(pers || { id: x.personaId || '', cuit: x.cuit || '' }, areaDeShow(c.area), f, c.id));
-        filas.push([i + 1, nm.apellido, nm.nombre, (pers && pers.cuit) || x.cuit || '', (pers && pers.tel) || '', en.t ? (asignacionesDe(x)[en.t.id] === 'confirmado' ? 'Sí' : 'Sin responder') : confirmoDe(x),
-                    marca(en)].concat(grilla ? [en.t ? en.t.nombre : 'Sin turno'] : [], [en.t ? (en.t.horario || '') : grilla ? (c.horario || '') : horarios, x.notas || '', '', alimentacionDe(x), nuevo]));
+        filas.push([i + 1, nm.apellido, nm.nombre, cuil ? tgCuil(cuil) : '', dato('tel'), dato('localidad'), en.t ? (asignacionesDe(x)[en.t.id] === 'confirmado' ? 'Sí' : 'Sin responder') : confirmoDe(x),
+                    marca(en)].concat(grilla ? [en.t ? en.t.nombre : 'Sin turno'] : [], [(en.t && en.t.horario) || pu.horario || (grilla ? '' : horarios) || c.horario || '', x.notas || '', '', alimentacionDe(x) || 'Sin dato', nuevo]));
       });
       filas.push([]);
     });
@@ -13029,6 +13031,19 @@ async function exportPresentes() {
   });
 
   descargarLibro(`supervisores-${(c.nombre || 'convocatoria').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase()}.xlsx`, hojas);
+}
+// Lo que dice el mail de confirmación del evento (movistarBodyFromFields / externosBodyFromFields: si cambia el mail,
+// cambiar acá también), para la planilla de los supervisores. Con la remuneración y el horario de cada puesto si son
+// distintos.
+function datosDelMail(c, f, horarios) {
+  const arena = normArea(c.area) === 'movistar_arena', ps = c.puestos || [];
+  const dePuesto = (k, def) => { const l = ps.map(p => [p.nombre, p[k] || def]).filter(x => x[1]); return l.length && new Set(l.map(x => x[1])).size > 1 ? l.map(x => x[0] + ': ' + x[1]).join(' · ') : (l[0] ? l[0][1] : def || ''); };
+  const d = new Date(f + 'T12:00:00'), fecha = isNaN(d) ? f : (t => t.charAt(0).toUpperCase() + t.slice(1))(d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+  const filas = [['Fecha', fecha], ['Horario', dePuesto('horario', '') || horarios || c.horario || ''], ['Venue', arena ? 'MOVISTAR ARENA - HUMBOLDT 450/VILLA CRESPO' : (c.venue || '')], ['Remuneración', dePuesto('remuneracion', c.remuneracion || '')]];
+  if (arena) filas.push(['Pago', 'Quincenal: el 5to día hábil cerrada la quincena'], ['Llegada tarde', 'Se descuenta un 10% de la remuneración total del servicio'], ['Confirmar hasta', c.fecha_limite || '']);
+  else filas.push(['Forma de pago', 'Transferencia bancaria, aproximadamente a los 15 días hábiles de finalizado el evento'], ['Vianda', 'Sin vianda: pueden traer un snack y algo para hidratarse durante la jornada'], ['Vestimenta', 'Total black (todo negro), sin logos de fútbol ni escudos'], ['Grupo de WhatsApp', c.link_whatsapp || '']);
+  if (c.descripcion) filas.push(['Descripción', c.descripcion]);
+  return filas.filter(x => String(x[1] || '').trim());
 }
 // Si confirmó, para que el supervisor sepa a quién esperar.
 function confirmoDe(post) { if (post.confirmacion === 'si' || Object.values(asignacionesDe(post)).includes('confirmado')) return 'Sí'; return ({ confirmado: 'Sí', aprobado: 'Sin responder', pendiente: 'Sin aprobar', en_revision: 'Sin aprobar' })[post.estado] || ''; }
