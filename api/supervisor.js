@@ -30,7 +30,7 @@ async function mandarAcceso(servicio, email, nombre, conArena) {
     parrafos: ['Te dimos acceso a la app de Eventos externos de SBS: ahí pasás lista, cargás el feedback y ves los contratos de cada evento.',
       'Tocá el botón para elegir tu contraseña. Después entrás desde el celular en ' + sitio + '/externos con tu mail y esa contraseña.']
       // Las cuentas de gerencia (3-dic: todos los usuarios propios de Externos): también el Centro de Control del Arena.
-      .concat(conArena ? ['Con el mismo usuario entrás también al Centro de Control del Arena, en ' + sitio + '/centro-control: los shows en vivo y sus informes.'] : []),
+      .concat(conArena ? ['Con el mismo usuario entrás también al Centro de Control del Arena, en ' + sitio + '/arena: los shows en vivo y sus informes.'] : []),
     boton: 'Elegir mi contraseña', link, copiar: true,
     pie: 'El link vence en una hora. Si venció, pedile a Recursos Humanos que te lo vuelvan a mandar.'
   });
