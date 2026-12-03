@@ -1941,13 +1941,12 @@ tr:hover td{background:#f9f9fb}
 <!-- CONVOCATORIAS -->
 <div id="sec-convs" class="sec">
   <div id="cv-list">
-    <div class="sec-cab"><div class="sec-cab-t"><b>Convocatorias</b><span>Los shows y eventos, con sus puestos, la disponibilidad, los turnos y los contratos</span></div><div class="sec-cab-acc">
+    <div class="sec-cab"><div class="sec-cab-t"><b class="cc-ruta" id="cvRuta">Convocatorias</b><span>Los shows y eventos, con sus puestos, la disponibilidad, los turnos y los contratos</span></div><div class="sec-cab-acc">
       <button class="btn btn-sec" id="btnFichasArena" onclick="fichasArena(true)" title="Lee ahora las fichas técnicas del Arena: el armado del campo, los horarios y lo que pide cada show (lo hace solo una vez por día y al abrir el panel)"><i class="ic ic-calendario"></i> ↻ Fichas del Arena</button>
       <button class="btn btn-primary" onclick="openAddConv()">+ Nueva convocatoria</button></div></div>
     <div class="cv-vistas" id="cvVistas" role="tablist" aria-label="Qué ver"></div>
     <div class="ctrlbar">
       <div class="cv-areas" id="cvAreas" role="tablist" aria-label="Área"></div>
-      <div class="cv-areas" id="cvFijos" role="tablist" aria-label="Servicio fijo" style="display:none"></div>
       <input type="text" class="srch" id="cvSrch" placeholder="Buscar convocatoria..." oninput="renderCvList()">
       <select class="filt" id="cvArchF" onchange="renderCvList()">
         <option value="activas">Activas</option><option value="archivadas">Archivadas</option><option value="todas">Todas</option>
@@ -6721,10 +6720,10 @@ async function downloadCvFileById(id) { await bajarCvArchivo(id); }
 // pasaron (del más nuevo al más viejo). Las de "Ambas áreas" salen en las dos.
 const CV_AREAS = [['movistar_arena', 'Movistar Arena', 'show', 'shows'], ['externos', 'Externos', 'evento', 'eventos'], ['espana', 'España', 'evento', 'eventos'], ['fijos', 'Servicios fijos', 'convocatoria', 'convocatorias'], ['', 'Todas', 'convocatoria', 'convocatorias']];
 let cvArea = (() => { try { const a = localStorage.getItem('convArea'); return a !== null && CV_AREAS.some(x => x[0] === a) ? a : 'movistar_arena'; } catch (_) { return 'movistar_arena'; } })();
-function elegirAreaConv(a) { cvArea = a; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
+function elegirAreaConv(a) { cvArea = a; if (a === 'fijos') cvFijo = ''; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
 // Adentro de Servicios fijos: todos o uno (Campo de Polo, Colón Fábrica, Mafalda Inmersivo).
-let cvFijo = (() => { try { const f = localStorage.getItem('convFijo') || ''; return SERVICIOS_FIJOS.some(([k]) => k === f) ? f : ''; } catch (_) { return ''; } })();
-function elegirFijoConv(f) { cvFijo = f; try { localStorage.setItem('convFijo', f); } catch (_) {} renderCvList(); }
+let cvFijo = '';
+function elegirFijoConv(f) { cvFijo = f; renderCvList(); }
 // Shows y eventos | Disponibilidades (2-dic): las generales ya no se mezclan con los eventos.
 let cvVista = (() => { try { return localStorage.getItem('convVista') === 'disps' ? 'disps' : 'eventos'; } catch (_) { return 'eventos'; } })(), cvDispsContados = false;
 // Ocultar los finalizados (2-dic): los que su última fecha ya pasó. Vale para Convocatorias y para Eventos externos.
@@ -6755,13 +6754,19 @@ function renderCvList() {
   document.getElementById('cvAreas').innerHTML = CV_AREAS.filter(([k]) => k !== 'espana' || cvArea === 'espana' || base.some(c => normArea(c.area) === 'espana'))
     .map(([k, nombre]) => `<button type="button" class="cv-area${k === cvArea ? ' on' : ''}" role="tab" aria-selected="${k === cvArea}" onclick="elegirAreaConv('${k}')">${nombre} <span>${base.filter(c => enAreaConv(c, k)).length}</span></button>`).join('');
   // Servicios fijos: abajo, los tres (y Todos).
-  const fijosBar = document.getElementById('cvFijos');
-  if (fijosBar) {
-    fijosBar.style.display = cvArea === 'fijos' ? '' : 'none';
-    fijosBar.innerHTML = cvArea !== 'fijos' ? '' : [['', 'Todos']].concat(SERVICIOS_FIJOS).map(([k, nombre]) => `<button type="button" class="cv-area${k === cvFijo ? ' on' : ''}" role="tab" aria-selected="${k === cvFijo}" onclick="elegirFijoConv('${k}')">${nombre} <span>${base.filter(c => enAreaConv(c, k || 'fijos')).length}</span></button>`).join('');
-  }
+  const fijoNom = (SERVICIOS_FIJOS.find(([k]) => k === cvFijo) || [])[1];
+  document.getElementById('cvRuta').innerHTML = cvArea !== 'fijos' ? 'Convocatorias'
+    : '<span>Convocatorias</span><span class="cc-sep">›</span>' + (fijoNom ? '<button type="button" class="cc-miga" onclick="elegirFijoConv(\'\')">Servicios fijos</button><span class="cc-sep">›</span><span>' + e(fijoNom) + '</span>' : '<span>Servicios fijos</span>');
   const filtered = base.filter(c => enAreaConv(c, cvArea === 'fijos' && cvFijo ? cvFijo : cvArea));
   const cont = document.getElementById('cvCards');
+  // Servicios fijos sin uno elegido (y sin búsqueda): las tres carpetas, con cuántas tiene cada una.
+  if (cvArea === 'fijos' && !cvFijo && !q) {
+    cont.innerHTML = '<div class="cc-portada" style="padding:20px 24px"><div class="cc-tiles">' + SERVICIOS_FIJOS.map(([k, nombre]) => {
+      const n = base.filter(c => enAreaConv(c, k)).length;
+      return '<div class="d-tile cc-tile a-ex" role="button" tabindex="0" onclick="elegirFijoConv(\'' + k + '\')" onkeydown="if(event.key===\'Enter\')elegirFijoConv(\'' + k + '\')"><div class="cc-tile-ic">' + CC_CARPETA + '</div><div style="min-width:0"><div class="cc-tile-t">' + e(nombre) + '</div><div class="cc-tile-x">' + n + (cvVista === 'disps' ? (n === 1 ? ' disponibilidad' : ' disponibilidades') : (n === 1 ? ' convocatoria' : ' convocatorias')) + '</div></div></div>';
+    }).join('') + '</div></div>';
+    return;
+  }
   if (cvVista === 'disps') { cont.innerHTML = '<div class="cv-list cvd">' + cvDispsHTML(filtered, todas) + '</div>'; if (!cvDispsContados) { cvDispsContados = true; cargarTodosLosConteos().then(ok => { if (ok && cvVista === 'disps') renderCvList(); }); } return; }
   if (!filtered.length) { cont.innerHTML = `<div class="no-convs"><div class="no-convs-title">${convs.length === 0 ? 'Todavía no hay convocatorias' : 'Sin resultados'}</div><div class="no-convs-sub">${convs.length === 0 ? 'Creá una para cargar puestos y cupos.' : 'Probá con otro filtro.'}</div>${convs.length === 0 ? `<button class="btn btn-primary" onclick="openAddConv()">+ Crear primera convocatoria</button>` : ''}</div>`; return; }
   const [, , uno, varios] = CV_AREAS.find(x => x[0] === cvArea) || CV_AREAS[3];
