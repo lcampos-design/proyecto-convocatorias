@@ -12980,18 +12980,23 @@ async function exportPresentes() {
   const dias = [...new Set(slots.map(s => s.fecha))].sort();
   const hojas = dias.map(f => {
     const turnos = twaTurnosDelDia(c, f), grilla = turnos.some(t => t.nombre);
+    // Los que no usan la grilla (ningún turno con nombre en todo el evento) van igual, sin turno: si no, con un evento
+    // que tiene la grilla a medio armar no salía nadie (3-dic, Pop Fest).
+    const sinGrilla = grilla ? todos.filter(x => !tgTurnos(c).some(t => t.nombre && asignacionesDe(x)[t.id])) : [];
     const entradas = grilla
-      ? [].concat(...turnos.filter(t => t.nombre).map(t => todos.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').map(x => ({ x, t }))))
+      ? [].concat(...turnos.filter(t => t.nombre).map(t => todos.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').map(x => ({ x, t }))), sinGrilla.map(x => ({ x, t: null })))
       : todos.map(x => ({ x, t: null }));
     const marca = en => { const pr = presentesDe(en.x), v = (en.t ? [en.t.id] : turnos.map(z => z.id)).map(id => pr[id]).filter(Boolean); return v.includes('presente') ? 'P' : v.includes('ausente') ? 'A' : ''; };
     const asistencias = entradas.filter(en => marca(en) === 'P').length;
     const ausentes = entradas.filter(en => marca(en) === 'A').length;
     const horarios = grilla ? turnos.filter(t => t.nombre).map(t => t.nombre + (t.horario ? ' ' + t.horario : '')).join(' · ') : [...new Set(turnos.map(t => t.horario).filter(Boolean))].join(' / ');
+    const cuposGrilla = turnos.filter(t => t.nombre).reduce((s, t) => s + (Number(t.cupo) || 1), 0);
+    const pedidoDia = grilla ? (sinGrilla.length ? Math.max(pedido, cuposGrilla) : cuposGrilla) : pedido;
     const filas = [
       ['PLANILLA DE PRESENTES', c.nombre || '', c.venue || '', fechaLinda(f) + (horarios ? ' · ' + horarios : '')],
       [],
       ['PEDIDO', 'ASISTENCIAS', 'EXTRAS', 'AUSENTES'],
-      [grilla ? turnos.filter(t => t.nombre).reduce((s, t) => s + (Number(t.cupo) || 1), 0) : pedido, asistencias, Math.max(0, asistencias - (grilla ? turnos.filter(t => t.nombre).reduce((s, t) => s + (Number(t.cupo) || 1), 0) : pedido)), ausentes],
+      [pedidoDia, asistencias, Math.max(0, asistencias - pedidoDia), ausentes],
       [],
       ['VIANDAS'].concat(TIPOS_VIANDA.map(([t]) => t), ['OTRA', 'SIN DATO']),
       viandas,
@@ -13014,8 +13019,8 @@ async function exportPresentes() {
         const nm = apellidoYNombre(x.nombre || (pers && pers.nombre) || '');
         // 22-nov: a los nuevos el feedback es obligatorio (su primer show, o su primer mes en el área).
         const nuevo = rotuloNuevo(trayectoriaDe(pers || { id: x.personaId || '', cuit: x.cuit || '' }, areaDeShow(c.area), f, c.id));
-        filas.push([i + 1, nm.apellido, nm.nombre, (pers && pers.cuit) || x.cuit || '', (pers && pers.tel) || '', grilla ? (asignacionesDe(x)[en.t.id] === 'confirmado' ? 'Sí' : 'Sin responder') : confirmoDe(x),
-                    marca(en)].concat(grilla ? [en.t.nombre] : [], [en.t ? (en.t.horario || '') : horarios, x.notas || '', '', alimentacionDe(x), nuevo]));
+        filas.push([i + 1, nm.apellido, nm.nombre, (pers && pers.cuit) || x.cuit || '', (pers && pers.tel) || '', en.t ? (asignacionesDe(x)[en.t.id] === 'confirmado' ? 'Sí' : 'Sin responder') : confirmoDe(x),
+                    marca(en)].concat(grilla ? [en.t ? en.t.nombre : 'Sin turno'] : [], [en.t ? (en.t.horario || '') : grilla ? (c.horario || '') : horarios, x.notas || '', '', alimentacionDe(x), nuevo]));
       });
       filas.push([]);
     });
@@ -13026,7 +13031,7 @@ async function exportPresentes() {
   descargarLibro(`supervisores-${(c.nombre || 'convocatoria').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase()}.xlsx`, hojas);
 }
 // Si confirmó, para que el supervisor sepa a quién esperar.
-function confirmoDe(post) { return ({ confirmado: 'Sí', aprobado: 'Sin responder', pendiente: 'Sin aprobar', en_revision: 'Sin aprobar' })[post.estado] || ''; }
+function confirmoDe(post) { if (post.confirmacion === 'si' || Object.values(asignacionesDe(post)).includes('confirmado')) return 'Sí'; return ({ confirmado: 'Sí', aprobado: 'Sin responder', pendiente: 'Sin aprobar', en_revision: 'Sin aprobar' })[post.estado] || ''; }
 // La liquidación (para RRHH, no para los supervisores): una fila por persona y turno, con el CBU y si vino.
 async function exportLiquidacion() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
