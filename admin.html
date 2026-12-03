@@ -1841,6 +1841,14 @@ tr:hover td{background:#f9f9fb}
 #mMasiva .tg-asig{padding:6px 14px;font-size:13px}
 #mMasiva .ma{flex:none;margin-top:12px}
 
+/* Postulaciones: los que no respondieron el mail (3-dic) */
+.g-faltan{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:12.5px;color:#9a3412}
+.g-faltan-t{margin-right:auto}
+.g-falta{display:inline-block;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:4px;font-size:10px;padding:1px 6px;font-weight:600;margin-left:2px}
+.g-tel{font-size:11.5px;font-weight:600;color:#15803d;text-decoration:underline;text-underline-offset:2px;margin-left:4px;white-space:nowrap}
+.g-tel.sin{color:#9ca3af;text-decoration:none;font-weight:500}
+.g-copiar{border:1px solid var(--r-line);background:#fff;border-radius:6px;font:inherit;font-size:10.5px;padding:1px 6px;margin-left:4px;cursor:pointer;color:#52525b}
+
 </style>
 <style>.cc-armado-ops{display:flex;flex-direction:column;gap:4px;padding:6px 0;border-top:1px solid var(--r-line,#e5e7eb);border-bottom:1px solid var(--r-line,#e5e7eb);margin:4px 0}.cc-armado-ops span{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--r-muted,#6b7280);padding:2px 8px}.cc-armado-ops .btn.on{background:#1a1a1a;color:#fff}.cc-armado-ops .btn.on::after{content:' ✓'}</style>
 </head>
@@ -2694,6 +2702,7 @@ tr:hover td{background:#f9f9fb}
       <select class="filt" id="gOutFilter" onchange="renderGestList()" title="Filtrar por OUT" style="font-size:12px;padding:5px 8px"><option value="">Todos</option><option value="out">Solo OUTS</option><option value="no_out">Sin OUTS</option></select>
       <button class="btn btn-primary btn-sm" onclick="openMasiva()" title="La nómina con los filtros: agregar de a una o a todos los que se ven">+ Agregar personas</button>
     </div>
+    <div class="g-faltan" id="gFaltan" style="display:none"></div>
     <div class="post-table-wrap"><table>
       <thead><tr>
         <th><input type="checkbox" class="cb" id="gSelAll" onchange="toggleGestAll()"></th>
@@ -11471,6 +11480,48 @@ async function delPuesto(pid) {
 
 // ── GESTIONAR POSTULACIONES ──
 function openGestionar(pid) { currentPuestoId = pid; const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === pid); if (!p) return; document.getElementById('mGestTitle').textContent = `Postulaciones — ${p.nombre}`; document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gCupoTotal').textContent = p.cupos; renderGestList(); showM('mGestionar'); }
+// ── Los que no respondieron el mail de confirmación (3-dic) ──
+function gSinResponder(x) { return !!x && x.estado !== 'rechazado' && x.estado !== 'confirmado' && !x.confirmacion && !Object.values(asignacionesDe(x)).includes('confirmado'); }
+// El teléfono: el de la nómina o, si no está, el de su inscripción (por el CUIL de la fila o el de la persona).
+function telDePost(x) { const p = people.find(pp => pp.id === x.personaId); return String((p && p.tel) || (solDePost(x) || {}).tel || (p ? (solicitudDe(p) || {}).tel : '') || (solicitudDe({ cuit: x.cuit }) || {}).tel || '').trim(); }
+// El número para WhatsApp (Argentina): con 54 9 adelante. Si no se puede armar, no hay link (queda copiar).
+function waNumero(tel) {
+  let d = String(tel || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (!d) return '';
+  if (d.startsWith('54')) { d = d.slice(2); if (d.startsWith('9')) d = d.slice(1); }
+  if (d.length === 12 && d.slice(2, 4) === '15') d = d.slice(0, 2) + d.slice(4);   // 11 15 xxxx xxxx → 11 xxxx xxxx
+  return d.length === 10 ? '549' + d : '';
+}
+// El mensaje que ya va escrito en WhatsApp Web.
+function gMensajeWa(x, c) {
+  const pila = (nombrePropio(x.nombre || '').split(/\s+/)[0] || '').trim(), fs = convFechasArr(c).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
+  const fecha = fs.length ? (fs.length > 1 ? fs.map(f => fechaDMA(f).slice(0, 5)).join(', ') : fechaDMA(fs[0]).slice(0, 5)) : '';
+  return 'Hola' + (pila ? ' ' + pila : '') + ', ¿cómo estás? Te escribimos de SBS: falta que nos confirmes ' + (fs.length > 1 ? 'estas fechas' : 'esta fecha') + ' de ' + String(c.nombre || '').split(' — ')[0] + (fecha ? ' (' + fecha + ')' : '') + '. Revisá tu mail (fijate también en Spam o Promociones) y tocá el botón de confirmar o no. ¡Gracias!';
+}
+function gFaltaHTML(x, c) {
+  const tel = telDePost(x), wa = waNumero(tel);
+  return ' <span class="g-falta">Falta responder</span>' + (tel
+    ? (wa ? ' <a class="g-tel" href="https://web.whatsapp.com/send?phone=' + wa + '&text=' + encodeURIComponent(gMensajeWa(x, c)) + '" target="_blank" rel="noopener" title="Escribirle por WhatsApp Web, con el mensaje ya armado">' + e(tel) + '</a>' : ' <span class="g-tel sin">' + e(tel) + '</span>')
+      + '<button type="button" class="g-copiar" onclick="gCopiarTel(\'' + x.id + '\')" title="Copiar el número">Copiar</button>'
+    : ' <span class="g-tel sin">sin teléfono</span>');
+}
+async function gCopiarTel(postId) { const x = posts.find(p => p.id === postId); const t = x ? telDePost(x) : ''; if (!t) return; const ok = await copiarAlPortapapeles(t); toast(ok ? 'Número copiado' : 'No se pudo copiar: ' + t); }
+async function gCopiarTelefonos() {
+  const l = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gSinResponder(x));
+  const txt = l.map(x => tgApNom(x.nombre) + ' — ' + (telDePost(x) || 'sin teléfono')).join('\n');
+  const ok = await copiarAlPortapapeles(txt); toast(ok ? 'Teléfonos copiados (' + l.length + ')' : 'No se pudo copiar');
+}
+// Recordarles por mail: el mismo mail de confirmación (con los botones), a los que no respondieron.
+function gRecordar() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const ids = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gSinResponder(x)).map(x => x.id)); if (!ids.size) return;
+  document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = '';
+  renderGestList();
+  document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
+  checkGestBulk();
+  openBulkMail(true);
+  if (document.getElementById('mBulkMail').style.display !== 'none') prepBulkTemplate(normArea(c.area) === 'movistar_arena' ? 'movistar' : 'externos');
+}
 function renderGestList() {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
   const q = document.getElementById('gSrch').value.toLowerCase().trim(); const sf = document.getElementById('gStFilter').value; const outF = document.getElementById('gOutFilter').value;
@@ -11480,6 +11531,14 @@ function renderGestList() {
   const pct = p.cupos > 0 ? Math.min(100, Math.round(usados / p.cupos * 100)) : 0;
   document.getElementById('gProgFill').style.width = pct + '%'; document.getElementById('gProgPct').textContent = pct + '%';
   const shown = myPosts.filter(x => { if (sf && x.estado !== sf) return false; if (outF) { const pr = people.find(pp => pp.id === x.personaId); if (outF === 'out' && !pr?.out_flag) return false; if (outF === 'no_out' && pr?.out_flag) return false; } if (q && !x.nombre.toLowerCase().includes(q)) return false; return true; });
+  // Los que todavía no respondieron el mail (3-dic): el aviso con el recordatorio y los teléfonos.
+  const faltan = myPosts.filter(gSinResponder), av = document.getElementById('gFaltan');
+  if (av) {
+    av.style.display = faltan.length ? '' : 'none';
+    av.innerHTML = faltan.length ? '<span class="g-faltan-t">⚠ <b>' + faltan.length + '</b> todavía no ' + (faltan.length === 1 ? 'respondió' : 'respondieron') + ' el mail</span>'
+      + '<button class="btn btn-sec btn-xs" onclick="gRecordar()" title="Les vuelve a mandar el mail de confirmación, con el asunto «Recordatorio» y una línea arriba">✉ Recordarles por mail</button>'
+      + '<button class="btn btn-sec btn-xs" onclick="gCopiarTelefonos()" title="Nombre y teléfono de cada uno, para escribirles">Copiar los teléfonos</button>' : '';
+  }
   const tbody = document.getElementById('gTbody');
   if (!shown.length) { tbody.innerHTML = `<tr><td colspan="7"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
   tbody.innerHTML = shown.map(x => {
@@ -11492,7 +11551,7 @@ function renderGestList() {
     const asistBadge = !marcas.length
       ? `<span style="background:#f3f4f6;color:#9ca3af;border-radius:4px;font-size:11px;padding:2px 8px" title="Todavía no se pasó lista">—</span>`
       : `<span style="background:${vino ? '#d1fae5' : '#fee2e2'};color:${vino ? '#065f46' : '#991b1b'};border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600" title="${vino} presente(s)${falto ? ', ' + falto + ' falta(s)' : ''} de ${totalTurnos} turno(s)">${vino}/${totalTurnos}</span>`;
-    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
+    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gSinResponder(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
   }).join('');
 }
 
@@ -14478,9 +14537,9 @@ function regenBulkBody() {
   const f = id => document.getElementById(id).value;
   if (queMandas('bm') === 'documento') { document.getElementById('bmBody').value = documentoSoloBody('{nombre}', titulosDe(anexosElegidos('bm'))); return; }
   if (queMandas('bm') === 'contrato') { document.getElementById('bmBody').value = contratoSoloBody('{nombre}', bmConvNombreCtx, '{puesto}', titulosDe(anexosElegidos('bm'))); return; }
-  document.getElementById('bmBody').value = bmFromArea === 'movistar'
+  document.getElementById('bmBody').value = (bmRecordatorio ? 'RECORDATORIO: todavía no recibimos tu respuesta. Por favor, confirmá o avisanos si no podés con los botones de este mail.\n\n' : '') + (bmFromArea === 'movistar'
     ? movistarBodyFromFields('{nombre}', f('bmFFecha'), f('bmFHorario'), f('bmFMonto'), f('bmFSector'), bmFechaLimiteCtx)
-    : externosBodyFromFields('{nombre}', f('bmFFecha'), f('bmFHorario'), f('bmFVenue'), f('bmFMonto'), f('bmFSector'), f('bmFWhatsapp'));
+    : externosBodyFromFields('{nombre}', f('bmFFecha'), f('bmFHorario'), f('bmFVenue'), f('bmFMonto'), f('bmFSector'), f('bmFWhatsapp')));
 }
 
 function prepMailTemplate(area) {
@@ -14819,7 +14878,9 @@ async function sendConfirmationMail() {
 // ── ENVÍO MASIVO DE CONFIRMACIÓN (a los seleccionados) ──
 let bulkMailRecipients = [], bmFromArea = null, bmSinEmail = 0;
 
-function openBulkMail() {
+let bmRecordatorio = false;
+function openBulkMail(recordatorio) {
+  bmRecordatorio = recordatorio === true;
   const ids = gSelIds();
   if (!ids.length) { toast('Seleccioná al menos una persona'); return; }
   bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = false;
@@ -14935,6 +14996,7 @@ function prepBulkTemplate(area) {
     document.getElementById('bmFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
     bmExtra.style.display = 'flex';
   }
+  if (bmRecordatorio) document.getElementById('bmSubject').value = 'Recordatorio · ' + document.getElementById('bmSubject').value;
   bmConvNombreCtx = convNombre; bmAsuntoConf = document.getElementById('bmSubject').value;
   elegirQueMandas('bm', document.getElementById('bmAdjContrato').checked ? 'ambos' : 'conf');
   document.getElementById('bmRecap').innerHTML = `Vas a enviar a <b>${bulkMailRecipients.length}</b> persona(s).${bmSinEmail ? ` <span style="color:#9a3412">(${bmSinEmail} sin email — se omiten)</span>` : ''} El texto <b>{nombre}</b> se reemplaza por el nombre de cada persona.`;
