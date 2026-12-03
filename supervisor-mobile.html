@@ -737,7 +737,7 @@ async function traerSesionDelPanel(rolDeAca) {
   if (!guardada || !guardada.refresh_token) return;
   const panel = supabase.createClient(SB_URL, SB_KEY, { auth: { autoRefreshToken: false, detectSessionInUrl: false } });
   const { data: rol } = await panel.rpc('mi_rol');
-  if (rol !== rolDeAca) return;
+  if (![].concat(rolDeAca).includes(rol)) return;
   const { data: { session } } = await panel.auth.getSession();
   if (!session) return;
   localStorage.removeItem(clave);
@@ -745,7 +745,7 @@ async function traerSesionDelPanel(rolDeAca) {
 }
 async function initAuth() {
   let { data: { session } } = await sb.auth.getSession();
-  if (!session) { try { await traerSesionDelPanel('supervisor'); } catch (_) {} ({ data: { session } } = await sb.auth.getSession()); }
+  if (!session) { try { await traerSesionDelPanel(SV_APP_EXT ? ['supervisor', 'gerencia'] : 'supervisor'); } catch (_) {} ({ data: { session } } = await sb.auth.getSession()); }
   if (session) { currentUser = session.user; currentUserId = session.user.id; await loadData(); }
   else {
     showScreen('screenLogin');
@@ -867,8 +867,6 @@ async function loadData() {
     // La gerencia del Arena tiene su propia página. En la app de Externos entra la que tiene el permiso (3-dic, Gonza y Ana,
     // del corporativo: config.gerencia_externos), con todas las funciones: ve los eventos que el panel le asignó.
     const { data: rol } = await sb.rpc('mi_rol');
-    // Los usuarios propios de Eventos externos que entran por el link del Arena (3-dic): a /externos.
-    if (!SV_APP_EXT && currentUser?.user_metadata?.app === 'externos' && (rol === 'gerencia' || rol === 'supervisor')) { await sb.auth.signOut({ scope: 'local' }); location.replace('/externos'); return; }
     if (rol === 'gerencia' && !SV_APP_EXT) { await sb.auth.signOut({ scope: 'local' }); location.replace('/arena'); return; }
     // ¿Es la cuenta de una zona? (sin cuentas-zona.sql, la función no está: es la de una persona).
     svZona = null;

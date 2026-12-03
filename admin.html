@@ -3930,6 +3930,20 @@ async function showApp(user) {
   await loadAll();
 }
 
+// A cuál entrar, en el lugar del ingreso. La página se queda acá hasta que toca uno (la sesión pasa sola a esa página).
+async function elegirDestino() {
+  setLoad(false);
+  document.getElementById('app').style.display = 'none';
+  const w = document.getElementById('loginWrap'); w.style.display = 'flex';
+  let nombre = currentUserName;
+  if (!nombre) { try { nombre = ((((await sb.auth.getSession()).data.session || {}).user || {}).user_metadata || {}).nombre || ''; } catch (_) {} }
+  const pila = String(nombre || '').trim().split(/\s+/)[0];
+  w.querySelector('.login-card').innerHTML = '<img src="logo-sbs.png" alt="SBS" class="login-logo"><div class="login-title">' + (pila ? 'Hola ' + e(pila) : 'Hola') + '</div><div class="login-sub">¿A dónde querés entrar?</div>'
+    + '<a class="l-btn" id="irExternos" href="/externos" style="display:block;text-align:center;text-decoration:none;margin-top:22px">Eventos externos</a>'
+    + '<a class="l-btn" id="irArena" href="/arena" style="display:block;text-align:center;text-decoration:none;margin-top:10px;background:#fff;color:#18181b;border:1.5px solid #18181b">Centro de Control del Arena</a>'
+    + '<div style="text-align:center;margin-top:14px"><a href="#" onclick="event.preventDefault();doLogout()" style="font-size:12px;color:#71717a;text-decoration:none">Salir</a></div>';
+  await new Promise(() => {});
+}
 async function loadUserRole() {
   try {
     const { data } = await sb.from('user_profiles').select('*').eq('id', currentUserId).single();
@@ -3941,9 +3955,11 @@ async function loadUserRole() {
   if (currentUserRole === 'admin') {
     try {
       const { data: rol } = await sb.rpc('mi_rol');
-      // Los usuarios propios de Eventos externos (3-dic, Lauti: "me mandó directo al usuario arena"): a /externos, aunque
-      // también tengan el Centro de Control del Arena (al que entran por /arena).
-      if ((rol === 'supervisor' || rol === 'gerencia') && currentUserApp === 'externos') { location.replace('/externos'); return; }
+      // Los usuarios propios de Eventos externos: el panel no es su link. Con los dos accesos (Externos y el Centro de Control
+      // del Arena) eligen a cuál entrar; cada link (/externos, /arena) lleva directo al suyo (3-dic, Thomas: "que cada uno
+      // toque el link que quiera y lo lleve en base al link que tocó").
+      if (rol === 'gerencia' && currentUserApp === 'externos') { await elegirDestino(); return; }
+      if (rol === 'supervisor' && currentUserApp === 'externos') { location.replace('/externos'); return; }
       if (rol === 'supervisor') { location.replace('/supervisor-mobile'); return; }
       if (rol === 'gerencia') { location.replace('/arena'); return; }
     } catch (_) {}
