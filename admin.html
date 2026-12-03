@@ -1057,7 +1057,7 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 /* ── Dashboard: qué quedó para resolver y cómo viene el cupo de cada show ── */
 /* Mismo margen lateral que el resto de las secciones (.stats-bar, .ctrlbar, .tbl-wrap). */
 /* Dashboard (2-dic): la forma de las tarjetas de la ficha del Arena, con los colores de SBS (blanco, negro y gris). */
-#dashContent{padding:22px 24px 30px;max-width:1360px;margin:0 auto}
+#dashContent{padding:22px 22px 28px}
 .db-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px}
 @media (max-width:1100px){.db-grid{grid-template-columns:1fr}}
 .db-card{background:#fff;border:1px solid var(--mac-linea);border-radius:16px;box-shadow:var(--mac-sombra);overflow:hidden}
@@ -1105,6 +1105,22 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .d-tarea-lbl{font-size:12px;color:var(--r-ink2);margin-top:5px;font-weight:500}
 .d-tarea-sub{font-size:11px;color:var(--r-faint);margin-top:2px}
 .d-tarea.d-ok .d-tarea-n{color:#d4d4d8}
+.d-tarea.d-info .d-tarea-n{color:var(--r-ink)}.d-tarea.d-info.d-ok .d-tarea-n{color:#d4d4d8}
+.d-show-der{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.d-show-der .btn{text-decoration:none}
+.d-dos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+@media (max-width:1100px){.d-dos{grid-template-columns:1fr}}
+.d-area-t{margin:0 0 10px}
+.d-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.d-links .btn{text-decoration:none}
+/* Los colores de cada área (2-dic): Movistar Arena celeste, Externos violeta, España naranja. */
+.d-area-t{font-size:13px;font-weight:700;letter-spacing:.02em}
+.d-col.d-mv .d-area-t{color:var(--arena)}.d-col.d-ex .d-area-t{color:var(--externos)}
+.d-col.d-mv .d-tarea{box-shadow:inset 4px 0 0 var(--arena)}.d-col.d-ex .d-tarea{box-shadow:inset 4px 0 0 var(--externos)}
+.d-col.d-mv .d-tarea.d-info:not(.d-ok) .d-tarea-n{color:var(--arena)}.d-col.d-ex .d-tarea.d-info:not(.d-ok) .d-tarea-n{color:var(--externos)}
+.d-show.d-mv{box-shadow:inset 3px 0 0 var(--arena)}.d-show.d-ex{box-shadow:inset 3px 0 0 var(--externos)}.d-show.d-es{box-shadow:inset 3px 0 0 var(--espana)}
+.d-tile.a-mv,.d-tile.a-ex,.d-tile.a-es{box-shadow:inset 4px 0 0 currentColor,var(--mac-sombra)}
+.d-tile.a-mv{color:var(--arena)}.d-tile.a-ex{color:var(--externos)}.d-tile.a-es{color:var(--espana)}
 .d-panel{background:#fff;border:1px solid var(--r-line);border-radius:12px;overflow:hidden}
 .d-show{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--r-line2);cursor:pointer}
 .d-show:last-child{border-bottom:none}
@@ -4406,64 +4422,94 @@ function dbFichaDia(c, dia) {
   return { t, url: t.url || f.url || '', puertas: m(/Puertas\s+(\d{1,2}[:.]\d{2})/i), inicio: m(/Inicio\s+(\d{1,2}[:.]\d{2})/i), fin: String(h.fin || '').trim() };
 }
 function dbFechaLarga(f) { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const t = d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+// La clase del filo de color de cada área en las filas y columnas del Dashboard (d-mv, d-ex, d-es).
+const dArea = a => areaClase(a).replace('a-', 'd-');
 function renderDashboard() {
+  // 2-dic (Thomas: "la info me gusta, pero quiero el diseño que teníamos antes; lo de Centro de Control, las dos áreas"):
+  // lo de ahora, con las piezas del Dashboard de siempre (títulos, recuadros blancos con el número, la lista de shows).
   const cont = document.getElementById('dashContent'); if (!cont) return;
-  const hoy = hoyLocalISO(), mes = hoy.slice(0, 7), nombreMes = ctMesTxt(mes).replace(/\s\d{4}$/, '');
-  const sinGen = c => !c.archivada && !esGeneral(c);
-  const nombreCorto = c => String(c.nombre || '').split(' — ')[0];
-  // El Centro de Control: los shows del Arena (cada fecha es un show).
+  const hoy = hoyLocalISO(), mes = hoy.slice(0, 7), nombreMes = ctMesTxt(mes).replace(/\s\d{4}$/, '').toLowerCase();
+  const sinGen = c => !c.archivada && !esGeneral(c), nombreCorto = c => String(c.nombre || '').split(' — ')[0];
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const caja = f => { const d = new Date(f + 'T12:00:00'); return '<div class="d-show-fecha"><b>' + String(d.getDate()).padStart(2, '0') + '</b><span>' + MESES[d.getMonth()] + '</span></div>'; };
+  // Un recuadro blanco con el número (los que esperan algo, en rojo; los de información, en negro; en cero, gris).
+  const tarea = (n, lbl, sub, ir, info, id) => '<div class="d-tarea' + (info ? ' d-info' : '') + (n ? '' : ' d-ok') + '"' + (id ? ' id="' + id + '"' : '') + ' onclick="' + ir + '"><div class="d-tarea-n">' + (typeof n === 'number' ? n.toLocaleString('es-AR') : n) + '</div><div class="d-tarea-lbl">' + lbl + '</div><div class="d-tarea-sub">' + sub + '</div></div>';
+  // ── Movistar Arena (Centro de Control): cada fecha es un show ──
   const arena = convs.filter(c => sinGen(c) && normArea(c.area) === 'movistar_arena' && c.centro_control !== false);
   const funciones = arena.flatMap(c => convFechasArr(c).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).map(f => ({ c, f }))).sort((a, b) => a.f.localeCompare(b.f));
   const deHoy = funciones.filter(x => x.f === hoy), proximas = funciones.filter(x => x.f > hoy), delMes = funciones.filter(x => x.f.startsWith(mes));
-  const principal = deHoy[0] || proximas[0] || null;
-  // Lo de hoy fuera del Arena (Externos y servicios fijos), con si ya pasaron lista.
+  // ── Eventos externos (y servicios fijos) de hoy ──
   const otrosHoy = convs.filter(c => sinGen(c) && normArea(c.area) !== 'movistar_arena' && convFechasArr(c).includes(hoy));
+  const presentesHoy = c => { const ts = slotsDe(c).filter(t => t.fecha === hoy).map(t => t.id); return posts.filter(p => p.convId === c.id && ts.some(id => presentesDe(p)[id] === 'presente')).length; };
   const sinLista = otrosHoy.filter(c => { const ts = slotsDe(c).filter(t => t.fecha === hoy), ap = posts.filter(p => p.convId === c.id && esAprobado(p)); return ts.length && ap.length && !ts.some(t => ap.some(p => presentesDe(p)[t.id])); });
 
-  // ── Hoy: los shows del Arena (con sus incidencias) y los eventos de Externos y servicios fijos ──
-  const filasHoy = deHoy.map(({ c, f }) => {
-    const fi = dbFichaDia(c, f) || {}, t = fi.t || {}, extra = [fi.puertas && 'Puertas ' + fi.puertas, fi.inicio && 'Inicio ' + fi.inicio, t.configuracion].filter(Boolean).join(' · ');
-    return '<div class="db-fila">' + dbIc('radar') + '<span class="db-fila-l">' + e(nombreCorto(c)) + '<small>Movistar Arena' + (extra ? ' · ' + e(extra) : '') + '</small></span><span class="db-fila-v"><span id="dbIncHoy-' + c.id + '">…</span><button class="btn btn-sec btn-xs" onclick="dbIrAlShow(\'' + c.id + '\',\'' + f + '\')">Ver en vivo</button>' + (fi.url ? '<a class="btn btn-sec btn-xs" href="' + e(fi.url) + '" target="_blank" rel="noopener">Ficha ↗</a>' : '') + '</span></div>';
-  }).concat(otrosHoy.map(c => '<div class="db-fila db-fila-ir" role="button" tabindex="0" onclick="goSec(\'convs\');openDetail(\'' + c.id + '\')">' + dbIc('cal') + '<span class="db-fila-l">' + e(nombreCorto(c)) + '<small>' + e(areaLargo(c.area)) + '</small></span><span class="db-fila-v">' + (sinLista.includes(c) ? '<span class="db-alerta">Sin pasar lista</span>' : '') + '</span></div>'));
-  const proxTxt = principal && principal.f > hoy ? 'Próximo show del Arena: ' + nombreCorto(principal.c) + ' · ' + fechaDMA(principal.f).slice(0, 5) : '';
-  const hoyCard = '<div class="db-hoy">' + dbCard('gris', 'cal', 'Hoy · ' + dbFechaLarga(hoy).replace(/ de \d{4}$/, ''), filasHoy.length ? filasHoy.join('') : '<div class="db-vacio">Hoy no hay shows ni eventos.' + (proxTxt ? ' ' + e(proxTxt) + '.' : '') + '</div>') + '</div>';
+  // ── Hoy ──
+  const filaArena = ({ c, f }) => {
+    const fi = dbFichaDia(c, f) || {}, t = fi.t || {}, sub = [fi.puertas && 'Puertas ' + fi.puertas, fi.inicio && 'Inicio ' + fi.inicio, fi.fin && 'Fin ' + fi.fin, t.configuracion].filter(Boolean).join(' · ');
+    return '<div class="d-show ' + dArea(c.area) + '" onclick="dbIrAlShow(\'' + c.id + '\',\'' + f + '\')" title="Abrirlo en el Centro de Control">' + caja(f) + '<div class="d-show-mid"><div class="d-show-nom">' + e(nombreCorto(c)) + ' <span class="a-badge ' + areaClase(c.area) + '">' + areaCorto(c.area) + '</span></div><div class="d-show-sub">' + e(sub || 'Centro de Control') + '</div></div>'
+      + '<div class="d-show-der"><span class="d-show-num" id="dbIncHoy-' + c.id + '">…</span><button class="btn btn-sec btn-xs" onclick="event.stopPropagation();dbIrAlShow(\'' + c.id + '\',\'' + f + '\')">Ver en vivo</button>' + (fi.url ? '<a class="btn btn-sec btn-xs" href="' + e(fi.url) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">Ficha ↗</a>' : '') + '</div></div>';
+  };
+  const filaOtro = c => {
+    const conv = posts.filter(p => p.convId === c.id && esAprobado(p)).length, pr = presentesHoy(c);
+    return '<div class="d-show ' + dArea(c.area) + '" onclick="goSec(\'convs\');openDetail(\'' + c.id + '\')" title="Abrir esta convocatoria">' + caja(hoy) + '<div class="d-show-mid"><div class="d-show-nom">' + e(nombreCorto(c)) + ' <span class="a-badge ' + areaClase(c.area) + '">' + areaCorto(c.area) + '</span></div><div class="d-show-sub">' + e(c.venue || areaLargo(c.area)) + '</div></div>'
+      + '<div class="d-show-der"><span class="d-show-num">' + (sinLista.includes(c) ? '<b style="color:var(--alerta)">Nadie pasó lista todavía</b>' : conv ? pr + ' de ' + conv + ' presentes' : 'Sin gente convocada') + '</span></div></div>';
+  };
+  const prox = proximas[0];
+  const hoyHTML = '<div class="d-tit">Hoy · ' + e(dbFechaLarga(hoy).replace(/ de \d{4}$/, '')) + '</div><div class="d-sub">Los shows del Arena y los eventos de Externos de hoy. Tocá uno para abrirlo.</div>'
+    + '<div class="d-panel">' + (deHoy.length || otrosHoy.length ? deHoy.map(filaArena).join('') + otrosHoy.map(filaOtro).join('') : '<div class="empty">Hoy no hay shows ni eventos.' + (prox ? ' El próximo show del Arena es ' + e(nombreCorto(prox.c)) + ', el ' + e(fechaDMA(prox.f).slice(0, 5)) + '.' : '') + '</div>') + '</div>';
 
-  // ── Centro de Control ──
-  const ccCuerpo = '<div class="db-tiles">' + dbTile('negro', 'alerta', deHoy.length ? '…' : '0', 'Abiertas hoy', "goSec('control');ccIr('admin')", 'dbTileAbiertas') + dbTile('gris', 'tilde', deHoy.length ? '…' : '0', 'Resueltas hoy', "goSec('control');ccIr('admin')", 'dbTileResueltas') + dbTile('gris', 'radar', delMes.length, 'Shows en ' + nombreMes.toLowerCase(), "goSec('control');ccIr('admin')") + '</div>'
-    + (proximas.length ? proximas.slice(0, 4).map(x => dbFila('cal', e(nombreCorto(x.c)), e(fechaDMA(x.f).slice(0, 5)), "dbIrAlShow('" + x.c.id + "','" + x.f + "')")).join('') : '<div class="db-vacio">No hay shows del Arena por delante.</div>')
-    + '<div class="db-links"><button class="btn btn-sec btn-sm" onclick="goSec(\'control\');ccIr(\'admin\')">Acceso Admin</button><a class="btn btn-sec btn-sm" href="/centro-control" target="_blank" rel="noopener">Proyecto 3D ↗</a><a class="btn btn-sec btn-sm" href="/informes" target="_blank" rel="noopener">Informes ↗</a></div>';
+  // ── Centro de Control: las dos áreas ──
+  const ext = convs.filter(c => sinGen(c) && normArea(c.area) === 'externos'), extHoy = ext.filter(c => convFechasArr(c).includes(hoy));
+  const extProx = ext.map(c => ({ c, f: convFechasArr(c).filter(f => f > hoy).sort()[0] })).filter(x => x.f).sort((a, b) => a.f.localeCompare(b.f));
+  const extDelMes = ext.filter(c => convFechasArr(c).some(f => f.startsWith(mes))).length;
+  const ctHoyExt = contratos.filter(k => k.estado !== 'anulado' && String(k.fecha_show || '').slice(0, 10) === hoy && ctEnArea(k, 'externos')).length;
+  const filaProx = (x, onclick) => '<div class="d-show ' + dArea(x.c.area) + '" onclick="' + onclick + '">' + caja(x.f) + '<div class="d-show-mid"><div class="d-show-nom">' + e(nombreCorto(x.c)) + '</div><div class="d-show-sub">' + e(x.c.venue || '') + '</div></div></div>';
+  const ccHTML = '<div class="d-tit" style="margin-top:26px">Centro de Control</div><div class="d-sub">Lo de cada área: las incidencias del Arena y el presentismo de los eventos de Externos.</div>'
+    + '<div class="d-dos"><div class="d-col d-mv"><div class="d-area-t">Movistar Arena</div><div class="d-tareas">'
+    + tarea(deHoy.length ? '…' : 0, 'Abiertas hoy', deHoy.length ? 'Incidencias sin resolver' : 'Hoy no hay show', "goSec('control');ccIr('admin')", false, 'dbTareaAbiertas')
+    + tarea(deHoy.length ? '…' : 0, 'Resueltas hoy', 'Incidencias del show', "goSec('control');ccIr('admin')", true, 'dbTareaResueltas')
+    + tarea(delMes.length, 'Shows en ' + nombreMes, 'En el Centro de Control', "goSec('control');ccIr('admin')", true) + '</div>'
+    + '<div class="d-panel" style="margin-top:12px">' + (proximas.length ? proximas.slice(0, 4).map(x => filaProx(x, "dbIrAlShow('" + x.c.id + "','" + x.f + "')")).join('') : '<div class="empty">No hay shows del Arena por delante.</div>') + '</div>'
+    + '<div class="d-links"><button class="btn btn-sec btn-xs" onclick="goSec(\'control\');ccIr(\'admin\')">Acceso Admin</button><a class="btn btn-sec btn-xs" href="/centro-control" target="_blank" rel="noopener">Proyecto 3D ↗</a><a class="btn btn-sec btn-xs" href="/informes" target="_blank" rel="noopener">Informes ↗</a></div></div>'
+    + '<div class="d-col d-ex"><div class="d-area-t">Eventos externos</div><div class="d-tareas">'
+    + tarea(extHoy.length, 'Eventos hoy', extHoy.length ? extHoy.map(nombreCorto).slice(0, 2).join(' · ') : 'Hoy no hay', extHoy.length === 1 ? "goSec('convs');openDetail('" + extHoy[0].id + "')" : "goSec('control');ccIr('externos')", true)
+    + tarea(extHoy.reduce((t, c) => t + presentesHoy(c), 0), 'Presentes hoy', 'Marcados en la app o el panel', "goSec('control');ccIr('externos')", true)
+    + tarea(ctHoyExt, 'Contratos de hoy', 'Salieron con el presente', "goSec('contratos');setCtArea('externos')", true) + '</div>'
+    + '<div class="d-panel" style="margin-top:12px">' + (extProx.length ? extProx.slice(0, 4).map(x => filaProx(x, "goSec('convs');openDetail('" + x.c.id + "')")).join('') : '<div class="empty">No hay eventos de Externos por delante.</div>') + '</div>'
+    + '<div class="d-links"><button class="btn btn-sec btn-xs" onclick="goSec(\'control\');ccIr(\'externos\')">Cuentas</button><a class="btn btn-sec btn-xs" href="/externos" target="_blank" rel="noopener">App de Eventos externos ↗</a><span class="d-sub" style="margin:0">' + extDelMes + ' en ' + nombreMes + '</span></div></div></div>';
 
-  // ── Convocatorias ──
+  // ── Convocatorias: por área y las que vienen, con su cupo ──
   const vienen = convs.filter(c => sinGen(c) && convFechasArr(c).some(f => f >= hoy));
   const nArea = k => vienen.filter(c => k === 'fijos' ? esFijo(c.area) : normArea(c.area) === k).length;
-  const conCupo = vienen.filter(c => (c.puestos || []).some(p => p.cupos > 0)).map(c => ({ c, f: convFechasArr(c).filter(f => f >= hoy).sort()[0], usados: posts.filter(p => p.convId === c.id && p.estado !== 'rechazado').length, cupos: (c.puestos || []).reduce((s, p) => s + (p.cupos || 0), 0) }))
-    .sort((a, b) => a.f.localeCompare(b.f)).slice(0, 4);
-  const barra = x => { const pct = x.cupos ? Math.min(100, Math.round(x.usados * 100 / x.cupos)) : 0; return '<div class="db-barra" role="button" tabindex="0" onclick="goSec(\'convs\');openDetail(\'' + x.c.id + '\')"><div class="db-barra-t"><span>' + e(nombreCorto(x.c)) + ' <small>' + e(fechaDMA(x.f).slice(0, 5)) + ' · ' + e(areaCorto(x.c.area)) + '</small></span><b>' + pct + '%</b></div><div class="db-barra-sub">' + x.usados + ' de ' + x.cupos + ' lugares</div><div class="db-barra-l"><i style="width:' + pct + '%"></i></div></div>'; };
-  const cvCuerpo = '<div class="db-tiles">' + dbTile('negro', 'cal', nArea('movistar_arena'), 'Movistar Arena', "goSec('convs');elegirAreaConv('movistar_arena')") + dbTile('gris', 'cal', nArea('externos'), 'Externos', "goSec('convs');elegirAreaConv('externos')") + dbTile('gris', 'maleta', nArea('fijos'), 'Servicios fijos', "goSec('convs');elegirAreaConv('fijos')") + '</div>'
-    + (conCupo.length ? conCupo.map(barra).join('') : '<div class="db-vacio">Ninguna con puestos cargados por delante.</div>')
-    + (sinLista.length ? '<div class="db-aviso">Hoy: ' + sinLista.map(c => e(nombreCorto(c))).join(', ') + ' sin pasar lista</div>' : '');
+  const tile = (n, lbl, sub, clase, ir) => '<div class="d-tile' + (clase ? ' ' + clase : '') + '" onclick="' + ir + '" style="cursor:pointer"><div class="d-tile-n">' + n.toLocaleString('es-AR') + '</div><div style="font-size:12px;color:#6b7280;margin-top:4px;font-weight:500">' + lbl + '</div><div style="font-size:11px;color:#9ca3af;margin-top:2px">' + sub + '</div></div>';
+  const conCupo = vienen.filter(c => (c.puestos || []).some(p => p.cupos > 0)).map(c => { const fs = convFechasArr(c).filter(f => f >= hoy).sort(); return { c, fecha: fs[0], otras: fs.length - 1, usados: posts.filter(p => p.convId === c.id && p.estado !== 'rechazado').length, cupos: (c.puestos || []).reduce((s, p) => s + (p.cupos || 0), 0) }; })
+    .sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 6);
+  const filaShow = x => {
+    const dias = Math.round((new Date(x.fecha + 'T12:00:00') - new Date(hoy + 'T12:00:00')) / 864e5), cuando = dias === 0 ? 'Hoy' : dias === 1 ? 'Mañana' : 'En ' + dias + ' días';
+    const pct = x.cupos > 0 ? Math.min(100, Math.round(x.usados / x.cupos * 100)) : 0, faltan = Math.max(0, x.cupos - x.usados);
+    const color = pct >= 100 ? '#0f6e56' : pct >= 80 ? '#34d399' : pct >= 50 ? '#fbbf24' : '#e5e7eb';
+    return '<div class="d-show ' + dArea(x.c.area) + '" onclick="goSec(\'convs\');openDetail(\'' + x.c.id + '\')" title="Abrir esta convocatoria">' + caja(x.fecha) + '<div class="d-show-mid"><div class="d-show-nom">' + e(nombreCorto(x.c)) + ' <span class="a-badge ' + areaClase(x.c.area) + '">' + areaCorto(x.c.area) + '</span></div><div class="d-show-sub">' + cuando + (x.otras ? ' · ' + x.otras + ' fecha' + (x.otras === 1 ? '' : 's') + ' más' : '') + '</div></div>'
+      + '<div class="d-show-cupo"><div class="prog-wrap"><div class="prog-fill" style="background:' + color + ';width:' + pct + '%"></div></div><span class="d-show-num">' + x.usados + '/' + x.cupos + '</span><span class="d-show-faltan" style="color:' + (faltan ? '#854F0B' : '#0f6e56') + '">' + (faltan ? 'Faltan ' + faltan : 'Completo') + '</span></div></div>';
+  };
+  const cvHTML = '<div class="d-tit" style="margin-top:26px">Convocatorias</div><div class="d-sub">Las que vienen en cada área y cómo va el cupo de las más cercanas.</div>'
+    + '<div style="display:flex;gap:14px;flex-wrap:wrap">' + tile(nArea('movistar_arena'), 'Movistar Arena', 'shows por delante', 'a-mv', "goSec('convs');elegirAreaConv('movistar_arena')") + tile(nArea('externos'), 'Externos', 'eventos por delante', 'a-ex', "goSec('convs');elegirAreaConv('externos')") + tile(nArea('fijos'), 'Servicios fijos', 'meses por delante', 'a-ex', "goSec('convs');elegirAreaConv('fijos')") + '</div>'
+    + '<div class="d-panel" style="margin-top:12px">' + (conCupo.length ? conCupo.map(filaShow).join('') : '<div class="empty">Ninguna con puestos cargados por delante.</div>') + '</div>';
 
-  // ── Personas ──
-  const act = people.filter(p => !p.out_flag), sols = solicitudes || [];
-  const pend = a => sols.filter(s => s.estado === 'pendiente' && (!a || s.area === a)).length;
+  // ── Personas y Documentación digital ──
+  const act = people.filter(p => !p.out_flag), sols = solicitudes || [], pend = a => sols.filter(s => s.estado === 'pendiente' && (!a || s.area === a)).length;
   let fbFalta = 0; try { fbFalta = fbsFaltaShows().filter(x => x.reciente).reduce((t, x) => t + x.r.faltan.length, 0); } catch (_) {}
-  const peCuerpo = '<div class="db-tiles">' + dbTile('negro', 'users', dbNum(act.length), 'En la nómina', "goSec('nomina')") + dbTile('gris', 'sobre', dbNum(pend()), 'Postulantes sin aprobar', "goSec('solicitudes')") + dbTile('gris', 'estrella', dbNum(fbFalta), 'Feedbacks que faltan', 'dashIrFaltaFb()') + '</div>'
-    + dbFila('pin', 'Movistar Arena', dbNum(act.filter(p => p.area === 'movistar_arena').length) + ' en la nómina · ' + dbNum(pend('movistar_arena')) + ' sin aprobar', "verSolicitudesDe('movistar_arena')")
-    + dbFila('pin', 'Externos', dbNum(act.filter(p => p.area === 'externos').length) + ' en la nómina · ' + dbNum(pend('externos')) + ' sin aprobar', "verSolicitudesDe('externos')")
-    + (pend('espana') || act.some(p => p.area === 'espana') ? dbFila('pin', 'España', dbNum(act.filter(p => p.area === 'espana').length) + ' en la nómina · ' + dbNum(pend('espana')) + ' sin aprobar', "verSolicitudesDe('espana')") : '');
+  const delMesCt = contratos.filter(k => k.estado !== 'anulado' && periodoDe(k) === mes), firm = delMesCt.filter(k => k.estado === 'firmado').length;
+  const sinFirmar = contratos.filter(k => k.estado !== 'firmado' && k.estado !== 'anulado').length;
+  const peHTML = '<div class="d-tit" style="margin-top:26px">Personas</div><div class="d-sub">La nómina, lo que espera aprobación y el feedback que falta.</div><div class="d-tareas">'
+    + tarea(act.length, 'En la nómina', act.filter(p => p.area === 'movistar_arena').length.toLocaleString('es-AR') + ' del Arena · ' + act.filter(p => p.area === 'externos').length.toLocaleString('es-AR') + ' de Externos', "goSec('nomina')", true)
+    + tarea(pend(), 'Postulantes sin aprobar', pend('movistar_arena').toLocaleString('es-AR') + ' del Arena · ' + pend('externos').toLocaleString('es-AR') + ' de Externos', "goSec('solicitudes')")
+    + tarea(fbFalta, 'Feedbacks que faltan', 'De los nuevos, últimos ' + FBS_FALTA_DIAS + ' días', 'dashIrFaltaFb()') + '</div>';
+  const ddHTML = '<div class="d-tit" style="margin-top:26px">Documentación digital</div><div class="d-sub">Los contratos y las vacaciones del personal corporativo.</div><div class="d-tareas">'
+    + tarea(delMesCt.length, 'Contratos de ' + nombreMes, firm.toLocaleString('es-AR') + ' firmados', "goSec('contratos')", true)
+    + tarea(sinFirmar, 'Contratos sin firmar', 'De todos los meses, sin los anulados', "goSec('contratos')")
+    + tarea(vacContar.n || 0, 'Vacaciones para derivar', (vacContar.total || 0).toLocaleString('es-AR') + ' recibidas', "goSec('contratos');openVacaciones()") + '</div>';
 
-  // ── Documentación digital ──
-  const delMesCt = contratos.filter(c => c.estado !== 'anulado' && periodoDe(c) === mes), firm = delMesCt.filter(c => c.estado === 'firmado').length;
-  const sinFirmarTot = contratos.filter(c => c.estado !== 'firmado' && c.estado !== 'anulado').length;
-  const porArea = a => delMesCt.filter(c => ctEnArea(c, a)).length;
-  const ddCuerpo = '<div class="db-tiles">' + dbTile('negro', 'doc', dbNum(delMesCt.length), 'Contratos de ' + nombreMes.toLowerCase(), "goSec('contratos')") + dbTile('gris', 'tilde', dbNum(firm), 'Firmados', "goSec('contratos')") + dbTile('gris', 'reloj', dbNum(sinFirmarTot), 'Sin firmar (todos)', "goSec('contratos')") + '</div>'
-    + dbFila('doc', 'Movistar Arena', dbNum(porArea('arena')) + ' en ' + nombreMes.toLowerCase(), "goSec('contratos');setCtArea('arena')")
-    + dbFila('doc', 'Externos', dbNum(porArea('externos')) + ' en ' + nombreMes.toLowerCase(), "goSec('contratos');setCtArea('externos')")
-    + dbFila('maleta', 'Vacaciones · corporativo', (vacContar.n ? '<b class="db-alerta">' + vacContar.n + ' para derivar</b> · ' : '') + dbNum(vacContar.total || 0) + ' recibidas', "goSec('contratos');openVacaciones()");
-
-  cont.innerHTML = '<div id="dashMail" class="d-mail neutro"></div>' + hoyCard
-    + '<div class="db-grid">' + dbCard('gris', 'radar', 'Centro de Control', ccCuerpo, "goSec('control')") + dbCard('gris', 'cal', 'Convocatorias', cvCuerpo, "goSec('convs')")
-    + dbCard('gris', 'users', 'Personas', peCuerpo, "goSec('nomina')") + dbCard('gris', 'doc', 'Documentación digital', ddCuerpo, "goSec('contratos')") + '</div>';
+  cont.innerHTML = '<div id="dashMail" class="d-mail neutro"></div>' + hoyHTML + ccHTML + cvHTML + peHTML + ddHTML;
   pintarEstadoMail();
   probarEnvioMails();
   if (deHoy.length) dbCargarIncidencias(deHoy);
@@ -4476,13 +4522,13 @@ async function dbCargarIncidencias(deHoy) {
     const hoy = hoyLocalISO(), l = (data || []).filter(i => { const x = deHoy.find(y => y.c.id === i.conv_id); return x && incFechaDeFuncion(i, convFechasArr(x.c).sort()) === hoy; });
     const ab = l.filter(i => i.estado !== 'resuelta'), res = l.length - ab.length;
     const sec = document.getElementById('sec-dashboard'); if (!sec || !sec.classList.contains('active')) return;
-    const pon = (id, v) => { const el = document.getElementById(id); if (el) { const b = el.querySelector('b'); if (b) b.textContent = v; } };
-    pon('dbTileAbiertas', ab.length); pon('dbTileResueltas', res);
+    const pon = (id, v) => { const el = document.getElementById(id); if (!el) return; el.querySelector('.d-tarea-n').textContent = v; el.classList.toggle('d-ok', !v); };
+    pon('dbTareaAbiertas', ab.length); pon('dbTareaResueltas', res);
     [...new Set(deHoy.map(x => x.c.id))].forEach(id => {
       const el = document.getElementById('dbIncHoy-' + id); if (!el) return;
       const suyas = l.filter(i => i.conv_id === id), a = suyas.filter(i => i.estado !== 'resuelta');
       const niv = [3, 2, 1].filter(n => a.some(i => Number(i.nivel) === n)).map(n => a.filter(i => Number(i.nivel) === n).length + ' ' + INC_NIVELES[n].nombre.toLowerCase()).join(' · ');
-      el.textContent = !suyas.length ? 'Sin incidencias' : (a.length ? a.length + (a.length === 1 ? ' abierta' : ' abiertas') + ' (' + niv + ')' : 'Sin abiertas') + ' · ' + (suyas.length - a.length) + ' resueltas';
+      el.innerHTML = !suyas.length ? 'Sin incidencias' : (a.length ? '<b style="color:var(--alerta)">' + a.length + (a.length === 1 ? ' abierta' : ' abiertas') + '</b> (' + niv + ')' : 'Sin abiertas') + ' · ' + (suyas.length - a.length) + ' resueltas';
     });
   } catch (_) {}
 }
