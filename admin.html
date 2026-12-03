@@ -697,6 +697,14 @@ button.fb-obs{border:0;font-family:inherit;cursor:pointer}
 .cc-miga:hover{color:var(--r-ink);text-decoration:underline;text-underline-offset:3px}
 .cc-sep{color:var(--r-faint);font-weight:400}
 .sec-cab-t .cc-ruta span{font-size:inherit;color:var(--r-ink)}
+.cc-tile.a-n .cc-tile-ic{color:var(--r-ink)}
+.hi-mes-btn{display:flex;align-items:center;gap:8px;width:100%;border:0;background:#fff;border:1px solid var(--mac-linea);border-radius:10px;padding:11px 14px;margin:0 0 8px;font:inherit;font-size:13.5px;font-weight:600;color:var(--r-ink);cursor:pointer;text-align:left;box-shadow:var(--mac-sombra)}
+.hi-mes-btn:hover{border-color:#cfd4dc}
+.hi-mes-btn small{font-weight:500;color:var(--r-muted)}
+.hi-mes-btn .hi-caret{display:inline-block;width:12px;color:var(--r-muted);transition:none}
+.hi-mes-btn.abierto{margin-bottom:6px}
+.hi-mes-btn .falta-chip,.hi-mes-btn .ok-chip{margin-left:auto}
+.hi-mes-cuerpo{margin:0 0 14px}
 .sec-cab-t .cc-ruta .cc-sep{color:var(--r-faint);font-weight:400}
 .cc-migas-t{flex:1;min-width:200px;display:flex;flex-direction:column;gap:1px}
 .cc-migas-t span{font-size:12px;color:var(--r-muted)}
@@ -1705,8 +1713,7 @@ tr:hover td{background:#f9f9fb}
     <button class="mnav-btn" data-s="solicitudes" onclick="goSec('solicitudes')">Postulantes <span id="solNavBadge" style="background:#dc2626;color:#fff;border-radius:999px;font-size:10px;padding:1px 6px;margin-left:4px;display:none"></span></button>
     <button class="mnav-btn" data-s="convs" onclick="goSec('convs')">Convocatorias</button>
     <button class="mnav-btn" data-s="contratos" onclick="goSec('contratos')">Documentación digital</button>
-    <button class="mnav-btn" data-s="historial" onclick="goSec('historial')">Historial</button>
-    <button class="mnav-btn" data-s="feedbacks" onclick="goSec('feedbacks')">Feedbacks</button>
+    <button class="mnav-btn" data-s="historial" onclick="goSec('historial')">Historial y feedbacks</button>
     <button class="mnav-btn" data-s="control" id="navControl" onclick="goSec('control')">Centro de Control</button>
     <button class="mnav-btn" style="display:none" data-s="candidatos" onclick="goSec('candidatos')">Candidatos <span id="candNavBadge" style="background:#1d4ed8;color:#fff;border-radius:999px;font-size:10px;padding:1px 6px;margin-left:4px;display:none"></span></button>
     <button class="mnav-btn" style="display:none" data-s="respuestas" onclick="goSec('respuestas')">Respuestas <span id="respNavBadge" style="background:#0369a1;color:#fff;border-radius:999px;font-size:10px;padding:1px 6px;margin-left:4px;display:none"></span></button>
@@ -2245,12 +2252,9 @@ tr:hover td{background:#f9f9fb}
 <!-- HISTORIAL (22-nov): quién fue a cada show (lo del panel y lo cargado a mano o con las planillas del año) y el feedback por supervisor. -->
 <div id="sec-historial" class="sec">
   <div class="sec-cab">
-    <div class="sec-cab-t"><b>Historial y feedback</b><span>Quién fue a cada show, y el feedback de cada supervisor</span></div>
-    <div class="cc-seg cc-tabs" role="tablist" aria-label="Historial">
-      <button class="on" id="hiTabShows" role="tab" onclick="hiTab('shows')">Shows</button>
-      <button id="hiTabSup" role="tab" onclick="hiTab('sup')">Feedback por supervisor</button>
-    </div>
+    <div class="sec-cab-t"><b class="cc-ruta" id="hiRuta">Historial y feedbacks</b><span>Quién fue a cada show y el feedback de cada uno</span></div>
   </div>
+  <div class="cc-portada" id="hiPortada"></div>
   <div class="ctrlbar" id="hiBarra">
     <input type="text" class="srch" id="hiSrch" placeholder="Buscar un show o una persona..." oninput="renderHistorialSec()">
     <select class="filt" id="hiArea" onchange="renderHistorialSec()"><option value="">Todas las áreas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select>
@@ -2265,7 +2269,7 @@ tr:hover td{background:#f9f9fb}
      quién lo hizo, en qué show y si era su primera vez; por supervisor, como en Historial. -->
 <div id="sec-feedbacks" class="sec">
   <div class="sec-cab">
-    <div class="sec-cab-t"><b>Feedbacks</b><span>Todos los feedbacks: evaluaciones y comentarios, de qué show, quién lo hizo y si era nuevo</span></div>
+    <div class="sec-cab-t"><b class="cc-ruta"><button type="button" class="cc-miga" onclick="hiIr('portada')">Historial y feedbacks</button><span class="cc-sep">›</span><span>Feedbacks</span></b><span>Evaluaciones y comentarios: de qué show, quién lo hizo y si era nuevo</span></div>
     <div class="cc-seg cc-tabs" role="tablist" aria-label="Feedbacks">
       <button class="on" id="fbsTabTodos" role="tab" onclick="fbsTab('todos')">Todos</button>
       <button id="fbsTabFalta" role="tab" onclick="fbsTab('falta')" title="Los nuevos de cada show que todavía no tienen feedback">Falta feedback<b class="fbs-tab-n" id="fbsFaltaN" style="display:none"></b></button>
@@ -4226,9 +4230,12 @@ function rotulo(v) {
 
 // ── NÓMINA ──
 function goSec(s) {
+  // Historial y Feedbacks son una sola pestaña (2-dic): desde el menú, la portada con las dos carpetas.
+  if (s === 'historial' && !hiDesdeCarpeta) hiVista = 'portada';
+  hiDesdeCarpeta = false;
   // Supervisores pasó a ser Centro de Control › Movistar Arena › Usuarios (2-dic).
   if (s === 'supervisores') { s = 'control'; ccVista = 'supervisores'; } else if (s === 'control') ccVista = 'portada';   // siempre entra por la portada
-  document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.s === s));
+  document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.s === (s === 'feedbacks' ? 'historial' : s)));
   document.querySelectorAll('.sec').forEach(d => d.classList.toggle('active', d.id === 'sec-' + s));
   if (s !== 'nomina' && typeof cvRapidaId !== 'undefined' && cvRapidaId) cvRapidaCerrar();   // la vista rápida del CV es de la nómina
   if (s === 'dashboard') renderDashboard();
@@ -18252,14 +18259,34 @@ const HI_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio'
 function hiMesNombre(ym) { const [y, m] = String(ym).split('-'); return (HI_MESES[+m - 1] || ym) + ' ' + (y || ''); }
 function hiNorm(s) { return nomPelar(s).replace(/\s+/g, ' ').trim(); }
 const hiAttr = k => encodeURIComponent(k).replace(/'/g, '%27');
-let hiTabActual = 'shows';
-function hiTab(t) {
-  hiTabActual = t;
-  document.getElementById('hiTabShows').classList.toggle('on', t === 'shows');
-  document.getElementById('hiTabSup').classList.toggle('on', t === 'sup');
-  document.getElementById('hiBarra').style.display = t === 'shows' ? '' : 'none';
-  renderHistorialSec();
+let hiTabActual = 'shows', hiVista = 'portada', hiDesdeCarpeta = false;
+// Las dos carpetas (2-dic): Historial de shows y Feedbacks. La ruta va en el título.
+function hiIr(v) {
+  hiVista = v === 'shows' ? 'shows' : 'portada';
+  if (v === 'feedbacks') { hiDesdeCarpeta = true; goSec('feedbacks'); return; }
+  hiDesdeCarpeta = true; goSec('historial');
 }
+function hiPintarVista() {
+  const enShows = hiVista === 'shows';
+  document.getElementById('hiPortada').style.display = enShows ? 'none' : '';
+  document.getElementById('hiBarra').style.display = enShows ? '' : 'none';
+  document.getElementById('hiContent').style.display = enShows ? '' : 'none';
+  document.getElementById('hiRuta').innerHTML = enShows ? '<button type="button" class="cc-miga" onclick="hiIr(\'portada\')">Historial y feedbacks</button><span class="cc-sep">›</span><span>Historial de shows</span>' : 'Historial y feedbacks';
+  if (enShows) return true;
+  const shows = hiShowsTodos().length, fbN = (feedbacks || []).length, falta = fbsFaltaShows().filter(x => x.reciente).reduce((t, x) => t + x.r.faltan.length, 0);
+  const tile = (ir, t, x) => '<div class="d-tile cc-tile a-n" role="button" tabindex="0" onclick="hiIr(\'' + ir + '\')" onkeydown="if(event.key===\'Enter\')hiIr(\'' + ir + '\')"><div class="cc-tile-ic">' + CC_CARPETA + '</div><div style="min-width:0"><div class="cc-tile-t">' + t + '</div>' + (x ? '<div class="cc-tile-x">' + e(x) + '</div>' : '') + '</div></div>';
+  document.getElementById('hiPortada').innerHTML = '<div class="cc-tiles">' + tile('shows', 'Historial de shows', shows.toLocaleString('es-AR') + (shows === 1 ? ' show' : ' shows'))
+    + tile('feedbacks', 'Feedbacks', fbN.toLocaleString('es-AR') + (fbN === 1 ? ' feedback' : ' feedbacks') + (falta ? ' · faltan ' + falta.toLocaleString('es-AR') : '')) + '</div>';
+  return false;
+}
+// Los meses, plegados al entrar (2-dic: "para que la info no abunde al principio"); se abren tocándolos. Con una
+// búsqueda o un mes elegido, se abren solos.
+const hiMesesAbiertos = new Set(), fbsMesesAbiertos = new Set();
+function hiPlegar(cual, m) { const s = cual === 'fbs' ? fbsMesesAbiertos : hiMesesAbiertos; if (s.has(m)) s.delete(m); else s.add(m); if (cual === 'fbs') renderFeedbacksSec(); else renderHistorialSec(); }
+function hiMesBoton(cual, m, abierto, resumen, extra) {
+  return '<button type="button" class="hi-mes-btn' + (abierto ? ' abierto' : '') + '" aria-expanded="' + abierto + '" onclick="hiPlegar(\'' + cual + '\',\'' + m + '\')"><span class="hi-caret">' + (abierto ? '▾' : '▸') + '</span>' + (m ? hiMesNombre(m) : 'Sin fecha') + ' <small>' + resumen + '</small>' + (extra || '') + '</button>';
+}
+// (Las pestañas Shows / Feedback por supervisor del Historial se fueron el 2-dic: Por supervisor está en Feedbacks.)
 // Todos los shows que ya pasaron, con quiénes fueron: los contratos (por fecha), las convocatorias del panel sin
 // contratos (una por convocatoria) y lo cargado. Se rehace sólo si cambió algo.
 let hiCache = null;
@@ -18321,6 +18348,7 @@ function hiIrAFaltan() {
 }
 function renderHistorialSec() {
   const cont = document.getElementById('hiContent'); if (!cont) return;
+  if (!hiPintarVista()) return;
   if (hiTabActual === 'sup') { renderHiSupervisores(cont); return; }
   const aviso = historialFalta ? '<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px 14px;font-size:12.5px;color:#9a3412;margin-bottom:14px">Para cargar shows a mano o con planillas falta correr <strong>historial-feedback.sql</strong> en Supabase. Mientras tanto se ve lo que el panel ya sabe (contratos y convocatorias).</div>' : '';
   const todos = hiShowsTodos(), selMes = document.getElementById('hiMes'), mesAct = selMes.value;
@@ -18344,16 +18372,20 @@ function renderHistorialSec() {
         <button class="btn btn-sec btn-xs" onclick="hiIrAFaltan()" title="La lista de los que faltan (con esta área y este mes), para cargarles el feedback">Cargar los que faltan</button>` : '<span class="ok-chip">✓ Todos los nuevos tienen feedback</span>'}</div>`;
   const porMes = new Map(); l.forEach(s => { const m = s.fecha.slice(0, 7); if (!porMes.has(m)) porMes.set(m, []); porMes.get(m).push(s); });
   const cab = '<thead><tr><th style="width:96px">Fecha</th><th>Show</th><th style="width:100px">Área</th><th style="width:84px">Personas</th><th style="width:84px">Nuevos</th><th style="width:170px">Con feedback</th><th style="width:150px"></th></tr></thead>';
+  const todoAbierto = !!(q || mesAct || hiSoloFalta);
   cont.innerHTML = aviso + chips
-    + [...porMes.entries()].map(([m, ss], i) => `<div class="hi-mes">${hiMesNombre(m)} <small>${ss.length} show${ss.length === 1 ? '' : 's'}</small></div>
-      <div class="fbv-tabla hi-tabla"><table>${i ? '' : cab}<tbody>${ss.map(s => { const r = res.get(s.k), pc = r.total ? Math.round(r.conFb * 100 / r.total) : 0; return `<tr onclick="hiVer('${hiAttr(s.k)}')">
+    + [...porMes.entries()].map(([m, ss]) => {
+      const abierto = todoAbierto || hiMesesAbiertos.has(m), fm = ss.reduce((t, s) => t + res.get(s.k).faltan.length, 0);
+      const boton = hiMesBoton('hi', m, abierto, ss.length + ' show' + (ss.length === 1 ? '' : 's'), fm ? '<span class="falta-chip">Faltan ' + fm.toLocaleString('es-AR') + ' nuevo' + (fm === 1 ? '' : 's') + '</span>' : '');
+      if (!abierto) return boton;
+      return boton + `<div class="fbv-tabla hi-tabla hi-mes-cuerpo"><table>${cab}<tbody>${ss.map(s => { const r = res.get(s.k), pc = r.total ? Math.round(r.conFb * 100 / r.total) : 0; return `<tr onclick="hiVer('${hiAttr(s.k)}')">
         <td style="width:96px;white-space:nowrap">${fechaDMA(s.fecha)}</td>
         <td><span class="fbv-nom">${e(s.evento)}</span><span class="hi-de">${[...s.fuentes].map(f => HI_FUENTES[f]).concat(s.fechas && s.fechas.length > 1 ? [s.fechas.length + ' fechas'] : []).join(' · ')}</span></td>
         <td style="width:100px"><span class="a-badge ${areaClase(s.area)}">${areaCorto(s.area)}</span></td>
         <td class="hi-num" style="width:84px"><b>${s.gente.size}</b></td>
         <td class="hi-num" style="width:84px">${r.nuevos ? '<b>' + r.nuevos + '</b>' : '<span class="fbv-sub">—</span>'}</td>
         <td class="hi-num" style="width:170px" title="${pc}% del equipo de ese show tiene feedback"><span class="hi-fbbar"><i style="width:${pc}%"></i></span><b>${r.conFb}</b> de ${r.total}</td>
-        <td style="width:150px;text-align:right">${r.faltan.length ? `<span class="falta-chip">Faltan ${r.faltan.length} nuevo${r.faltan.length === 1 ? '' : 's'}</span>` : r.nuevos ? '<span class="ok-chip">✓ Nuevos evaluados</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`).join('');
+        <td style="width:150px;text-align:right">${r.faltan.length ? `<span class="falta-chip">Faltan ${r.faltan.length} nuevo${r.faltan.length === 1 ? '' : 's'}</span>` : r.nuevos ? '<span class="ok-chip">✓ Nuevos evaluados</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`; }).join('');
 }
 
 // ── Un show: quiénes fueron, sumar o quitar ──
@@ -18723,6 +18755,7 @@ function hiSupAbrir(kEnc) { const k = decodeURIComponent(kEnc); hiSupAbierto = h
 // comentario, y si en ese show era su primera vez o era nuevo (la misma regla que la app). Por supervisor: la tabla
 // de Historial. Se baja a Excel lo filtrado.
 let fbsTabActual = 'todos', fbsPagina = 1;
+const fbsMesPag = {};   // cuántas tandas se ven de cada mes abierto
 const FBS_POR_PAGINA = 150;
 function fbsTab(t) {
   fbsTabActual = t;
@@ -18774,26 +18807,29 @@ function renderFeedbacksSec() {
   const col = k => cuenta(x => String(x.color) === k && x.f.puntaje != null);
   const evL = l.filter(x => x.prom != null), prom = evL.length ? evL.reduce((t, x) => t + x.prom, 0) / evL.length : null;
   const chip = (v, html, t) => `<button class="nchip${tipo === v ? ' on' : ''}" onclick="fbsChip('${v}')" title="${t}">${html}</button>`;
-  const chips = `<div class="nchips nchips-suelto">${chip('', `<b>${num(base.length)}</b> feedback${base.length === 1 ? '' : 's'}`, 'Todos: evaluaciones, comentarios y Operaciones')}<span class="sep"></span>`
-    + chip('eval', `Evaluaciones <b>${num(cuenta(x => x.prom != null))}</b>`, 'Con los criterios y el promedio')
-    + chip('obs', `Comentarios <b>${num(cuenta(x => x.f.puntaje == null && !esFbOps(x.f)))}</b>`, 'Sin puntaje: algo que pasó')
-    + chip('ops', `Operaciones <b>${num(cuenta(x => esFbOps(x.f)))}</b>`, 'Los de Operaciones') + '<span class="sep"></span>'
+  const chips = `<div class="nchips nchips-suelto">${chip('', `<b>${num(base.length)}</b> feedback${base.length === 1 ? '' : 's'}`, 'Todos')}<span class="sep"></span>`
     + chip('1', `<i class="pto" style="background:#16a34a"></i>Verde <b>${num(col('1'))}</b>`, 'Promedio en verde')
     + chip('2', `<i class="pto" style="background:#eab308"></i>Amarillo <b>${num(col('2'))}</b>`, 'Promedio en amarillo')
-    + chip('3', `<i class="pto" style="background:#dc2626"></i>Rojo <b>${num(col('3'))}</b>`, 'Promedio en rojo') + '<span class="sep"></span>'
-    + chip('nuevo', `Nuevos o primera vez <b>${num(cuenta(x => !!fbsNuevo(x)))}</b>`, 'Era nuevo en el área ese mes, o era su primer show')
-    + `<span class="nchip fijo" title="El promedio de las evaluaciones de la lista">Promedio <b>${prom != null ? prom.toFixed(2).replace('.', ',') : '—'}</b></span></div>`;
+    + chip('3', `<i class="pto" style="background:#dc2626"></i>Rojo <b>${num(col('3'))}</b>`, 'Promedio en rojo') + '</div>';
   if (!l.length) { cont.innerHTML = chips + '<div class="empty">' + (todas.length ? 'Nada con ese filtro.' : 'Todavía no hay feedbacks.') + '</div>'; return; }
-  const vista = l.slice(0, fbsPagina * FBS_POR_PAGINA);
-  cont.innerHTML = chips + `<div class="fbv-tabla hi-tabla fbx-tabla"><table><thead><tr><th style="width:96px">Fecha</th><th style="width:220px">Persona</th><th>Feedback</th><th style="width:120px">Resultado</th></tr></thead><tbody>`
-    + vista.map(x => {
+  // Por mes, plegados (con una búsqueda o un mes elegido, abiertos); cada mes muestra de a ${FBS_POR_PAGINA}.
+  const porMes = new Map(); l.forEach(x => { const m = x.fecha.slice(0, 7); if (!porMes.has(m)) porMes.set(m, []); porMes.get(m).push(x); });
+  const todoAbierto = !!(hiNorm(document.getElementById('fbsSrch').value) || document.getElementById('fbsMes').value);
+  const fila = x => {
       const nv = fbsNuevo(x);
       return `<tr onclick="${x.p ? `openFbHistory('${x.p.id}')` : ''}" title="${x.p ? 'Ver todos sus feedbacks' : ''}"><td class="fbx-fecha">${fechaDMA(x.fecha)}</td>
         <td><div class="fbv-nom">${x.p ? eN(x.p.nombre) : 'Persona borrada'}</div>${nv ? `<span class="sv-nuevo-panel fbx-nv">${nv}</span>` : ''}</td>
         <td class="fbx-cuerpo">${fbCuerpoHTML(x.f, x.conv)}</td>
         <td>${fbResultadoHTML(x.f)}</td></tr>`;
-    }).join('') + '</tbody></table></div>'
-    + (l.length > vista.length ? `<div style="text-align:center;margin-top:12px"><button class="btn btn-sec btn-sm" onclick="fbsPagina++;renderFeedbacksSec()">Mostrar ${Math.min(FBS_POR_PAGINA, l.length - vista.length)} más (quedan ${l.length - vista.length})</button></div>` : '');
+    };
+  cont.innerHTML = chips + [...porMes.entries()].map(([m, xs]) => {
+    const abierto = todoAbierto || fbsMesesAbiertos.has(m), boton = hiMesBoton('fbs', m, abierto, xs.length.toLocaleString('es-AR') + ' feedback' + (xs.length === 1 ? '' : 's'));
+    if (!abierto) return boton;
+    const cuantos = (fbsMesPag[m] || 1) * FBS_POR_PAGINA, vista = xs.slice(0, cuantos);
+    return boton + `<div class="fbv-tabla hi-tabla fbx-tabla hi-mes-cuerpo"><table><thead><tr><th style="width:96px">Fecha</th><th style="width:220px">Persona</th><th>Feedback</th><th style="width:120px">Resultado</th></tr></thead><tbody>`
+      + vista.map(fila).join('') + '</tbody></table></div>'
+      + (xs.length > vista.length ? `<div style="text-align:center;margin:-4px 0 14px"><button class="btn btn-sec btn-sm" onclick="fbsMesPag['${m}']=(fbsMesPag['${m}']||1)+1;renderFeedbacksSec()">Mostrar ${Math.min(FBS_POR_PAGINA, xs.length - vista.length)} más (quedan ${xs.length - vista.length})</button></div>` : '');
+  }).join('');
 }
 // 24-nov: "Falta feedback". Los nuevos (o primera vez) de cada show que todavía no tienen el feedback de ese show: a los
 // nuevos es obligatorio (Mercedes). Por defecto, los últimos 60 días; con un mes elegido, ese mes.
