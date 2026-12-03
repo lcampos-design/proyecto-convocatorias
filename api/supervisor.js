@@ -11,17 +11,49 @@
 // Antes esto se intentaba desde el panel con la clave pública, así que nunca
 // funcionó; y la contraseña que generaba era al azar y no se mostraba en
 // ningún lado, de modo que ni el admin ni el supervisor la sabían.
-import { randomInt } from 'crypto';
+import { randomInt, createHmac, timingSafeEqual } from 'crypto';
 import { armarMail } from './_lib/mail-sbs.js';
 
 const SITIO = 'https://convocatorias.show-bs.com';
 // El mail para poner la contraseña (3-dic): un link de Supabase para elegirla (vuelve a /admin, que ya se usa para
 // "Olvidé mi contraseña"), con el diseño de los mails de SBS, desde la casilla de Externos.
-async function mandarAcceso(servicio, email, nombre, conArena) {
-  const r = await fetch(`${SB_URL}/auth/v1/admin/generate_link`, { method: 'POST', headers: conServicio(servicio), body: JSON.stringify({ type: 'recovery', email, redirect_to: SITIO + '/admin' }) });
+// El link de Supabase dura una hora y sirve una vez (3-dic: un coordinador lo abrió más tarde y le quedó el ingreso común,
+// "te tira directo a que completes con una"). Por eso el botón del mail viene acá, firmado y por 7 días: cada vez que se
+// toca se arma uno de Supabase nuevo y se sigue a él. Deja de servir cuando la persona ya eligió su contraseña.
+const DIAS_ACCESO = 7;
+const firmaAcceso = (clave, p) => createHmac('sha256', clave).update('acceso|' + p).digest('base64url').slice(0, 32);
+export function linkAcceso(servicio, email, ahora = Date.now()) {
+  const p = Buffer.from(JSON.stringify({ e: email, t: ahora, x: ahora + DIAS_ACCESO * 864e5 })).toString('base64url');
+  return SITIO + '/api/supervisor?acceso=' + p + '.' + firmaAcceso(servicio, p);
+}
+async function abrirAcceso(servicio, valor, res) {
+  const ir = destino => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Location', destino); return res.status(302).end(); };
+  const volver = motivo => ir(SITIO + '/admin#acceso=' + motivo);
+  const [p, f] = String(valor || '').split('.');
+  let d = null;
+  try {
+    const bien = firmaAcceso(servicio, p || '');
+    if (p && f && f.length === bien.length && timingSafeEqual(Buffer.from(f), Buffer.from(bien))) d = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
+  } catch (_) {}
+  if (!d || !d.e) return volver('invalido');
+  if (!(Number(d.x) > Date.now())) return volver('vencido');
+  // Si ya eligió su contraseña después de este mail (la guarda el panel en sus datos), el link ya no sirve.
+  try {
+    const fp = await fetch(`${SB_URL}/rest/v1/user_profiles?email=eq.${encodeURIComponent(d.e)}&select=id`, { headers: conServicio(servicio) });
+    const id = ((await fp.json().catch(() => [])) || [])[0]?.id;
+    if (id) {
+      const u = await (await fetch(`${SB_URL}/auth/v1/admin/users/${id}`, { headers: conServicio(servicio) })).json().catch(() => ({}));
+      if ((Number(((u && u.user_metadata) || {}).clave_elegida) || 0) > Number(d.t)) return volver('usado');
+    }
+  } catch (_) {}
+  const r = await fetch(`${SB_URL}/auth/v1/admin/generate_link`, { method: 'POST', headers: conServicio(servicio), body: JSON.stringify({ type: 'recovery', email: d.e, redirect_to: SITIO + '/admin' }) });
   const j = await r.json().catch(() => ({}));
   const link = j.action_link || (j.properties && j.properties.action_link);
-  if (!r.ok || !link) return { ok: false, error: 'No se pudo armar el link para la contraseña' };
+  return r.ok && link ? ir(link) : volver('error');
+}
+
+async function mandarAcceso(servicio, email, nombre, conArena) {
+  const link = linkAcceso(servicio, email);
   const resend = process.env.RESEND_API_KEY || '';
   if (!resend) return { ok: false, error: 'Falta configurar RESEND_API_KEY en Vercel' };
   const pila = String(nombre || '').trim().split(/\s+/)[0] || '', sitio = SITIO.replace('https://', '');
@@ -32,7 +64,7 @@ async function mandarAcceso(servicio, email, nombre, conArena) {
       // Las cuentas de gerencia (3-dic: todos los usuarios propios de Externos): también el Centro de Control del Arena.
       .concat(conArena ? ['Con el mismo usuario entrás también al Centro de Control del Arena, en ' + sitio + '/arena: los shows en vivo y sus informes.'] : []),
     boton: 'Elegir mi contraseña', link, copiar: true,
-    pie: 'El link vence en una hora. Si venció, pedile a Recursos Humanos que te lo vuelvan a mandar.'
+    pie: 'El link sirve por ' + DIAS_ACCESO + ' días, hasta que elijas tu contraseña. Si venció, pedile a Recursos Humanos que te lo vuelvan a mandar.'
   });
   const env = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { 'Authorization': `Bearer ${resend}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: 'convocatorias.externos@show-bs.com', to: [email], subject: conArena ? 'Tu acceso a Eventos externos y al Centro de Control · SBS' : 'Tu acceso a Eventos externos · SBS', html: mail.html, text: mail.text }) });
@@ -140,6 +172,11 @@ const conServicio = clave => ({
 });
 
 export default async function handler(req, res) {
+  // El botón del mail de acceso (sin sesión: lo abre la persona desde su mail).
+  if (req.method === 'GET') {
+    const q = req.query || {}, valor = q.acceso || (String(req.url || '').match(/[?&]acceso=([^&#]+)/) || [])[1], servicio = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    if (valor && servicio) return abrirAcceso(servicio, decodeURIComponent(String(valor)), res);
+  }
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PUT') {
     res.setHeader('Allow', 'POST, PUT, DELETE');
     return res.status(405).json({ error: 'Método no permitido' });

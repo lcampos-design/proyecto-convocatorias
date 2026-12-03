@@ -3680,6 +3680,8 @@ const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rbW1pZnl6bGlpaW1tdGx6ZXFvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMjM0MTAsImV4cCI6MjA5NjY5OTQxMH0.QU5JBRH_rbTzUu12oeWmCDmJv6B3UUVKPA5HyeuuzSg';
 // ════════════════════════════════════════════════
 
+// La dirección con que se abrió (antes de que la biblioteca la lea y la limpie): el link del mail para elegir la contraseña.
+const HASH_INICIAL = location.hash || '';
 const sb = supabase.createClient(SB_URL, SB_KEY);
 // Áreas: España se suma a Movistar Arena y Externos. Lo que no es España se muestra igual que antes.
 // El área se guardó desde varios lados —el formulario público, importaciones,
@@ -3812,7 +3814,7 @@ async function initAuth() {
   });
   // Supabase deja el tipo en el fragmento de la dirección (#...&type=recovery).
   // Se guarda antes de mostrar nada, porque la biblioteca lo limpia al leerlo.
-  const vieneDeRecupero = /[#&]type=recovery/.test(location.hash || '');
+  const vieneDeRecupero = /[#&]type=recovery/.test(location.hash || '') || /[#&]type=recovery/.test(HASH_INICIAL);
   const { data: { session } } = await sb.auth.getSession();
   // Un usuario de la app (no del panel) que viene del mail para elegir su contraseña (3-dic): la elige acá y sigue a su
   // app (antes, el panel lo mandaba a la app sin dejarlo elegirla).
@@ -3833,7 +3835,19 @@ async function initAuth() {
       setTimeout(() => { openClave(); toast('Elegí tu contraseña nueva'); }, 400);
     }
   }
-  else showLogin();
+  else {
+    showLogin();
+    // El link del mail vencido o ya usado (3-dic): antes quedaba el ingreso común, sin decir nada.
+    const aviso = avisoDelLink(HASH_INICIAL);
+    if (aviso) { history.replaceState(null, '', location.pathname); const err = document.getElementById('loginErr'); err.style.color = ''; err.textContent = aviso; err.style.display = 'block'; }
+  }
+}
+function avisoDelLink(h) {
+  h = String(h || '');
+  if (/[#&]acceso=usado/.test(h)) return 'Ya elegiste tu contraseña: entrá con tu mail y esa contraseña (en /externos o en /arena). Si no te la acordás, escribí tu mail acá y tocá «Olvidé mi contraseña».';
+  if (/[#&]acceso=vencido/.test(h) || /[#&]error_code=otp_expired/.test(h) || /[#&]error=access_denied/.test(h)) return 'El link para elegir tu contraseña venció o ya se usó. Escribí tu mail acá y tocá «Olvidé mi contraseña» para que te llegue otro, o pedile a Recursos Humanos que te lo vuelvan a mandar.';
+  if (/[#&]acceso=(invalido|error)/.test(h) || /[#&]error_description=/.test(h)) return 'No se pudo abrir el link para elegir tu contraseña. Escribí tu mail acá y tocá «Olvidé mi contraseña», o pedile a Recursos Humanos que te lo vuelvan a mandar.';
+  return '';
 }
 
 function showLogin() {
@@ -3987,7 +4001,8 @@ async function guardarClave() {
   const btn = document.getElementById('claveBtn');
   btn.disabled = true; btn.textContent = 'Guardando...';
   try {
-    const { error } = await sb.auth.updateUser({ password: a });
+    // Cuándo la eligió (3-dic): el link del mail de acceso deja de servir después de eso.
+    const { error } = await sb.auth.updateUser({ password: a, data: { clave_elegida: Date.now() } });
     if (error) throw error;
     closeM('mClave');
     toast('Contraseña cambiada');
