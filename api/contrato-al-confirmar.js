@@ -72,8 +72,13 @@ async function quienLlama(req) {
     const ru = await fetch(`${SB_URL}/auth/v1/user`, { headers: { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY } });
     if (!ru.ok) return null;
     const user = await ru.json();
-    let rp = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${encodeURIComponent(user.id)}&select=rol,zona`, { headers: { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY } });
-    if (!rp.ok) rp = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${encodeURIComponent(user.id)}&select=rol`, { headers: { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY } });
+    // La ficha se lee con la clave de servidor (3-dic): con el token del usuario, la base no le deja leer la suya a las
+    // cuentas de la app (supervisores, gerencia) y quedaban sin rol: el presente de la app nunca mandaba el contrato (403).
+    // Quién es lo dice el token (verificado arriba con /auth/v1/user); acá sólo se busca su rol y su zona.
+    const srv = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const hdr = srv ? { 'Authorization': `Bearer ${srv}`, 'apikey': srv } : { 'Authorization': `Bearer ${token}`, 'apikey': SB_ANON_KEY };
+    let rp = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${encodeURIComponent(user.id)}&select=rol,zona`, { headers: hdr });
+    if (!rp.ok) rp = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${encodeURIComponent(user.id)}&select=rol`, { headers: hdr });
     const perfil = rp.ok ? await rp.json() : [];
     const f = Array.isArray(perfil) && perfil[0] ? perfil[0] : {};
     return { id: user.id, rol: f.rol || null, zona: f.zona || null };
