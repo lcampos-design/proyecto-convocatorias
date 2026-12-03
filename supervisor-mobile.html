@@ -162,6 +162,8 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .person-meta{font:400 11px var(--inc-fuente);color:var(--gris);margin-top:2px}
 /* El semáforo de cada persona: verde, dorado o rojo (los mismos tonos de la gravedad para medio y grave). */
 .eq-area{margin:0 0 12px}
+.sv-fb-libre{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 16px;padding:14px 16px;border-radius:14px;border:1px solid var(--linea);background:var(--tarjeta);color:var(--tinta);text-align:left;cursor:pointer;font:400 13px var(--inc-fuente)}
+.sv-fb-libre>span:first-child{flex:1;display:flex;flex-direction:column;gap:2px}.sv-fb-libre b{font-weight:600;font-size:14.5px}.sv-fb-libre small{color:var(--tinta-2);font-size:12px}
 .sv-mi-clave{background:none;border:0;padding:4px 0 0;font:500 12px var(--inc-fuente);color:var(--tinta-2);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .sv-clave-bg{position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 .sv-clave{width:100%;max-width:360px;background:var(--bloque);color:var(--tinta);border:1px solid var(--linea);border-radius:16px;padding:20px}
@@ -477,6 +479,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
   </div>
   <div class="wrap">
     <div class="titulo"><h1 class="sec-t"><span class="mano">Tus</span>shows</h1><div class="titulo-s" id="homeSubtitle">Supervisor</div><button type="button" class="sv-mi-clave" id="svMiClave" hidden onclick="svCambiarClave()">Cambiar mi contraseña</button></div>
+    <button type="button" class="sv-fb-libre" id="svFbLibreBtn" hidden onclick="svAbrirFbLibre()"><span><b>Dar feedback a cualquier persona</b><small>Buscala por su nombre, aunque no esté en el evento</small></span><span class="chevron">›</span></button>
     <div id="homeContent" style="min-height:40vh">
       <div class="empty-state"><div class="empty-title">Cargando...</div></div>
     </div>
@@ -578,6 +581,26 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <div class="titulo"><h1 class="sec-t" id="convScreenTitle"><span class="mano">Equipo</span>y feedback</h1><div class="titulo-s" id="convScreenSub"></div></div>
     <button class="fb-send" style="margin-top:0" id="convListaBtn" onclick="openLista()">Pasar lista</button>
     <div id="convPersonList"></div>
+  </div>
+</div>
+
+<!-- Feedback a cualquiera (3-dic): los usuarios personales buscan a cualquier persona de la nómina (feedback-libre.sql) -->
+<div id="screenFbLibre" class="screen">
+  <div class="app-bar">
+    <div class="app-bar-inner">
+      <button class="back-btn" onclick="goHome()" aria-label="Volver">←</button>
+      <img class="sv-logo" src="logo-sbs-calado.png" alt="SBS">
+      <div class="sv-marca"><div class="sv-rot"><b>AX</b> · <span class="sv-mano">Sala en vivo</span></div><div class="app-bar-title">Show Business Solutions</div><div class="app-bar-sub">Hands on everything</div></div>
+      <div class="sv-acc"><button class="logout-btn sv-tema" onclick="svAbrirTemas(event)" title="Tema: claro u oscuro" aria-label="Tema: automático, claro u oscuro" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg><span>Tema</span></button></div>
+    </div>
+    <div class="tema-menu" role="menu" aria-label="Tema" hidden></div>
+  </div>
+  <div class="wrap">
+    <div class="titulo"><h1 class="sec-t"><span class="mano">Feedback</span>a cualquiera</h1><div class="titulo-s">Buscá a la persona por su nombre: aunque no esté en el evento.</div></div>
+    <input class="l-in" id="fbLibreQ" type="search" autocomplete="off" placeholder="Nombre o apellido (al menos 3 letras)" oninput="svFbLibreBuscar()">
+    <label class="lbl" for="fbLibreEv" style="margin-top:12px">¿De qué evento? (opcional)</label>
+    <select class="l-in" id="fbLibreEv"></select>
+    <div id="fbLibreLista" style="margin-top:14px"></div>
   </div>
 </div>
 
@@ -939,6 +962,10 @@ async function loadData() {
     try { const { data: z, error: zErr } = await sb.rpc('sup_mi_zona'); if (!zErr && z && SV_ZONAS[z]) svZona = z; } catch (_) {}
     if (svZona) { currentUserName = (svSinSector(svZona) ? '' : 'Supervisor ') + SV_ZONAS[svZona]; document.getElementById('homeSubtitle').textContent = 'Cuenta de ' + SV_ZONAS[svZona]; }
     { const b = document.getElementById('svMiClave'); if (b) b.hidden = !!svZona; }
+    // Feedback a cualquiera: sólo los usuarios personales de Externos (sin feedback-libre.sql, la función no está: no se ve).
+    svFbLibreOk = false;
+    if (SV_APP_EXT && !svZona) { try { const r = await sb.rpc('sup_puede_feedback_libre'); svFbLibreOk = !!(r && !r.error && r.data === true); } catch (_) {} }
+    { const b = document.getElementById('svFbLibreBtn'); if (b) b.hidden = !svFbLibreOk; }
     // Cada cuenta, en su app: una de la otra área no entra acá; se le dice por dónde (cada link tiene su sesión).
     if (svZona && svEsExt(svZona) !== SV_APP_EXT) { await svCuentaDeLaOtraApp(svEsExt(svZona)); setLoad(false); return; }
 
@@ -1458,9 +1485,48 @@ function renderEquipo(c) {
 }
 
 function goHome() { showScreen('screenHome'); renderHome(); }
+// ── Feedback a cualquiera (3-dic) ──
+var svFbLibreOk = false, svFbLibre = null, svFbLibreT = null, svFbLibreRes = [];
+function svAbrirFbLibre() {
+  document.getElementById('fbLibreQ').value = ''; document.getElementById('fbLibreLista').innerHTML = '';
+  // Sus eventos, para atarlo a uno si quiere (el de hoy primero).
+  const hoy = svHoyISO(), evs = convs.slice().sort((a, b) => Math.abs(new Date((svFechaDe(a) || hoy) + 'T12:00') - new Date(hoy + 'T12:00')) - Math.abs(new Date((svFechaDe(b) || hoy) + 'T12:00') - new Date(hoy + 'T12:00')));
+  document.getElementById('fbLibreEv').innerHTML = '<option value="">Sin evento</option>' + evs.map(c => '<option value="' + esc(c.id) + '">' + esc(String(c.nombre || '').split(' — ')[0]) + (svFechaDe(c) ? ' · ' + esc(fmtFecha(svFechaDe(c))) : '') + '</option>').join('');
+  showScreen('screenFbLibre');
+  setTimeout(() => document.getElementById('fbLibreQ').focus(), 60);
+}
+function svFbLibreBuscar() {
+  clearTimeout(svFbLibreT);
+  const q = document.getElementById('fbLibreQ').value.trim(), cont = document.getElementById('fbLibreLista');
+  if (q.length < 3) { cont.innerHTML = ''; return; }
+  cont.innerHTML = '<div class="empty-state"><div class="empty-title">Buscando…</div></div>';
+  svFbLibreT = setTimeout(async () => {
+    let r = null; try { r = await sb.rpc('sup_buscar_personas', { p_q: q }); } catch (_) {}
+    if (document.getElementById('fbLibreQ').value.trim() !== q) return;
+    svFbLibreRes = svConNom((r && !r.error && r.data) || []);
+    cont.innerHTML = svFbLibreRes.length ? '<div class="persona-lista">' + svFbLibreRes.map(p => {
+      const ini = String(p.nombre || '').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase(), sem = p.semaforo || 0;
+      return '<div class="person-row" onclick="svElegirFbLibre(\'' + esc(p.id) + '\')"><div class="person-avatar">' + esc(ini) + '</div><div style="flex:1;min-width:0"><div class="person-name">' + esc(p.nombre) + '</div><div class="person-meta">' + esc(areaNombre(p.area)) + '</div></div>'
+        + '<span class="sem sem-' + sem + '"' + (sem ? '' : ' title="Sin evaluar"') + '>' + (sem || '–') + '</span><span class="chevron">›</span></div>';
+    }).join('') + '</div>' : '<div class="empty-state"><div class="empty-title">Nadie con ese nombre</div></div>';
+  }, 300);
+}
+function svElegirFbLibre(id) {
+  const p = svFbLibreRes.find(x => x.id === id); if (!p) return;
+  svFbLibre = p;
+  fbPersonId = p.id; fbConvId = document.getElementById('fbLibreEv').value || null; fbValores = {};
+  document.getElementById('fbPersonName').textContent = p.nombre || '';
+  document.getElementById('fbSub').textContent = 'Puntuá del 1 al 5 en cada cosa. El color sale solo.';
+  const ta = document.getElementById('fbComentario'); ta.value = ''; ta.placeholder = 'Comentario (opcional)...';
+  document.getElementById('fbSendBtn').disabled = true;
+  renderFbCriterios();
+  document.getElementById('fbPrevSection').style.display = 'none';
+  document.getElementById('fbSheet').classList.remove('hidden');
+}
 
 // ── Feedback sheet ──
 function openFbSheet(personaId, convId) {
+  svFbLibre = null;
   fbPersonId = personaId; fbConvId = convId; fbValores = {};
   const p = people.find(x => x.id === personaId);
   document.getElementById('fbPersonName').textContent = p?.nombre || '';
@@ -1484,7 +1550,7 @@ function openFbSheet(personaId, convId) {
   document.getElementById('fbSheet').classList.remove('hidden');
   setTimeout(() => document.getElementById('fbComentario').blur(), 10);
 }
-function closeFbSheet() { document.getElementById('fbSheet').classList.add('hidden'); }
+function closeFbSheet() { document.getElementById('fbSheet').classList.add('hidden'); svFbLibre = null; }
 
 // Los mismos cuatro criterios que usa el panel. Si cambian allá, cambian acá.
 const FB_CRITERIOS = [
@@ -1560,12 +1626,18 @@ async function sendFeedback() {
       p_presencia: soloComentario ? null : fbValores.presencia, p_iniciativa: soloComentario ? null : fbValores.iniciativa,
       p_comentario: comentario || null
     };
-    let { data, error } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null }, args));
-    // Sin historial-feedback.sql, la de antes (sin fecha y siempre con los cuatro).
-    if (error && !soloComentario) ({ data, error } = await sb.rpc('sup_feedback', args));
+    let data, error;
+    if (svFbLibre) ({ data, error } = await sb.rpc('sup_feedback_libre', { p_persona_id: fbPersonId, p_conv_id: fbConvId, p_actitud: fbValores.actitud, p_consignas: fbValores.consignas, p_presencia: fbValores.presencia, p_iniciativa: fbValores.iniciativa, p_comentario: comentario || null }));
+    else {
+      ({ data, error } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null }, args)));
+      // Sin historial-feedback.sql, la de antes (sin fecha y siempre con los cuatro).
+      if (error && !soloComentario) ({ data, error } = await sb.rpc('sup_feedback', args));
+    }
     if (error) throw error;
     if (!data || !data.ok) { toast(data && data.error ? data.error : 'No se pudo guardar'); btn.disabled = false; btn.textContent = textoBtn; return; }
+    const libre = svFbLibre;
     closeFbSheet();
+    if (libre) { toast('✓ Feedback guardado: ' + libre.nombre); return; }
     await openConv(currentConvId);
     toast(soloComentario ? '✓ Comentario guardado' : '✓ Feedback guardado');
   } catch (err) { toast('Error al guardar'); btn.disabled = false; btn.textContent = textoBtn; }
