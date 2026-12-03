@@ -54,7 +54,9 @@ export function nucleo(v) {
   if (d.length === 7 || d.length === 8) return d.replace(/^0+/, '');
   return d;
 }
-const areaDe = conv => String((conv && conv.area) || '').toLowerCase().startsWith('ext') ? 'externos' : 'arena';
+// Los servicios fijos (2-dic: Campo de Polo, Colón Fábrica, Mafalda Inmersivo) van como Externos: casilla, lugar y la P.
+const FIJOS = ['campo_polo', 'colon_fabrica', 'mafalda_inmersivo'];
+const areaDe = conv => { const a = String((conv && conv.area) || '').toLowerCase(); return a.startsWith('ext') || FIJOS.includes(a) ? 'externos' : 'arena'; };
 
 // ── Turnos de acreditaciones ──
 export const ORIGEN_TURNO = 'turno';
