@@ -162,6 +162,8 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .person-meta{font:400 11px var(--inc-fuente);color:var(--gris);margin-top:2px}
 /* El semáforo de cada persona: verde, dorado o rojo (los mismos tonos de la gravedad para medio y grave). */
 .eq-area{margin:0 0 12px}
+.pl-ct-btn{margin-left:6px;padding:2px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:600 11.5px var(--inc-fuente);cursor:pointer}
+.sv-ct-faltan{margin:0 0 12px}
 .sv-fb-libre{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 16px;padding:14px 16px;border-radius:14px;border:1px solid var(--linea);background:var(--tarjeta);color:var(--tinta);text-align:left;cursor:pointer;font:400 13px var(--inc-fuente)}
 .sv-fb-libre[hidden]{display:none}
 .sv-fb-libre>span:first-child{flex:1;display:flex;flex-direction:column;gap:2px}.sv-fb-libre b{font-weight:600;font-size:14.5px}.sv-fb-libre small{color:var(--tinta-2);font-size:12px}
@@ -1667,16 +1669,17 @@ let lista = [], listaSlotId = null, listaDia = '';
 // Los contratos de la lista (Externos, 2-dic): por día y nombre, como los devuelve sup_contratos_show; y lo que no salió
 // al tocar Presente (sin monto, sin mail…), por persona y jornada.
 let svListaCt = {}, svListaCtErr = {};
+var svCtListo = false;
 async function svCargarCtLista() {
   const convId = currentConvId, r = await svCargarContratos(convId); if (convId !== currentConvId) return;
-  svListaCt = {};
+  svListaCt = {}; svCtListo = !!(r && r.ok);
   if (r && r.ok) (r.fechas || []).forEach(f => (f.personas || []).forEach(p => { svListaCt[(f.fecha || '') + '|' + svCtClave(p.nombre)] = p; }));
 }
 function svCtDeFila(x, sl) {
   const err = svListaCtErr[listaSlotId + '|' + x.post_id];
   if (err) return '<div class="pl-ct mal">Contrato: ' + esc(err) + '</div>';
   const p = sl && svListaCt[(sl.fecha || '') + '|' + svCtClave(x.nombre)];
-  if (!p) return '';
+  if (!p) return (x.presentes || {})[listaSlotId] === 'presente' && svCtListo ? '<div class="pl-ct mal">Sin contrato todavía <button type="button" class="pl-ct-btn" onclick="svReintentarCt(\'' + esc(x.post_id) + '\')">Mandarlo</button></div>' : '';
   if (p.estado === 'firmado') return '<div class="pl-ct ok">Contrato firmado</div>';
   if (p.vence && new Date(p.vence) < new Date()) return '<div class="pl-ct mal">Contrato: venció el link</div>';
   if (p.estado === 'visto') return '<div class="pl-ct ok">Contrato enviado · lo abrió</div>';
@@ -1757,9 +1760,11 @@ function renderLista() {
       </div>
     </div>`;
   };
-  body.innerHTML = grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector')
+  const faltan = SV_APP_EXT ? svFaltanCt().length : 0;
+  const btnFaltan = faltan ? '<button type="button" class="fb-send sv-ct-faltan" id="svCtFaltanBtn" onclick="svMandarFaltan()">Mandar los contratos que faltan (' + faltan + ')</button>' : '';
+  body.innerHTML = btnFaltan + (grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector')
     ? grupos.map(g => { const v = g.l.filter(x => marca(x) === 'presente').length; return `<div class="lista-area"><span>${esc(g.n)}</span><span>${v} de ${g.l.length} presentes</span></div>` + g.l.map(fila).join(''); }).join('')
-    : filas.map(fila).join('');
+    : filas.map(fila).join(''));
 }
 
 async function marcar(postId, valor) {
@@ -1778,7 +1783,23 @@ async function marcar(postId, valor) {
   const c = convs.find(z => z.id === currentConvId), sl = c && slotsDe(c).find(s => s.id === slot);
   if (sl && (sl.nombre || SV_APP_EXT) && (nuevo === 'presente' || actual === 'presente')) svContratoTurno(postId, slot, x.nombre, !sl.nombre);
 }
-async function svContratoTurno(postId, slotId, quien, sinGrilla) {
+function svFaltanCt() {
+  const c = convs.find(z => z.id === currentConvId), sl = c && svSlotDeLista(c); if (!sl || !svCtListo) return [];
+  return svEnLista(c).filter(x => (x.presentes || {})[listaSlotId] === 'presente' && !svListaCt[(sl.fecha || '') + '|' + svCtClave(x.nombre)]);
+}
+async function svReintentarCt(postId) {
+  const c = convs.find(z => z.id === currentConvId), sl = c && svSlotDeLista(c), x = lista.find(p => p.post_id === postId); if (!sl || !x) return;
+  await svContratoTurno(postId, listaSlotId, x.nombre, !sl.nombre);
+}
+async function svMandarFaltan() {
+  const c = convs.find(z => z.id === currentConvId), sl = c && svSlotDeLista(c), l = svFaltanCt(); if (!sl || !l.length) return;
+  const b = document.getElementById('svCtFaltanBtn'); if (b) { b.disabled = true; b.textContent = 'Mandando…'; }
+  for (const x of l) { await svContratoTurno(x.post_id, listaSlotId, x.nombre, !sl.nombre, true); await new Promise(ok => setTimeout(ok, 500)); }
+  await svCargarCtLista(); renderLista();
+  const quedan = svFaltanCt().length;
+  toast(quedan ? 'Quedan ' + quedan + ' sin contrato: el motivo está en cada uno' : '✓ Salieron los contratos que faltaban');
+}
+async function svContratoTurno(postId, slotId, quien, sinGrilla, enTanda) {
   const k = slotId + '|' + postId, t = svTurnoDe(currentConvId), por = t ? svNom(t.nombre + ' ' + t.apellido) : (svZona ? '' : currentUserName);   // sin cuenta de zona (Gonza, Ana): su nombre
   let msj = '';
   try {
@@ -1786,8 +1807,12 @@ async function svContratoTurno(postId, slotId, quien, sinGrilla) {
     // Quién marcó el presente (la cuenta la sabe el servidor; el nombre es el que pusieron al entrar): queda asentado.
     const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token }, body: JSON.stringify({ accion: 'turno', post: postId, turno: slotId, por }) });
     const d = await r.json().catch(() => ({}));
-    if (r.status === 401 || r.status === 403) return;
-    if (d.enviado) toast('Le salió el contrato de ese día a ' + quien);
+    if (r.status === 401) msj = 'no salió: volvé a entrar a la app';
+    else if (r.status === 403) msj = 'no salió: esta cuenta no tiene permiso para mandar contratos de este evento (avisale a RR. HH.)';
+    else if (!r.ok && !d.error) msj = 'no salió (el servidor contestó ' + r.status + '; avisale a RR. HH.)';
+    else if (!r.ok && /Falta|No se pudo/.test(String(d.error || ''))) msj = 'no salió: ' + String(d.error).slice(0, 120) + ' (avisale a RR. HH.)';
+    if (msj) {}
+    else if (d.enviado) toast('Le salió el contrato de ese día a ' + quien);
     else if (d.porGoogle) toast('Le sale el contrato de ese día a ' + quien + ' (Hotmail/Outlook: en unos minutos)');
     else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien);
     else if (d.firmado) toast(quien + ' ya había firmado el contrato de ese día: queda');
@@ -1796,8 +1821,8 @@ async function svContratoTurno(postId, slotId, quien, sinGrilla) {
     else if (d.error === 'sin_mail') msj = 'no salió, no tiene mail (avisale a RR. HH.)';
     else if (d.error) msj = 'no salió (avisale a RR. HH.)';
   } catch (_) { msj = 'no salió, sin conexión (volvé a tocar Presente)'; }
-  if (msj) { svListaCtErr[k] = msj; toast(quien + ': el contrato ' + msj); } else delete svListaCtErr[k];
-  if (SV_APP_EXT) { await svCargarCtLista(); renderLista(); }
+  if (msj) { svListaCtErr[k] = msj; if (!enTanda) toast(quien + ': el contrato ' + msj); } else delete svListaCtErr[k];
+  if (SV_APP_EXT && !enTanda) { await svCargarCtLista(); renderLista(); }
 }
 
 // ── INCIDENCIAS: catálogo, semáforo y plano ─────────────────────
