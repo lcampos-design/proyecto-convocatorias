@@ -1858,6 +1858,10 @@ tr:hover td{background:#f9f9fb}
 .g-tel{font-size:11.5px;font-weight:600;color:#15803d;text-decoration:underline;text-underline-offset:2px;margin-left:4px;white-space:nowrap}
 .g-tel.sin{color:#9ca3af;text-decoration:none;font-weight:500}
 .cuit-falta{font-size:12.5px;line-height:1.45;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;margin-bottom:12px}
+.rc-ayuda{font-size:12.5px;color:var(--r-muted,#52525b);margin-bottom:12px}
+.rc-fila{border:1px solid var(--r-line,#e4e4e7);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.rc-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rc-cab b{font-size:13.5px}.rc-cab span{font-size:12px;color:var(--r-muted,#71717a);flex:1}
+.rc-txt{font-size:12.5px;line-height:1.5;color:#3f3f46;margin-top:6px;white-space:pre-wrap;max-height:120px;overflow:auto}
 .g-copiar{border:1px solid var(--r-line);background:#fff;border-radius:6px;font:inherit;font-size:10.5px;padding:1px 6px;margin-left:4px;cursor:pointer;color:#52525b}
 
 </style>
@@ -2157,6 +2161,7 @@ tr:hover td{background:#f9f9fb}
           <div class="nom-mas-menu acc-menu" id="detMasMenu">
         <div class="acc-g">Antes del evento</div>
         <button type="button" class="acc-it" id="btnPublicada" onclick="cerrarDetMas();togglePublicada(currentConvId)"><i class="ic ic-globo"></i><span><b>Publicar</b><span>Que aparezca en la página para anotarse</span></span></button>
+        <button type="button" class="acc-it" onclick="cerrarDetMas();openRespConv()"><i class="ic ic-sobre"></i><span><b>Respuestas por mail</b><span>Los que contestaron el mail de confirmación: marcá quién dijo que no y quién confirmó</span></span></button>
         <button type="button" class="acc-it" style="display:none" onclick="cerrarDetMas();openBulkMailConv()"><i class="ic ic-doc"></i><span><b>Contratos a todos</b><span>Manda la confirmación con el contrato a los aprobados que todavía no lo tienen</span></span></button>
         <div class="acc-g">Para el día del evento</div>
         <button type="button" class="acc-it" onclick="cerrarDetMas();exportPresentes()"><i class="ic ic-bajar"></i><span><b>Excel para supervisores</b><span>Una hoja por fecha con quién va a cada sector (sin mail ni CBU)</span></span></button>
@@ -20526,6 +20531,64 @@ function toggleResp(id) {
   renderRespuestas();
 }
 
+// ── Respuestas por mail de una convocatoria (3-dic: el mail de Pop Fest salió sin los botones y la gente contestó por
+// mail): las respuestas de la sección Respuestas de los que están en el evento, con lo que dijeron, para marcar "No viene"
+// o "Confirmó". Lo que parece un "no" o un "sí" viene elegido; se revisa y se toca Guardar.
+const RESP_NO = /\b(no\s+(puedo|podr[eé]|podria|podría|voy\s+a\s+(poder|ir|estar|asistir)|asistir[eé]|estar[eé]|llego|me\s+es\s+posible|confirmo|estoy\s+disponible)|lamentablemente|imposibilit|me\s+bajo|declino|surgi[oó]\s+un\s+imprevisto)/i;
+const RESP_SI = /\b(confirmo|confirmado|confirmada|ah[ií]\s+estar[eé]|all[ií]\s+estar[eé]|cuenten\s+conmigo|voy\s+a\s+estar|s[ií],?\s+(puedo|voy|confirmo|asisto)|asistir[eé]|perfecto|de\s+acuerdo)\b/i;
+let respConv = [];
+function respDeConv(c) {
+  const desde = Date.now() - 30 * 864e5;
+  const ps = posts.filter(x => x.convId === c.id);
+  const porMail = new Map();
+  ps.forEach(x => { const m = String(getPersonaEmail(x) || '').trim().toLowerCase(); if (m) { const l = porMail.get(m) || []; l.push(x); porMail.set(m, l); } });
+  return respuestas.filter(r => porMail.has(String(r.from_email || '').trim().toLowerCase()) && (!r.received_at || Date.parse(r.received_at) >= desde))
+    .map(r => {
+      // Sólo lo que escribió (sin el mail original citado, que dice "si no podés asistir…" y confundiría).
+      const txt = String(r.body || r.snippet || '').split(/\n\s*(?:(?:El|On)\s[^\n]{0,160}(?:escribi[oó]|wrote)|De:\s|From:\s|-{2,}\s*(?:Mensaje original|Original Message)|_{5,})/i)[0]
+        .split('\n').filter(l => !/^\s*>/.test(l)).join('\n').trim();
+      const post = porMail.get(String(r.from_email).trim().toLowerCase())[0];
+      const dice = RESP_NO.test(txt) ? 'no' : RESP_SI.test(txt) ? 'si' : '';
+      return { r, post, txt, dice };
+    })
+    .sort((a, b) => String(b.r.received_at || '').localeCompare(String(a.r.received_at || '')));
+}
+function openRespConv() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  respConv = respDeConv(c);
+  let m = document.getElementById('mRespConv');
+  if (!m) {
+    m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mRespConv'; m.style.display = 'none';
+    m.addEventListener('click', ev => { if (ev.target === m) closeM('mRespConv'); });
+    m.innerHTML = '<div class="modal" style="max-width:860px"><div class="modal-title"><span id="rcTit">Respuestas por mail</span><button class="mclose" onclick="closeM(\'mRespConv\')">✕</button></div><div id="rcBody"></div>'
+      + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mRespConv\')">Cerrar</button><button class="btn btn-primary" id="rcGuardar" onclick="guardarRespConv()">Guardar</button></div></div>';
+    document.body.appendChild(m);
+  }
+  document.getElementById('rcTit').textContent = 'Respuestas por mail · ' + String(c.nombre || '').split(' — ')[0];
+  const est = x => x.estado === 'rechazado' ? (x.confirmacion === 'no' ? 'No viene' : 'Rechazado') : x.estado === 'confirmado' ? 'Confirmó' : x.estado === 'aprobado' ? 'Aprobado, sin confirmar' : x.estado || '';
+  document.getElementById('rcBody').innerHTML = !respConv.length
+    ? '<div class="empty">Nadie del evento contestó el mail (en los últimos 30 días). Si alguien respondió desde otro mail, no se puede cruzar: marcalo a mano en el puesto.</div>'
+    : '<div class="rc-ayuda">Lo que parece un «no» o un «sí» ya viene elegido: revisá el texto y tocá Guardar. «No viene» la saca del cupo; «Confirmó» la deja confirmada.</div>'
+      + respConv.map((x, i) => '<div class="rc-fila"><div class="rc-cab"><b>' + eN(x.post.nombre) + '</b><span>' + e(est(x.post)) + (x.r.received_at ? ' · ' + e(new Date(x.r.received_at).toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : '') + '</span>'
+        + '<select class="filt" data-i="' + i + '"><option value="">Dejar como está</option><option value="no"' + (x.dice === 'no' ? ' selected' : '') + '>No viene</option><option value="si"' + (x.dice === 'si' ? ' selected' : '') + '>Confirmó</option></select></div>'
+        + '<div class="rc-txt">' + e(x.txt.slice(0, 600) || '(sin texto)') + '</div></div>').join('');
+  showM('mRespConv');
+}
+async function guardarRespConv() {
+  const sel = [...document.querySelectorAll('#rcBody select[data-i]')].map(s => ({ x: respConv[+s.dataset.i], v: s.value })).filter(z => z.v);
+  if (!sel.length) { closeM('mRespConv'); return; }
+  const btn = document.getElementById('rcGuardar'); btn.disabled = true;
+  let no = 0, si = 0, mal = 0;
+  for (const { x, v } of sel) {
+    const p = x.post, ahora = new Date().toISOString();
+    const cambios = v === 'no' ? { estado: 'rechazado', confirmacion: 'no', confirmacion_at: ahora } : { estado: 'confirmado', confirmacion: 'si', confirmacion_at: ahora };
+    try { await sbUpdate('postulaciones', p.id, cambios); Object.assign(p, cambios); if (v === 'no') no++; else si++; } catch (_) { mal++; }
+    if (!x.r.leido) { try { await sbUpdate('respuestas', x.r.id, { leido: true }); x.r.leido = true; } catch (_) {} }
+  }
+  btn.disabled = false; closeM('mRespConv');
+  try { renderGestList(); renderPuestos(); renderDetStats(); refreshRespBadge(); } catch (_) {}
+  toast([no && no + ' marcad' + (no === 1 ? 'o' : 'os') + ' «No viene»', si && si + ' «Confirmó»', mal && mal + ' no se guardaron'].filter(Boolean).join(' · ') || 'Sin cambios');
+}
 function refreshRespBadge() {
   const cnt = respuestas.filter(r => !r.leido).length;
   const b = document.getElementById('respNavBadge');
