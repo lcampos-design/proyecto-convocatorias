@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Tu contraseña — Show Business Solutions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fff;color:#1a1a1a;font-size:15px;min-height:100vh;position:relative}
+button,input{font-family:inherit}
+/* Como las confirmaciones: sobre blanco, la marca en gris suave, la barra negra finita con el logo. */
+.sbs-bg{position:fixed;inset:0;z-index:0;pointer-events:none;background:url('fondo-sbs.jpg') center/cover no-repeat;opacity:.07;filter:grayscale(1)}
+.page-header{background:#0f1117;padding:10px 20px;display:flex;align-items:center;justify-content:center;gap:10px;position:relative;z-index:1}
+.page-logo{width:30px;height:30px;display:block}
+.page-title{font-size:15px;font-weight:600;color:#fff;letter-spacing:-.2px}
+.wrap{max-width:440px;margin:28px auto 60px;padding:0 16px;position:relative;z-index:1}
+.card{background:rgba(255,255,255,.97);border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.04);padding:26px 22px}
+.t{font-size:19px;font-weight:700;color:#111}
+.sub{font-size:13px;color:#6b7280;margin-top:4px;line-height:1.5}
+.mail{font-weight:600;color:#111}
+.campo{margin-top:16px}
+.campo label{display:block;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#6b7280;margin-bottom:6px}
+.caja{position:relative}
+.caja input{width:100%;padding:12px 44px 12px 14px;border:1.5px solid #e5e7eb;border-radius:10px;font-size:15px;outline:none;background:#fff;color:#111}
+.caja input:focus{border-color:#111}
+.ojo{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;padding:6px;cursor:pointer;color:#6b7280;display:flex}
+.aviso{font-size:13px;color:#b91c1c;margin-top:10px;min-height:18px}
+.btn{display:block;width:100%;margin-top:14px;padding:13px 12px;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;border:1.5px solid #111;background:#111;color:#fff;text-align:center;text-decoration:none}
+.btn.sec{background:#fff;color:#111}
+.btn:disabled{opacity:.5;cursor:default}
+.center{color:#4b5563;line-height:1.6;text-align:center}
+.listo{width:46px;height:46px;border-radius:50%;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 12px}
+.note{font-size:12px;color:#9ca3af;margin-top:16px;text-align:center;line-height:1.5}
+.pie-rrhh{position:relative;z-index:1;text-align:center;font-size:11px;color:#9ca3af;margin-top:-28px;padding:0 16px 28px}
+</style>
+</head>
+<body>
+<div class="sbs-bg"></div>
+<div class="page-header">
+  <img class="page-logo" src="logo-sbs-blanco.png" alt="SBS">
+  <div class="page-title">Tu contraseña</div>
+</div>
+<div class="wrap"><div class="card" id="content"><div class="center">Cargando…</div></div></div>
+<footer class="pie-rrhh">Proyecto llevado a cabo por la Gerencia de RR. HH.</footer>
+<script>
+// El botón del mail de acceso (3-dic): la persona elige acá su contraseña, sin links de un solo uso. El link trae
+// ?acceso=<datos>.<firma>; la API lo valida, dice de quién es y guarda la contraseña (api/supervisor.js).
+const ACCESO = new URLSearchParams(location.search).get('acceso') || '';
+const el = document.getElementById('content');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const OJO = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+let datos = null;
+function verClave(b) { const i = b.parentNode.querySelector('input'), ver = i.type === 'password'; i.type = ver ? 'text' : 'password'; b.setAttribute('aria-label', ver ? 'Ocultar contraseña' : 'Mostrar contraseña'); b.innerHTML = ver ? OJO.replace('</svg>', '<path d="M3 3l18 18"/></svg>') : OJO; }
+// Adónde entra: la app de Eventos externos y, si es de la gerencia, también el Centro de Control del Arena.
+function botones(rol) {
+  return '<a class="btn" href="/externos?clave=lista">Entrar a Eventos externos</a>'
+    + (rol === 'gerencia' ? '<a class="btn sec" href="/arena">Entrar al Centro de Control del Arena</a>' : '');
+}
+function pintarMal(motivo) {
+  const t = motivo === 'usado' ? 'Ya elegiste tu contraseña' : motivo === 'vencido' ? 'El link venció' : 'Este link no sirve';
+  const s = motivo === 'usado' ? 'Entrá con tu mail y esa contraseña. Si no te la acordás, pedile a Recursos Humanos que te vuelvan a mandar el mail.'
+    : motivo === 'vencido' ? 'El link dura ' + 7 + ' días. Pedile a Recursos Humanos que te lo vuelvan a mandar.'
+    : 'Pedile a Recursos Humanos que te vuelvan a mandar el mail de acceso.';
+  el.innerHTML = '<div class="t">' + t + '</div><div class="sub">' + s + '</div>' + (motivo === 'usado' ? botones(datos && datos.rol) : '');
+}
+function pintarForm() {
+  const pila = String(datos.nombre || '').trim().split(/\s+/)[0];
+  el.innerHTML = '<div class="t">' + (pila ? 'Hola ' + esc(pila) : 'Hola') + '</div>'
+    + '<div class="sub">Elegí tu contraseña para <span class="mail">' + esc(datos.email) + '</span>. Después entrás con ese mail y esta contraseña.</div>'
+    + '<div class="campo"><label for="c1">Contraseña nueva</label><div class="caja"><input id="c1" type="password" autocomplete="new-password" minlength="6"><button type="button" class="ojo" onclick="verClave(this)" aria-label="Mostrar contraseña">' + OJO + '</button></div></div>'
+    + '<div class="campo"><label for="c2">Repetila</label><div class="caja"><input id="c2" type="password" autocomplete="new-password" onkeydown="if(event.key===\'Enter\')guardar()"><button type="button" class="ojo" onclick="verClave(this)" aria-label="Mostrar contraseña">' + OJO + '</button></div></div>'
+    + '<div class="aviso" id="aviso"></div>'
+    + '<button class="btn" id="btnG" onclick="guardar()">Guardar mi contraseña</button>'
+    + '<div class="note">Al menos 6 caracteres.</div>';
+  setTimeout(() => { const i = document.getElementById('c1'); if (i) i.focus(); }, 50);
+}
+async function guardar() {
+  const a = document.getElementById('c1').value, b = document.getElementById('c2').value, av = document.getElementById('aviso'), bt = document.getElementById('btnG');
+  if (a.length < 6) { av.textContent = 'Tiene que tener al menos 6 caracteres'; return; }
+  if (a !== b) { av.textContent = 'Las dos no coinciden'; return; }
+  av.textContent = ''; bt.disabled = true; bt.textContent = 'Guardando…';
+  try {
+    const r = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acceso: ACCESO, clave: a }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.ok) {
+      el.innerHTML = '<div class="listo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>'
+        + '<div class="t" style="text-align:center">Listo, ya tenés tu contraseña</div><div class="sub" style="text-align:center">Entrá con <span class="mail">' + esc(d.email || datos.email) + '</span> y la contraseña que elegiste.</div>' + botones(d.rol || datos.rol);
+      return;
+    }
+    if (d.motivo) { pintarMal(d.motivo); return; }
+    av.textContent = d.error || 'No se pudo guardar: probá de nuevo';
+  } catch (_) { av.textContent = 'Sin conexión: probá de nuevo'; }
+  bt.disabled = false; bt.textContent = 'Guardar mi contraseña';
+}
+(async () => {
+  if (!ACCESO) { pintarMal('invalido'); return; }
+  try {
+    const r = await fetch('/api/supervisor?datos=1&acceso=' + encodeURIComponent(ACCESO), { cache: 'no-store' });
+    datos = await r.json();
+  } catch (_) { el.innerHTML = '<div class="center">Sin conexión. Recargá la página.</div>'; return; }
+  if (datos && datos.ok) pintarForm(); else pintarMal(datos && datos.motivo);
+})();
+</script>
+</body>
+</html>
