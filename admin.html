@@ -1857,6 +1857,7 @@ tr:hover td{background:#f9f9fb}
 .g-falta{display:inline-block;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:4px;font-size:10px;padding:1px 6px;font-weight:600;margin-left:2px}
 .g-tel{font-size:11.5px;font-weight:600;color:#15803d;text-decoration:underline;text-underline-offset:2px;margin-left:4px;white-space:nowrap}
 .g-tel.sin{color:#9ca3af;text-decoration:none;font-weight:500}
+.cuit-falta{font-size:12.5px;line-height:1.45;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;margin-bottom:12px}
 .g-copiar{border:1px solid var(--r-line);background:#fff;border-radius:6px;font:inherit;font-size:10.5px;padding:1px 6px;margin-left:4px;cursor:pointer;color:#52525b}
 
 </style>
@@ -3398,6 +3399,7 @@ tr:hover td{background:#f9f9fb}
   <div class="modal" style="max-width:580px">
     <div class="modal-title"><span><i class="ic ic-sobre"></i> Enviar confirmación</span><button class="mclose" onclick="closeM('mMailConf')">✕</button></div>
     <div id="mMailStep1">
+      <div class="cuit-falta" id="mMailSinCuit" style="display:none"></div>
       <div style="font-size:13px;color:#374151;margin-bottom:16px">¿Desde qué correo querés enviar la confirmación?</div>
       <div style="display:flex;gap:12px;margin-bottom:8px">
         <button class="btn btn-sec" style="flex:1;padding:14px;font-size:13px" onclick="prepMailTemplate('movistar')">
@@ -3476,6 +3478,7 @@ tr:hover td{background:#f9f9fb}
   <div class="modal" style="max-width:600px">
     <div class="modal-title"><span><i class="ic ic-sobre"></i> Envío masivo de confirmación</span><button class="mclose" onclick="closeM('mBulkMail')">✕</button></div>
     <div id="bmStep1">
+      <div class="cuit-falta" id="bmSinCuit" style="display:none"></div>
       <div style="font-size:13px;color:#374151;margin-bottom:16px">¿Desde qué correo querés enviar?</div>
       <div style="display:flex;gap:12px">
         <button class="btn btn-sec" style="flex:1;padding:14px;font-size:13px" onclick="prepBulkTemplate('movistar')">
@@ -14598,19 +14601,19 @@ function openMailModalFromPost(postId) {
   const sol = solDePost(post);
   const email = persona?.email || sol?.email;
   if (!email) { toast('No encontramos email para esta persona'); return; }
-  if (sol) {
-    openMailModal(sol.id);
-  } else {
-    mailSolId = '__post__' + postId;
-    // El puesto sale de la propia postulación: sin esto el contrato salía con
-    // "tareas de ." y el mail con el sector vacío.
-    const convPost = convs.find(c => c.id === post.convId);
-    const puestoNom = (convPost?.puestos || []).find(pu => pu.id === post.puestoId)?.nombre || '';
-    window._tempMailData = { email, nombre: post.nombre, conv_id: post.convId, puesto_nombre: puestoNom, cuit: String(post.cuit || persona?.cuit || '').replace(/\D/g, ''), personaId: post.personaId || persona?.id || null };
-    document.getElementById('mMailStep1').style.display = 'block';
-    document.getElementById('mMailStep2').style.display = 'none';
-    showM('mMailConf');
-  }
+  // Siempre con los datos de esta postulación (3-dic): antes, si la persona tenía una inscripción, el mail salía con los
+  // de la inscripción (su convocatoria y su puesto de interés): el botón de confirmar podía apuntar a otra convocatoria
+  // o no salir, y el contrato quedaba sin la postulación.
+  mailSolId = '__post__' + postId;
+  // El puesto sale de la propia postulación: sin esto el contrato salía con
+  // "tareas de ." y el mail con el sector vacío.
+  const convPost = convs.find(c => c.id === post.convId);
+  const puestoNom = (convPost?.puestos || []).find(pu => pu.id === post.puestoId)?.nombre || '';
+  window._tempMailData = { email, nombre: post.nombre, conv_id: post.convId, puesto_nombre: puestoNom, cuit: cuitDePost(post) || String((sol && sol.cuit) || '').replace(/\D/g, ''), personaId: post.personaId || persona?.id || null };
+  avisoSinCuit('mMailSinCuit', window._tempMailData.cuit ? [] : [post.nombre]);
+  document.getElementById('mMailStep1').style.display = 'block';
+  document.getElementById('mMailStep2').style.display = 'none';
+  showM('mMailConf');
 }
 
 // Firma como imagen, una por cada área. Los archivos van en la carpeta /firmas.
@@ -14632,6 +14635,7 @@ const CONFIRM_BTNS_ON = true;
 
 function openMailModal(solId) {
   mailSolId = solId;
+  { const s = solicitudes.find(x => x.id === solId); avisoSinCuit('mMailSinCuit', s && !String(s.cuit || '').replace(/\D/g, '') ? [s.nombre] : []); }
   document.getElementById('mMailStep1').style.display = 'block';
   document.getElementById('mMailStep2').style.display = 'none';
   showM('mMailConf');
@@ -15151,11 +15155,17 @@ async function sendConfirmationMail() {
 // El CUIL de una postulación para los botones de Confirmo / No puedo (3-dic): el de la fila o, si no lo tiene (los que
 // se sumaron con «Agregar personas» o desde la Disponibilidad), el de su ficha o su inscripción. Sin CUIL el mail salía sin
 // los botones (el envío de a uno ya lo buscaba en la ficha; el masivo, no).
+// Si a alguien le llegaría el mail sin los botones (no tiene CUIL en ningún lado), se avisa en la ventana antes de mandar.
+function avisoSinCuit(id, nombres) {
+  const el = document.getElementById(id); if (!el) return;
+  el.style.display = nombres.length ? '' : 'none';
+  el.textContent = nombres.length ? 'Sin CUIL cargado (le' + (nombres.length === 1 ? '' : 's') + ' llega el mail sin los botones de confirmar): ' + nombres.slice(0, 8).join(', ') + (nombres.length > 8 ? ' y ' + (nombres.length - 8) + ' más' : '') + '. Cargale' + (nombres.length === 1 ? '' : 's') + ' el CUIL en la nómina antes de mandar.' : '';
+}
 function cuitDePost(post) {
   const per = post && post.personaId ? personaPorId(post.personaId) : null;
   const mail = String((per && per.email) || '').trim().toLowerCase();
   const porMail = mail ? (solicitudes || []).find(s => String(s.email || '').trim().toLowerCase() === mail && s.cuit) : null;
-  return String((post && post.cuit) || (per && per.cuit) || ((per ? solicitudDe(per) : null) || {}).cuit || (porMail && porMail.cuit) || '').replace(/\D/g, '');
+  return String((post && post.cuit) || (per && per.cuit) || ((per ? solicitudDe(per) : null) || {}).cuit || (porMail && porMail.cuit) || (solDePost(post) || {}).cuit || '').replace(/\D/g, '');
 }
 // ── ENVÍO MASIVO DE CONFIRMACIÓN (a los seleccionados) ──
 let bulkMailRecipients = [], bmFromArea = null, bmSinEmail = 0;
@@ -15173,6 +15183,7 @@ function openBulkMail(recordatorio) {
     else bmSinEmail++;
   });
   if (!bulkMailRecipients.length) { toast('Ninguno de los seleccionados tiene email cargado'); return; }
+  avisoSinCuit('bmSinCuit', bulkMailRecipients.filter(r => !r.cuit).map(r => r.nombre));
   document.getElementById('bmStep1').style.display = 'block';
   document.getElementById('bmStep2').style.display = 'none';
   showM('mBulkMail');
