@@ -19925,7 +19925,7 @@ function renderSupExt() {
   }).join('');
   cont.innerHTML = acceso + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Cuentas</b><div style="display:flex;gap:8px;flex-wrap:wrap">'
     + (cuentas.length ? '<button class="btn btn-primary btn-sm" onclick="claveZonasExtTodas()" title="Al terminar un evento: las saca de todos los celulares y les pone contraseñas nuevas, para pasarle a los del próximo">Terminó el evento: cerrar sesiones y contraseñas nuevas</button>' : '')
-    + (cuentas.length && zonaClaves && cuentas.some(p => zonaClaves[p.zona]) ? '<button class="btn btn-sec btn-sm" onclick="copiarAccesosExt()" title="Usuarios y contraseñas, para mandar por WhatsApp">Copiar accesos</button>' : '')
+    + (cuentas.length ? '<button class="btn btn-sec btn-sm" onclick="copiarAccesosExt()" title="El link de la app y el usuario y la contraseña de cada cuenta, en un solo texto para pegar en WhatsApp">Copiar todos los accesos</button>' : '')
     + (faltan.length ? '<button class="btn btn-primary btn-sm" onclick="crearZonas(null, true)">' + (faltan.length === SUP_EXT.length ? 'Crear las ' + SUP_EXT.length + ' cuentas' : 'Crear las que faltan (' + faltan.length + ')') + '</button>' : '') + '</div></div>'
     + '<div class="zonas-grid">' + tarjetas + '</div>'
     + '</div>';
@@ -20073,10 +20073,25 @@ async function extReenviarAcceso(id) {
     toast(r.ok ? 'Le volvió a llegar el mail a ' + (p.nombre || p.email) : (d.error || 'No salió el mail'));
   } catch (err) { toast('No salió el mail'); }
 }
-function copiarAccesosExt() {
-  const lista = EXT_CON_CORPORATIVO().map(([z]) => z).filter(z => userProfiles.some(p => p.zona === z) && zonaClaves && zonaClaves[z]).map(z => ({ zona: z, password: zonaClaves[z].clave }));
-  if (!lista.length) { toast('Todavía no hay contraseñas guardadas: ponéselas con "Cambiar contraseña"'); return; }
-  mostrarClavesZonas(lista, 'Accesos de las cuentas de Eventos externos', true, true);
+// Todos los accesos de Externos en un toque (3-dic, Thomas: "para copiar y pegar todos, así no voy uno por uno"): se
+// copia al instante y se muestra. La que no tenga la contraseña guardada lo dice (se le pone con «Cerrar sesiones y
+// cambiar contraseña»).
+async function copiarAccesosExt() {
+  if (zonaClaves === null) { try { await cargarClavesZonas(); } catch (_) {} }
+  const cuentas = EXT_CON_CORPORATIVO().map(([z]) => z).filter(z => userProfiles.some(p => p.zona === z));
+  if (!cuentas.length) { toast('Todavía no hay cuentas de Eventos externos'); return; }
+  const clave = z => zonaClaves && zonaClaves[z] && zonaClaves[z].clave;
+  const sinClave = cuentas.filter(z => !clave(z));
+  zonasClaveTexto = 'Eventos externos · app para supervisores:\n' + location.origin + APP_EXTERNOS + '\n\n'
+    + cuentas.map(z => zonaNombre(z) + '\nUsuario: ' + usuarioDeZona(z) + '\nContraseña: ' + (clave(z) || '(pedila a RR. HH.)')).join('\n\n')
+    + '\n\nAl entrar a cada evento, cada uno pone su nombre y apellido y elige su área' + (cuentas.includes('corporativo_externos') ? ' (Corporativo no: es para mirar todo)' : '') + '. La misma cuenta se puede usar en varios celulares a la vez.';
+  document.getElementById('zonasClaveTitulo').textContent = 'Accesos de Eventos externos';
+  document.getElementById('zonasClaveTexto').value = zonasClaveTexto;
+  const aviso = document.getElementById('zonasClaveAviso');
+  if (aviso) aviso.textContent = sinClave.length ? 'Sin la contraseña guardada: ' + sinClave.map(zonaNombre).join(', ') + '. Ponésela con «Cerrar sesiones y cambiar contraseña» y volvé a copiar.' : 'Ya está copiado: pegalo en el WhatsApp.';
+  showM('mZonasClave');
+  const ok = await copiarAlPortapapeles(zonasClaveTexto);
+  toast(ok ? 'Copiados los accesos de las ' + cuentas.length + ' cuentas: pegalos en el WhatsApp' : 'No se pudo copiar solo: tocá «Copiar» en la ventana');
 }
 async function extCopiarLinkApp() { const ok = await copiarAlPortapapeles(location.origin + APP_EXTERNOS); toast(ok ? 'Link de la app copiado' : 'No se pudo copiar: ' + location.origin + APP_EXTERNOS); }
 function renderZonasCuentas() {
