@@ -161,6 +161,7 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .person-name{font:600 14px var(--inc-fuente);color:var(--tinta)}
 .person-meta{font:400 11px var(--inc-fuente);color:var(--gris);margin-top:2px}
 /* El semáforo de cada persona: verde, dorado o rojo (los mismos tonos de la gravedad para medio y grave). */
+.eq-area{margin:0 0 12px}
 .sv-mi-clave{background:none;border:0;padding:4px 0 0;font:500 12px var(--inc-fuente);color:var(--tinta-2);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .sv-clave-bg{position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 .sv-clave{width:100%;max-width:360px;background:var(--bloque);color:var(--tinta);border:1px solid var(--linea);border-radius:16px;padding:20px}
@@ -1401,8 +1402,21 @@ async function openConv(convId) {
   if (error) ({ data, error } = await sb.rpc('sup_equipo', { p_conv_id: convId }));
   people = svConNom((!error && data) || []);
   svEqDia = dia;
+  // En Externos, Feedback también abre en el área que eligió al entrar (3-dic): el área de cada uno sale de la lista
+  // de Presentismo (la de feedback no la trae).
+  svEqConArea = false; svEqArea = '';
+  if (SV_APP_EXT && (c.puestos || []).length > 1) {
+    try {
+      const r = await sb.rpc('sup_lista', { p_conv_id: convId });
+      const m = new Map(((r && !r.error && r.data) || []).map(x => [x.persona_id, x.puesto_id]));
+      people.forEach(p => { p.puesto_id = m.get(p.id) || ''; });
+      svEqConArea = m.size > 0;
+    } catch (_) {}
+    const tA = svTurnoDe(convId); if (svEqConArea && tA && tA.area && c.puestos.some(p => p.id === tA.area)) svEqArea = tA.area;
+  }
   renderEquipo(c);
 }
+var svEqArea = '', svEqConArea = false;
 // El feedback de esta cuenta para el día abierto (los de antes del 22-nov no tienen fecha: cuentan en cualquier día).
 var svEqDia = '';
 function svFbDelDia(p) { return (p.mis_feedbacks || []).filter(f => !f.fecha || !svEqDia || f.fecha === svEqDia); }
@@ -1412,6 +1426,10 @@ function svQueEs(p) { return !svConTrayectoria() ? '' : p.primera_vez ? 'Primera
 // ya vinieron, opcional, y si pasó algo alcanza con un comentario.
 function renderEquipo(c) {
   const cont = document.getElementById('convPersonList');
+  const selArea = svEqConArea ? '<select class="lista-sector eq-area" aria-label="Área" onchange="svEqArea = this.value; renderEquipo(convs.find(x => x.id === currentConvId))"><option value="">Todas las áreas</option>'
+    + (c.puestos || []).map(p => '<option value="' + esc(p.id) + '"' + (p.id === svEqArea ? ' selected' : '') + '>' + esc(p.nombre) + '</option>').join('') + '</select>' : '';
+  const gente = svEqConArea && svEqArea ? people.filter(p => p.puesto_id === svEqArea) : people;
+  if (svEqConArea && !gente.length && people.length) { cont.innerHTML = selArea + '<div class="persona-lista"><div class="empty-state"><div class="empty-title">Nadie en esta área</div></div></div>'; return; }
   if (!people.length) { cont.innerHTML = `<div class="persona-lista"><div class="empty-state"><div class="empty-title">Sin personas asignadas</div></div></div>`; return; }
   const fila = p => {
     const sem = p.semaforo || 0, mios = svFbDelDia(p), otros = (p.feedbacks_dia || 0) - mios.length, que = svQueEs(p);
@@ -1430,12 +1448,12 @@ function renderEquipo(c) {
       <span class="chevron">›</span>
     </div>`;
   };
-  if (!svConTrayectoria()) { cont.innerHTML = '<div class="persona-lista">' + people.map(fila).join('') + '</div>'; return; }
+  if (!svConTrayectoria()) { cont.innerHTML = selArea + '<div class="persona-lista">' + gente.map(fila).join('') + '</div>'; return; }
   // Primero los nuevos (los de primera vez arriba); después los que ya vinieron.
-  const nuevos = people.filter(p => p.nuevo).sort((a, b) => (b.primera_vez ? 1 : 0) - (a.primera_vez ? 1 : 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
-  const resto = people.filter(p => !p.nuevo);
+  const nuevos = gente.filter(p => p.nuevo).sort((a, b) => (b.primera_vez ? 1 : 0) - (a.primera_vez ? 1 : 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  const resto = gente.filter(p => !p.nuevo);
   const hechos = nuevos.filter(p => svFbDelDia(p).length || (p.feedbacks_dia || 0) > 0).length;
-  cont.innerHTML = (nuevos.length ? `<div class="eq-grupo"><span>Nuevos · <b>feedback obligatorio</b></span><span><b>${hechos} de ${nuevos.length}</b> con feedback</span></div><div class="persona-lista">${nuevos.map(fila).join('')}</div>` : '')
+  cont.innerHTML = selArea + (nuevos.length ? `<div class="eq-grupo"><span>Nuevos · <b>feedback obligatorio</b></span><span><b>${hechos} de ${nuevos.length}</b> con feedback</span></div><div class="persona-lista">${nuevos.map(fila).join('')}</div>` : '')
     + (resto.length ? `<div class="eq-grupo"><span>Ya vinieron · <b>opcional</b></span><span>si pasó algo, un comentario</span></div><div class="persona-lista">${resto.map(fila).join('')}</div>` : '');
 }
 
