@@ -616,7 +616,7 @@ textarea.fi{height:64px;resize:vertical}
 .cand-st-sel.pendiente{background:#fef3c7;color:#92400e}.cand-st-sel.contactado{background:#e0f2fe;color:#0369a1}
 .cand-st-sel.confirmado{background:#d1fae5;color:#065f46}.cand-st-sel.no_asiste{background:#fee2e2;color:#991b1b}
 .sem{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;font-size:10px;font-weight:700;cursor:pointer;margin-left:3px;vertical-align:middle;border:none;flex-shrink:0}
-.sem-1{background:#d1fae5;color:#065f46}.sem-2{background:#fef3c7;color:#92400e}.sem-3{background:#fee2e2;color:#991b1b}
+.sem-1{background:#d1fae5;color:#065f46}.sem-2{background:#fef3c7;color:#92400e}.sem-3{background:#fee2e2;color:#991b1b}.sem-0{background:#f4f4f5;color:#a1a1aa}
 .out-badge{display:inline-flex;align-items:center;gap:2px;background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 5px;font-weight:600;cursor:pointer;margin-left:3px;vertical-align:middle;border:none}
 .out-badge:hover{background:#fecaca}
 .fb-item{padding:10px 0;border-bottom:1px solid #f3f4f6;font-size:13px}
@@ -1023,6 +1023,7 @@ tr:hover td{background:#fafafa}
 .sem-1{background:var(--ok-sv);color:var(--ok);border-color:color-mix(in srgb,var(--ok) 25%,transparent)}
 .sem-2{background:var(--espera-sv);color:var(--espera);border-color:color-mix(in srgb,var(--espera) 25%,transparent)}
 .sem-3{background:var(--alerta-sv);color:var(--alerta);border-color:color-mix(in srgb,var(--alerta) 25%,transparent)}
+.sem-0{background:var(--r-bg,#f4f4f5);color:#a1a1aa;border-color:var(--r-line,#e4e4e7)}
 
 /* ── Etiquetas en versalita ───────────────────────────────── */
 .stat-label,th,.puestos-sec-title,.section-title,.cv-viewer-label,.fg label{font-variant-caps:normal}
@@ -4961,7 +4962,7 @@ function nomApply() {
     if (posF === '_sin' && posicionesDe(p).length) return false;
     if (posF && posF.startsWith('probar:')) { if (!aProbarDe(p).includes(posF.slice(7))) return false; }
     else if (posF && posF !== '_sin' && !posicionesDe(p).includes(posF)) return false;
-    if (/^[123]$/.test(semF) && String(p.semaforo || 1) !== semF) return false;
+    if (/^[123]$/.test(semF) && String(semDe(p)) !== semF) return false;
     if (fbDe) { const r = fbDe.get(p.id); if (semF === 'con' && !r) return false; if (semF === 'sin' && r) return false; if (semF === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
     if (ocupoF) { const oc = ocupadosVista(p).map(x => x.nombre); if (ocupoF === '_nunca' ? oc.length : !oc.includes(ocupoF)) return false; }
     if (rotF) { const r = checkRotacion(p.id); if (rotF === 'rot' && !r.excede) return false; if (rotF === 'libre' && r.excede) return false; }
@@ -5034,7 +5035,22 @@ function nomStats() {
 function nomChip(v) { const sel = document.getElementById('nomSemFilter'); if (!sel) return; sel.value = sel.value === v ? '' : v; nomFilter(); }
 // El nombre abre la ficha (la del CV si tiene algo que mostrar; si no, la de editar).
 function nomAbrirFicha(id) { const p = personaPorId(id); if (!p) return; if (p.cv || solicitudDe(p) || cuantosFb(p.id)) viewCv(id); else openEditPerson(id); }
+// 3-dic, Thomas: "hay gente que tiene un 1 y no tiene feedback": el 1 salía por defecto (sin semáforo contaba como verde).
+let semEvIdx = null;
+function conEvaluaciones() {
+  if (semEvIdx && semEvIdx.f === feedbacks && semEvIdx.n === feedbacks.length) return semEvIdx.s;
+  const s = new Set(); feedbacks.forEach(f => { if (f.puntaje != null || promedioFb(f) != null) s.add(f.persona_id); });
+  semEvIdx = { f: feedbacks, n: feedbacks.length, s }; return s;
+}
+function semDe(p) {
+  if (!p) return 0;
+  if (conEvaluaciones().has(p.id)) return p.semaforo || calcSemaforo(p.id);
+  return p.semaforo === 2 || p.semaforo === 3 ? p.semaforo : 0;
+}
+// El circulito: con número y color, o "–" gris si nunca la evaluaron.
+const semTxt = s => s ? String(s) : '–';
 function nomSemTitulo(p, sem) {
+  if (!sem) return 'Sin evaluar: todavía no tiene feedback. Clic para ponerle un semáforo a mano.';
   const k = cuantosFb(p.id), pr = k ? promedioDe(p.id) : null;
   return 'Semáforo ' + sem + (k ? ' · ' + k + ' feedback' + (k === 1 ? '' : 's') + (pr != null ? ' · promedio ' + pr.toFixed(2) : '') : ' · sin feedback') + '. Clic para cambiarlo.';
 }
@@ -5228,7 +5244,7 @@ function renderNomTable() {
     tbody.innerHTML = `<tr><td colspan="8"><div class="empty">${people.length === 0 ? 'Todavía no hay personas.' : otro ? e(otro) : 'Sin resultados para este filtro.'}</div></td></tr>`; return;
   }
   tbody.innerHTML = sl.map(p => {
-    const sem = p.semaforo || 1;
+    const sem = semDe(p);
     const rot = checkRotacion(p.id);
     const aus = checkAusencia(p);
     const rowBg = p.out_flag ? 'background:#fff7f7' : aus.penalizado ? 'background:#fff7f7' : rot.excede ? 'background:#fffbeb' : '';
@@ -5236,7 +5252,7 @@ function renderNomTable() {
 <td><input type="checkbox" class="cb rcb" data-id="${p.id}" onchange="checkNomBulk()"></td>
 <td class="cn">
   <div class="cn-linea"><button class="cn-nom" onclick="nomAbrirFicha('${p.id}')" title="Abrir la ficha">${eN(p.nombre)}</button>
-  <button class="sem sem-${sem}" onclick="openSemModal('${p.id}')" title="${e(nomSemTitulo(p, sem))}">${sem}</button>
+  <button class="sem sem-${sem}" onclick="openSemModal('${p.id}')" title="${e(nomSemTitulo(p, sem))}">${semTxt(sem)}</button>
   <button class="rec-star${p.recomendado ? ' on' : ''}" onclick="toggleRecomendado('${p.id}',event)" title="${p.recomendado ? 'Está en Recomendados. Clic para sacarla.' : 'Ponerla en Recomendados, para tenerla a mano al convocar.'}">★</button>
   ${p.out_flag ? `<button class="out-badge" onclick="openOutModal('${p.id}')" title="${e(p.out_nota||p.out_categoria||'')}"><i class="ic ic-prohibido"></i> ${nomAreaTab === 'out' && p.out_categoria ? e(frase(p.out_categoria)) : 'OUT'}</button>` : ''}
   ${rot.excede ? `<span class="rot-badge" title="${rot.count} eventos en ${rotacionConfig.dias_periodo} días">⚠ Rot.</span>` : ''}
@@ -12564,7 +12580,7 @@ function tgElegirRender(desdeBusca) {
   const pasaNomina = p => {
     if (!hayNom) return true;
     if (p.sinNomina) return false;
-    if (/^[123]$/.test(nf.sem) && String(p.semaforo || 1) !== nf.sem) return false;
+    if (/^[123]$/.test(nf.sem) && String(semDe(p)) !== nf.sem) return false;
     if (fbDe) { const r = fbDe.get(p.id); if (nf.sem === 'con' && !r) return false; if (nf.sem === 'sin' && r) return false; if (nf.sem === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
     if (nf.int && !puestosDeSol(puestoDePersona(p)).includes(nf.int)) return false;
     if (nf.ocu) { const oc = ocupadosVista(p).map(z => z.nombre); if (nf.ocu === '_nunca' ? oc.length : !oc.includes(nf.ocu)) return false; }
@@ -14161,7 +14177,7 @@ function masivaFiltrados() {
     if (af && x.area !== af) return false;
     if (sf && x.estado !== sf) return false;
     if (q && !x.nombre.toLowerCase().includes(q)) return false;
-    if (/^[123]$/.test(semF) && String(x.semaforo || 1) !== semF) return false;
+    if (/^[123]$/.test(semF) && String(semDe(x)) !== semF) return false;
     if (fbDe) { const r = fbDe.get(x.id); if (semF === 'con' && !r) return false; if (semF === 'sin' && r) return false; if (semF === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
     if (intF && !puestosDeSol(puestoDePersona(x)).includes(intF)) return false;
     if (ocuF) { const oc = ocupadosVista(x).map(z => z.nombre); if (ocuF === '_nunca' ? oc.length : !oc.includes(ocuF)) return false; }
@@ -17497,9 +17513,9 @@ function openReporte() {
       html += `<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:#fafafa"><th style="padding:6px 10px;text-align:left;color:#9ca3af;font-weight:600;text-transform:uppercase;font-size:10px;border-bottom:1px solid #e5e7eb">Nombre</th><th style="padding:6px 10px;text-align:left;color:#9ca3af;font-weight:600;text-transform:uppercase;font-size:10px;border-bottom:1px solid #e5e7eb">Área</th><th style="padding:6px 10px;text-align:left;color:#9ca3af;font-weight:600;text-transform:uppercase;font-size:10px;border-bottom:1px solid #e5e7eb">Estado</th><th style="padding:6px 10px;text-align:left;color:#9ca3af;font-weight:600;text-transform:uppercase;font-size:10px;border-bottom:1px solid #e5e7eb">Sem.</th></tr></thead><tbody>`;
       pp.forEach(post => {
         const pers = people.find(x => x.id === post.personaId);
-        const sem = pers?.semaforo || 1;
+        const sem = semDe(pers);
         const stColors = { pendiente:'#fef3c7;color:#92400e', en_revision:'#e0f2fe;color:#0369a1', aprobado:'#d1fae5;color:#065f46', confirmado:'#d1fae5;color:#065f46', rechazado:'#fee2e2;color:#991b1b' };
-        html += `<tr style="border-bottom:1px solid #f9fafb"><td style="padding:6px 10px;font-weight:500">${eN(post.nombre)}${pers?.out_flag?'<span class="out-badge" style="margin-left:4px;cursor:default"><i class="ic ic-prohibido"></i> OUT</span>':''}</td><td style="padding:6px 10px"><span class="a-badge ${areaClase(pers?.area)}" style="font-size:10px">${areaMini(pers?.area)}</span></td><td style="padding:6px 10px"><span style="padding:2px 8px;border-radius:999px;font-size:10px;background:${stColors[post.estado]||'#f3f4f6'}">${rotulo(post.estado)}</span></td><td style="padding:6px 10px"><span class="sem sem-${sem}" style="cursor:default">${sem}</span></td></tr>`;
+        html += `<tr style="border-bottom:1px solid #f9fafb"><td style="padding:6px 10px;font-weight:500">${eN(post.nombre)}${pers?.out_flag?'<span class="out-badge" style="margin-left:4px;cursor:default"><i class="ic ic-prohibido"></i> OUT</span>':''}</td><td style="padding:6px 10px"><span class="a-badge ${areaClase(pers?.area)}" style="font-size:10px">${areaMini(pers?.area)}</span></td><td style="padding:6px 10px"><span style="padding:2px 8px;border-radius:999px;font-size:10px;background:${stColors[post.estado]||'#f3f4f6'}">${rotulo(post.estado)}</span></td><td style="padding:6px 10px"><span class="sem sem-${sem}" style="cursor:default">${semTxt(sem)}</span></td></tr>`;
       });
       html += '</tbody></table>';
     } else { html += '<div style="font-size:12px;color:#9ca3af;padding:6px 0">Sin personas asignadas</div>'; }
@@ -17515,7 +17531,7 @@ function exportReporte() {
   (c.puestos||[]).forEach(p => {
     posts.filter(x => x.convId === c.id && x.puestoId === p.id).forEach(post => {
       const pers = people.find(x => x.id === post.personaId);
-      rows.push([c.nombre, c.fecha||'', p.nombre, post.nombre, pers?.area||'', post.estado, pers?.semaforo||1, pers?.out_flag?'SI':'NO']);
+      rows.push([c.nombre, c.fecha||'', p.nombre, post.nombre, pers?.area||'', post.estado, semDe(pers) || '', pers?.out_flag?'SI':'NO']);
     });
   });
   descargarExcel(`reporte-${c.nombre.slice(0,30).replace(/\s/g,'-')}-${new Date().toISOString().slice(0,10)}.xlsx`, rows, 'Reporte', { titulo: 'Reporte · ' + c.nombre, subtitulo: [resumenFechasTexto(c.fecha), c.venue].filter(Boolean).join(' · ') });
@@ -20230,10 +20246,10 @@ function renderSupView() {
       <div>
         ${!personas.length ? '<div style="padding:12px 16px;font-size:13px;color:#9ca3af">Sin personas asignadas</div>' :
           personas.map(p => {
-            const sem = p.semaforo || 1;
+            const sem = semDe(p);
             const myFbs = feedbacks.filter(f => f.persona_id === p.id && f.conv_id === c.id && f.supervisor_id === currentUserId);
             return `<div class="sup-persona-row">
-              <span class="sem sem-${sem}">${sem}</span>
+              <span class="sem sem-${sem}">${semTxt(sem)}</span>
               <span style="flex:1;font-weight:500">${eN(p.nombre)}</span>
               <span style="font-size:11px;color:#9ca3af">${myFbs.length} feedback${myFbs.length!==1?'s':''} míos</span>
               <button class="btn btn-primary btn-xs" onclick="openFeedback('${p.id}','${c.id}')">+ Feedback</button>
