@@ -758,6 +758,8 @@ td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;fo
 .cc-tiles{display:flex;gap:14px;flex-wrap:wrap;max-width:900px}
 .cc-tile{cursor:pointer;flex:1 1 190px;max-width:260px;padding:18px 20px}
 .cc-tiles .cc-tile.a-mv{box-shadow:inset 4px 0 0 var(--arena),var(--mac-sombra)}
+.cv-otro{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px;font-size:13px;color:var(--r-muted,#52525b)}.cv-otro b{color:var(--r-ink,#18181b);font-weight:600}
+.cv-otros{border-top:1px dashed var(--r-line,#e4e4e7);margin-top:14px;padding-top:6px}.cv-otros .cv-otro{justify-content:flex-start}
 .cc-fila-n .cc-yo{display:inline;font-size:inherit;font-weight:400;color:var(--r-muted,#71717a);margin:0}
 .cc-tiles .cc-tile.a-ex{box-shadow:inset 4px 0 0 var(--externos),var(--mac-sombra)}
 .cc-tile-t{font-size:17px;font-weight:700;color:var(--r-ink);letter-spacing:-.2px}
@@ -7051,6 +7053,16 @@ function enAreaConv(c, a) { const x = normArea(c.area); if (a === 'fijos') retur
 function mesDeConv(c) { const s = slotsDe(c)[0]; return s && s.fecha ? String(s.fecha).slice(0, 7) : ''; }
 const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 function nombreDeMes(m) { const [y, mm] = String(m).split('-'); return (MESES_LARGOS[+mm - 1] || m) + ' ' + y; }
+// Dónde está lo que se busca, si no se ve con los filtros de ahora: archivada, en Disponibilidades, oculta por
+// "Ocultar finalizados" o en otra área.
+function cvEnOtroLado(q, vistas) {
+  const ya = new Set((vistas || []).map(c => c.id));
+  const hay = convs.filter(c => !ya.has(c.id) && nomPelar(c.nombre).includes(nomPelar(q)));
+  if (!hay.length) return '';
+  const donde = c => c.archivada ? 'en Archivadas' : esGeneral(c) ? 'en Disponibilidades' : ocultarFin && finalizado(c) ? 'oculta por «Ocultar finalizados»'
+    : esFijo(c.area) ? 'en Servicios fijos › ' + areaLargo(c.area) : 'en ' + areaLargo(c.area);
+  return hay.slice(0, 6).map(c => '<div class="cv-otro"><b>' + e(c.nombre) + '</b> está ' + donde(c) + (resumenFechasTexto(c.fecha) ? ' · ' + e(resumenFechasTexto(c.fecha)) : '') + ' <button class="btn btn-sec btn-xs" onclick="openDetail(\'' + c.id + '\')">Abrir</button></div>').join('');
+}
 function renderCvList() {
   const q = document.getElementById('cvSrch').value.toLowerCase().trim();
   const arch = document.getElementById('cvArchF') ? document.getElementById('cvArchF').value : 'activas';
@@ -7059,7 +7071,7 @@ function renderCvList() {
     if (arch === 'activas' && c.archivada) return false;
     if (arch === 'archivadas' && !c.archivada) return false;
     if (ocultarFin && finalizado(c)) return false;
-    if (q && !c.nombre.toLowerCase().includes(q)) return false;
+    if (q && !nomPelar(c.nombre).includes(nomPelar(q))) return false;
     return true;
   });
   const vistas = document.getElementById('cvVistas');
@@ -7084,7 +7096,8 @@ function renderCvList() {
     return;
   }
   if (cvVista === 'disps') { cont.innerHTML = '<div class="cv-list cvd">' + cvDispsHTML(filtered, todas) + '</div>'; if (!cvDispsContados) { cvDispsContados = true; cargarTodosLosConteos().then(ok => { if (ok && cvVista === 'disps') renderCvList(); }); } return; }
-  if (!filtered.length) { cont.innerHTML = `<div class="no-convs"><div class="no-convs-title">${convs.length === 0 ? 'Todavía no hay convocatorias' : 'Sin resultados'}</div><div class="no-convs-sub">${convs.length === 0 ? 'Creá una para cargar puestos y cupos.' : 'Probá con otro filtro.'}</div>${convs.length === 0 ? `<button class="btn btn-primary" onclick="openAddConv()">+ Crear primera convocatoria</button>` : ''}</div>`; return; }
+  const otroLado = q ? cvEnOtroLado(q, filtered) : '';
+  if (!filtered.length) { cont.innerHTML = `<div class="no-convs"><div class="no-convs-title">${convs.length === 0 ? 'Todavía no hay convocatorias' : otroLado ? 'Acá no está' : 'Sin resultados'}</div><div class="no-convs-sub">${convs.length === 0 ? 'Creá una para cargar puestos y cupos.' : otroLado || 'No hay ninguna convocatoria con ese nombre.'}</div>${convs.length === 0 ? `<button class="btn btn-primary" onclick="openAddConv()">+ Crear primera convocatoria</button>` : ''}</div>`; return; }
   const [, , uno, varios] = CV_AREAS.find(x => x[0] === cvArea) || CV_AREAS[3];
   const hoyMes = hoyLocalISO().slice(0, 7), archivadas = arch === 'archivadas';
   const porMes = {}; filtered.forEach(c => { const m = mesDeConv(c); (porMes[m] = porMes[m] || []).push(c); });
@@ -7098,7 +7111,7 @@ function renderCvList() {
   };
   cont.innerHTML = `<div class="cv-list">${vienen.map(m => bloque(m, false)).join('')}`
     + (vienen.length && pasaron.length ? '<div class="cv-pasaron">Ya pasaron</div>' : '') + pasaron.map(m => bloque(m, true)).join('')
-    + (porMes[''] ? bloque('', false) : '') + '</div>';
+    + (porMes[''] ? bloque('', false) : '') + (otroLado ? '<div class="cv-otros">' + otroLado + '</div>' : '') + '</div>';
 }
 // La vista Disponibilidades: en Externos, cada mes con sus dos generales (Servicios y Acreditaciones); después las
 // otras generales y las rondas propias de cada evento. En el Arena, las generales por mes (va a tener su propia manera).
