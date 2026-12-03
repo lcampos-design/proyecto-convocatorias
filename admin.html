@@ -2458,7 +2458,7 @@ tr:hover td{background:#f9f9fb}
     <div class="sec-cab-t"><b class="cc-ruta"><button type="button" class="cc-miga" onclick="hiIr('portada')">Historial y feedbacks</button><span class="cc-sep">›</span><span>Feedbacks</span></b><span>Evaluaciones y comentarios: de qué show, quién lo hizo y si era nuevo</span></div>
     <div class="cc-seg cc-tabs" role="tablist" aria-label="Feedbacks">
       <button class="on" id="fbsTabTodos" role="tab" onclick="fbsTab('todos')">Todos</button>
-      <button id="fbsTabFalta" role="tab" onclick="fbsTab('falta')" title="Los nuevos de cada show que todavía no tienen feedback">Falta feedback<b class="fbs-tab-n" id="fbsFaltaN" style="display:none"></b></button>
+      <button id="fbsTabFalta" role="tab" onclick="fbsTab('falta')" title="Los de cada show que todavía no tienen feedback (desde el 3-dic, todos; antes, sólo los nuevos)">Falta feedback<b class="fbs-tab-n" id="fbsFaltaN" style="display:none"></b></button>
       <button id="fbsTabSup" role="tab" onclick="fbsTab('sup')">Por supervisor</button>
     </div>
   </div>
@@ -18818,6 +18818,7 @@ function fbDelShow(pid, s) {
 // Por show: cuántos nuevos (o primera vez), cuántos con feedback y los nuevos sin feedback (los que faltan: a los
 // nuevos el feedback es obligatorio). Se guarda hasta que cambie el historial o los feedbacks.
 let hiResCache = { l: null, m: new Map() };
+const FB_TODOS_DESDE = '2026-12-03';
 function hiResumen(s) {
   const l = hiTrayectorias().l;
   if (hiResCache.l !== l || hiResCache.f !== feedbacks || hiResCache.n !== feedbacks.length) hiResCache = { l, f: feedbacks, n: feedbacks.length, m: new Map() };
@@ -18829,7 +18830,8 @@ function hiResumen(s) {
     const nv = !!(t && (t.nuevo || t.primeraVez));
     if (fb) r.conFb++;
     if (nv) r.nuevos++;
-    if (nv && !fb) r.faltan.push({ g, t });
+    // Desde el 3-dic el feedback es obligatorio para todos; en los shows de antes, sólo para los nuevos.
+    if (!fb && (nv || s.fecha >= FB_TODOS_DESDE)) r.faltan.push({ g, t });
     r.porClave.set(clave, { t, fb, nv });
   });
   hiResCache.m.set(s.k, r);
@@ -19448,8 +19450,8 @@ function renderFbsFalta(cont) {
   const l = todos.filter(x => (mes ? x.s.fecha.startsWith(mes) : x.reciente) && (!area || x.s.area === area)
     && (!q || hiNorm(x.s.evento).includes(q) || x.r.faltan.some(({ g }) => hiNorm(g.nombre).includes(q))));
   const tot = l.reduce((t, x) => t + x.r.faltan.length, 0);
-  const cab = `<div class="nchips nchips-suelto"><span class="nchip fijo"><b>${tot.toLocaleString('es-AR')}</b> nuevo${tot === 1 ? '' : 's'} sin feedback en ${l.length} show${l.length === 1 ? '' : 's'}</span><span class="sep"></span><span class="nchip fijo">${mes ? hiMesNombre(mes) : 'Los últimos ' + FBS_FALTA_DIAS + ' días · para ver otro, elegí el mes'}</span></div>`;
-  if (!l.length) { cont.innerHTML = cab + '<div class="empty">' + (q || area || mes ? 'Nada con ese filtro.' : '✓ No falta el feedback de ningún nuevo.') + '</div>'; return; }
+  const cab = `<div class="nchips nchips-suelto"><span class="nchip fijo"><b>${tot.toLocaleString('es-AR')}</b> sin feedback en ${l.length} show${l.length === 1 ? '' : 's'}</span><span class="sep"></span><span class="nchip fijo">${mes ? hiMesNombre(mes) : 'Los últimos ' + FBS_FALTA_DIAS + ' días · para ver otro, elegí el mes'}</span></div>`;
+  if (!l.length) { cont.innerHTML = cab + '<div class="empty">' + (q || area || mes ? 'Nada con ese filtro.' : '✓ No falta ningún feedback.') + '</div>'; return; }
   cont.innerHTML = cab + l.map(({ s, r }) => `<div class="fbs-falta"><div class="fbs-falta-cab"><b>${e(s.evento)}</b><span>${fechaDMA(s.fecha)}</span><span class="a-badge ${areaClase(s.area)}">${areaCorto(s.area)}</span>
       <span>${r.nuevos} nuevo${r.nuevos === 1 ? '' : 's'} · ${r.conFb} de ${r.total} con feedback</span><button class="btn btn-sec btn-xs" onclick="hiVer('${hiAttr(s.k)}')">Ver el show</button><span class="falta-chip">Faltan ${r.faltan.length}</span></div>
     <div class="fbs-falta-gente">${r.faltan.slice().sort((a, b) => String(a.g.nombre).localeCompare(String(b.g.nombre), 'es')).map(({ g, t }) => `<span class="fbs-falta-p"><a href="#" onclick="event.preventDefault();openFbHistory('${g.personaId}')" title="Ver sus feedbacks">${eN(g.nombre || 'Sin nombre')}</a><small>${t.primeraVez ? 'Primera vez' : 'Nuevo'}${g.puesto ? ' · ' + e(g.puesto) : ''}</small><button class="btn btn-primary btn-xs" onclick="fbCargarDeShow('${g.personaId}','${hiAttr(s.k)}')">+ Feedback</button></span>`).join('')}</div></div>`).join('');

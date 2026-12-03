@@ -209,8 +209,8 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .turno-chip{display:inline-flex;align-items:center;min-height:40px;font:600 12.5px var(--inc-fuente);background:var(--tarjeta);border:0;color:var(--tinta);border-radius:999px;padding:0 14px;cursor:pointer;white-space:nowrap}
 .turno-chip.on{background:var(--tinta);color:var(--fondo)}
 #listaDias .turno-chip{min-height:36px;font-weight:700}
-.lista-area{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:16px 4px 6px;font:700 13px var(--inc-fuente);color:var(--tinta)}
-.lista-area:first-child{margin-top:4px}
+.lista-area{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:16px 0 6px;padding:0 16px;font:700 13px var(--inc-fuente);color:var(--tinta)}
+.lista-area:first-child{margin-top:12px}
 .lista-area span:last-child{font-weight:500;font-size:12px;color:var(--suave,#6b7280)}
 .turno-chip small{font-weight:500;opacity:.75;margin-left:6px}
 .lista-sector{width:100%;min-height:46px;padding:10px 12px;background:var(--fondo);border:2px solid var(--linea);border-radius:12px;font:16px var(--inc-fuente);color:var(--tinta);margin-bottom:10px}
@@ -1422,8 +1422,8 @@ var svEqDia = '';
 function svFbDelDia(p) { return (p.mis_feedbacks || []).filter(f => !f.fecha || !svEqDia || f.fecha === svEqDia); }
 function svConTrayectoria() { return people.some(p => p && 'nuevo' in p); }
 function svQueEs(p) { return !svConTrayectoria() ? '' : p.primera_vez ? 'Primera vez' : p.nuevo ? 'Nuevo' : ''; }
-// 22-nov (Mercedes): a los nuevos (su primer show, o su primer mes en el Arena) el feedback es obligatorio; a los que
-// ya vinieron, opcional, y si pasó algo alcanza con un comentario.
+// 22-nov (Mercedes): a los nuevos el feedback era obligatorio y a los que ya vinieron, opcional. Desde el 3-dic (Thomas:
+// "que todos sean obligatorios, por más que ya hayan venido"), a todos; los nuevos van primero y con su marca.
 function renderEquipo(c) {
   const cont = document.getElementById('convPersonList');
   const selArea = svEqConArea ? '<select class="lista-sector eq-area" aria-label="Área" onchange="svEqArea = this.value; renderEquipo(convs.find(x => x.id === currentConvId))"><option value="">Todas las áreas</option>'
@@ -1437,7 +1437,7 @@ function renderEquipo(c) {
     const trayecto = !svConTrayectoria() ? '' : p.primera_vez ? 'Su primer show' : (p.antes === 1 ? '1 show antes' : p.antes + ' shows antes');
     const estado = mios.length ? '<span style="color:var(--tinta);font-weight:600">Feedback dado</span>'
       : otros > 0 ? 'Ya tiene feedback de otro supervisor'
-      : que ? '<span class="falta">Falta el feedback</span>' : svConTrayectoria() ? 'Opcional' : 'Sin feedback todavía';
+      : '<span class="falta">Falta el feedback</span>';
     return `<div class="person-row" onclick="openFbSheet('${p.id}','${c.id}')">
       <div class="person-avatar">${initials}</div>
       <div style="flex:1;min-width:0">
@@ -1453,8 +1453,8 @@ function renderEquipo(c) {
   const nuevos = gente.filter(p => p.nuevo).sort((a, b) => (b.primera_vez ? 1 : 0) - (a.primera_vez ? 1 : 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
   const resto = gente.filter(p => !p.nuevo);
   const hechos = nuevos.filter(p => svFbDelDia(p).length || (p.feedbacks_dia || 0) > 0).length;
-  cont.innerHTML = selArea + (nuevos.length ? `<div class="eq-grupo"><span>Nuevos · <b>feedback obligatorio</b></span><span><b>${hechos} de ${nuevos.length}</b> con feedback</span></div><div class="persona-lista">${nuevos.map(fila).join('')}</div>` : '')
-    + (resto.length ? `<div class="eq-grupo"><span>Ya vinieron · <b>opcional</b></span><span>si pasó algo, un comentario</span></div><div class="persona-lista">${resto.map(fila).join('')}</div>` : '');
+  const todos = nuevos.concat(resto), hechosT = todos.filter(p => svFbDelDia(p).length || (p.feedbacks_dia || 0) > 0).length;
+  cont.innerHTML = selArea + `<div class="eq-grupo"><span><b>Feedback obligatorio</b> para todos</span><span><b>${hechosT} de ${todos.length}</b> con feedback</span></div><div class="persona-lista">${todos.map(fila).join('')}</div>`;
 }
 
 function goHome() { showScreen('screenHome'); renderHome(); }
@@ -1465,10 +1465,10 @@ function openFbSheet(personaId, convId) {
   const p = people.find(x => x.id === personaId);
   document.getElementById('fbPersonName').textContent = p?.nombre || '';
   // Qué se pide: a los nuevos, los cuatro criterios; a los que ya vinieron, es opcional y alcanza con un comentario.
-  const que = p ? svQueEs(p) : '', opcional = svConTrayectoria() && !que;
+  const que = p ? svQueEs(p) : '', opcional = false;
   document.getElementById('fbSub').textContent = que === 'Primera vez' ? 'Es su primer show: el feedback es obligatorio. Puntuá del 1 al 5 en cada cosa; el color sale solo.'
     : que === 'Nuevo' ? 'Es nuevo (su primer mes): el feedback es obligatorio. Puntuá del 1 al 5 en cada cosa; el color sale solo.'
-    : opcional ? 'Ya vino ' + (p.antes === 1 ? '1 vez' : p.antes + ' veces') + ': el feedback es opcional. Puntuá los cuatro o, si pasó algo, dejá sólo un comentario.'
+    : p && svConTrayectoria() && p.antes ? 'Ya vino ' + (p.antes === 1 ? '1 vez' : p.antes + ' veces') + '. Puntuá del 1 al 5 en cada cosa; el color sale solo.'
     : 'Puntuá del 1 al 5 en cada cosa. El color sale solo.';
   const ta = document.getElementById('fbComentario');
   ta.value = ''; ta.placeholder = opcional ? 'Si pasó algo, contalo acá…' : 'Comentario (opcional)...';
@@ -1540,11 +1540,8 @@ function pintarFbElegidos() {
   res.innerHTML = `Promedio <strong>${prom.toFixed(2)}</strong> de 5 → <strong>${NOMBRE_COLOR[col]}</strong>`;
   btn.disabled = false;
 }
-// Sólo el comentario: a quien ya vino (no a un nuevo), con algo escrito y sin ningún puntaje.
-function fbSoloComentario() {
-  const p = people.find(x => x.id === fbPersonId);
-  return !!p && svConTrayectoria() && !svQueEs(p) && !!document.getElementById('fbComentario').value.trim() && !FB_CRITERIOS.some(c => fbValores[c.id]);
-}
+// Sólo el comentario, sin puntajes: ya no (3-dic, el feedback es obligatorio para todos: los cuatro criterios).
+function fbSoloComentario() { return false; }
 async function sendFeedback() {
   const soloComentario = fbSoloComentario();
   const faltan = FB_CRITERIOS.filter(c => !fbValores[c.id]);
