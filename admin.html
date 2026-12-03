@@ -743,6 +743,7 @@ td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;fo
 .cc-fila:first-child{border-top:0;padding-top:2px}
 .cc-fila-n{flex:1;min-width:0;font-size:13.5px;font-weight:500;color:var(--r-ink)}
 .cc-fila-n span{display:block;font-size:12px;font-weight:400;color:var(--r-faint)}
+.cc-ger-ext{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--r-muted);white-space:nowrap;cursor:pointer}
 .cc-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,420px));gap:14px;margin:0 0 14px}
 .cc-link{background:#fff;border:1px solid var(--mac-linea);border-radius:12px;padding:14px 16px;box-shadow:var(--mac-sombra);display:flex;flex-direction:column;gap:4px}
 .cc-link-t{font-size:14.5px;font-weight:600;color:var(--r-ink)}
@@ -4224,6 +4225,8 @@ async function loadAll() {
   contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
   // Las cuentas de Eventos externos ven solas todos los eventos de Externos (2-dic): se pone al día al abrir el panel.
   setTimeout(() => { try { extSincronizar(); } catch (_) {} }, 1500);
+  const geCfg = (cfgData || []).find(c => c.key === 'gerencia_externos');
+  gerenciaExt = new Set(Array.isArray(geCfg && geCfg.value) ? geCfg.value : []);
   const dtCfg = (cfgData || []).find(c => c.key === 'dispo_tipo');
   dispoTipos = (dtCfg && dtCfg.value && typeof dtCfg.value === 'object') ? dtCfg.value : {};
   const vincCfg = (cfgData || []).find(c => c.key === 'dispo_vinculos');
@@ -10856,10 +10859,23 @@ async function ccAbrirShow(id, fecha) {
 // Las cuentas se crean por /api/supervisor (necesita la clave de servidor),
 // con rol 'gerencia'. Antes, la base tiene que saber que la gerencia no es
 // admin (centro-control.sql): si no, esa cuenta vería el panel entero.
+// Quiénes de la gerencia también entran a Eventos externos con su usuario (3-dic): config.gerencia_externos.
+let gerenciaExt = new Set();
+async function gerExtCambiar(id, si) {
+  const nuevo = new Set(gerenciaExt); if (si) nuevo.add(id); else nuevo.delete(id);
+  try { const r = await sb.from('config').upsert({ key: 'gerencia_externos', value: [...nuevo], updated_at: new Date().toISOString() }); if (r.error) throw r.error; }
+  catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); renderAccesosGerencia(); return; }
+  gerenciaExt = nuevo;
+  await extSincronizar();
+  const g = userProfiles.find(p => p.id === id);
+  toast(si ? (g ? g.nombre : 'La cuenta') + ' ya usa Eventos externos: entra por /externos con su usuario' : (g ? g.nombre : 'La cuenta') + ' ya no usa Eventos externos');
+  renderAccesosGerencia();
+}
 function renderAccesosGerencia() {
   const cont = document.getElementById('ccAccesosLista'); if (!cont) return;
   const ger = userProfiles.filter(p => p.rol === 'gerencia');
   cont.innerHTML = ger.length ? ger.map(g => '<div class="cc-fila"><div class="cc-fila-n">' + e(g.nombre || '—') + '<span>' + e(g.email || '') + '</span></div>'
+      + (currentUserRole === 'admin' ? '<label class="cc-ger-ext" title="Con su mismo usuario entra también a la app de Eventos externos (/externos), con todas las funciones: pasar lista (la P manda el contrato), feedback y contratos"><input type="checkbox" class="cb"' + (gerenciaExt.has(g.id) ? ' checked' : '') + ' onchange="gerExtCambiar(\'' + g.id + '\', this.checked)"> También usa Eventos externos</label>' : '')
       + '<button class="btn btn-danger btn-xs" onclick="delGerencia(\'' + g.id + '\')">Quitar acceso</button></div>').join('')
     : '<div class="cc-vacio">Ninguno todavía.</div>';
 }
@@ -19698,11 +19714,13 @@ let extSincronizando = null;
 async function extSincronizar() {
   if (extSincronizando) return extSincronizando;
   const cuentas = EXT_CON_CORPORATIVO().map(([z]) => userProfiles.find(p => p.zona === z)).filter(Boolean);
-  if (!cuentas.length && !supConvLinks.some(l => (userProfiles.find(p => p.id === l.supervisor_id) || {}).zona)) return;
+  if (!cuentas.length && !gerenciaExt.size && !supConvLinks.some(l => { const u = userProfiles.find(p => p.id === l.supervisor_id) || {}; return u.zona || u.rol === 'gerencia'; })) return;
   extSincronizando = (async () => {
     const desde = extDesde();
+    // La gerencia que también ve Externos (3-dic): todos los eventos; la que no, ninguno de Externos.
+    userProfiles.filter(p => p.rol === 'gerencia').forEach(g => { if (!cuentas.includes(g)) cuentas.push(g); });
     for (const cu of cuentas) {
-      const quiero = new Set(extEventosDe(cu.zona).map(c => c.id)), tiene = new Set(supConvLinks.filter(l => l.supervisor_id === cu.id).map(l => l.conv_id));
+      const quiero = new Set(cu.rol === 'gerencia' && !gerenciaExt.has(cu.id) ? [] : extEventosDe(cu.zona).map(c => c.id)), tiene = new Set(supConvLinks.filter(l => l.supervisor_id === cu.id).map(l => l.conv_id));
       const sumar = [...quiero].filter(id => !tiene.has(id));
       const sacar = [...tiene].filter(id => { const c = convs.find(x => x.id === id); return !quiero.has(id) && (!c || (esEventoExt(c) && convFechasArr(c).some(f => f >= desde))); });
       try {
@@ -19736,7 +19754,9 @@ function renderSupExt() {
   cont.innerHTML = acceso + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Cuentas</b><div style="display:flex;gap:8px;flex-wrap:wrap">'
     + (cuentas.length && zonaClaves && cuentas.some(p => zonaClaves[p.zona]) ? '<button class="btn btn-sec btn-sm" onclick="copiarAccesosExt()" title="Usuarios y contraseñas, para mandar por WhatsApp">Copiar accesos</button>' : '')
     + (faltan.length ? '<button class="btn btn-primary btn-sm" onclick="crearZonas(null, true)">' + (faltan.length === SUP_EXT.length ? 'Crear las ' + SUP_EXT.length + ' cuentas' : 'Crear las que faltan (' + faltan.length + ')') + '</button>' : '') + '</div></div>'
-    + '<div class="zonas-grid">' + tarjetas + '</div></div>';
+    + '<div class="zonas-grid">' + tarjetas + '</div>'
+    + (gerenciaExt.size ? '<div class="cc-vacio" style="margin-top:12px">También la usan, con su propio usuario y todas las funciones: ' + userProfiles.filter(p => gerenciaExt.has(p.id)).map(p => e(p.nombre || p.email || '')).join(', ') + '. Se cambia en Movistar Arena › Acceso Arena.</div>' : '')
+    + '</div>';
 }
 function copiarAccesosExt() {
   const lista = EXT_CON_CORPORATIVO().map(([z]) => z).filter(z => userProfiles.some(p => p.zona === z) && zonaClaves && zonaClaves[z]).map(z => ({ zona: z, password: zonaClaves[z].clave }));

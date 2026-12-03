@@ -80,11 +80,17 @@ async function quienLlama(req) {
   } catch (_) { return null; }
 }
 async function verificarAdmin(req) { const q = await quienLlama(req); return !!q && ROLES_PANEL.includes(q.rol); }
-// ¿Puede mandar el contrato de un turno de esta convocatoria? El panel, o una cuenta de Externos con el evento asignado.
+// ¿Puede mandar el contrato de un turno de esta convocatoria? El panel, o una cuenta de Externos con el evento asignado;
+// desde el 3-dic, también la gerencia que tiene el permiso de usar la app de Externos (config.gerencia_externos: Gonza y
+// Ana, del corporativo), con el evento asignado.
 async function puedeTurno(servicio, quien, convId) {
   if (!quien) return false;
   if (ROLES_PANEL.includes(quien.rol)) return true;
-  if (quien.rol !== 'supervisor' || !ZONAS_EXTERNOS.includes(quien.zona)) return false;
+  if (quien.rol === 'gerencia') {
+    const rc = await sbJson(servicio, 'config?select=value&key=eq.gerencia_externos');
+    const lista = rc.ok && Array.isArray(rc.data) && rc.data[0] && Array.isArray(rc.data[0].value) ? rc.data[0].value : [];
+    if (!lista.includes(quien.id)) return false;
+  } else if (quien.rol !== 'supervisor' || !ZONAS_EXTERNOS.includes(quien.zona)) return false;
   const r = await sbJson(servicio, `supervisor_convocatorias?select=conv_id&supervisor_id=eq.${quien.id}&conv_id=eq.${convId}&limit=1`);
   return r.ok && Array.isArray(r.data) && r.data.length > 0;
 }
@@ -104,7 +110,7 @@ const ZONA_NOMBRE = { servicios: 'Encargado de Servicios', acreditaciones: 'Enca
 // Quién marcó el presente, para el historial: "Encargado de Acreditaciones · Ana López" (el nombre lo puso al entrar).
 export function quienMarco(quien, por) {
   const nombre = String(por || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  const cuenta = quien && quien.rol === 'supervisor' ? (ZONA_NOMBRE[quien.zona] || 'Cuenta de la app') : 'Panel';
+  const cuenta = quien && quien.rol === 'supervisor' ? (ZONA_NOMBRE[quien.zona] || 'Cuenta de la app') : quien && quien.rol === 'gerencia' ? 'Corporativo' : 'Panel';
   return nombre && !nombre.startsWith(cuenta) ? cuenta + ' · ' + nombre : (nombre || cuenta);
 }
 // La jornada de un evento de Externos sin grilla (o un turno sin nombre): la fecha y el monto del puesto o del evento.
@@ -143,7 +149,7 @@ async function contratoTurno(req, res, cuerpo, servicio, resend) {
   // Lo que manda es lo que dice la base (se guarda antes de llamar): presente y, en la grilla, asignada a ese turno.
   const presente = ((post.presentes || {})[turnoId] === 'presente') && (turno.jornada || Object.prototype.hasOwnProperty.call(post.asignaciones || {}, turnoId));
   const plan = planTurno(presente, rc.data || []), ahora = new Date().toISOString();
-  const marco = { por: quienMarco(quien, cuerpo.por), desde: quien.rol === 'supervisor' ? 'app' : 'panel' };
+  const marco = { por: quienMarco(quien, cuerpo.por), desde: quien.rol === 'supervisor' || quien.rol === 'gerencia' ? 'app' : 'panel' };
   const evento = (id, tipo, meta) => sbFetch(servicio, 'contrato_eventos', { method: 'POST', body: { contrato_id: id, tipo, meta: Object.assign({ origen: ORIGEN_TURNO, turno: turno.nombre || null }, marco, meta || {}) } });
 
   if (!presente) {

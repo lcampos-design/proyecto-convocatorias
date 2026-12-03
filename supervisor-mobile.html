@@ -860,9 +860,10 @@ async function loadData() {
     currentUserName = currentUser?.user_metadata?.nombre || currentUser?.email?.split('@')[0] || 'Supervisor';
     document.getElementById('homeSubtitle').textContent = currentUserName;
 
-    // La gerencia del Arena tiene su propia página.
+    // La gerencia del Arena tiene su propia página. En la app de Externos entra la que tiene el permiso (3-dic, Gonza y Ana,
+    // del corporativo: config.gerencia_externos), con todas las funciones: ve los eventos que el panel le asignó.
     const { data: rol } = await sb.rpc('mi_rol');
-    if (rol === 'gerencia') { await sb.auth.signOut({ scope: 'local' }); location.replace('/centro-control'); return; }
+    if (rol === 'gerencia' && !SV_APP_EXT) { await sb.auth.signOut({ scope: 'local' }); location.replace('/centro-control'); return; }
     // ¿Es la cuenta de una zona? (sin cuentas-zona.sql, la función no está: es la de una persona).
     svZona = null;
     try { const { data: z, error: zErr } = await sb.rpc('sup_mi_zona'); if (!zErr && z && SV_ZONAS[z]) svZona = z; } catch (_) {}
@@ -1616,7 +1617,7 @@ async function marcar(postId, valor) {
   if (sl && (sl.nombre || SV_APP_EXT) && (nuevo === 'presente' || actual === 'presente')) svContratoTurno(postId, slot, x.nombre, !sl.nombre);
 }
 async function svContratoTurno(postId, slotId, quien, sinGrilla) {
-  const k = slotId + '|' + postId, t = svTurnoDe(currentConvId), por = t ? svNom(t.nombre + ' ' + t.apellido) : '';
+  const k = slotId + '|' + postId, t = svTurnoDe(currentConvId), por = t ? svNom(t.nombre + ' ' + t.apellido) : (svZona ? '' : currentUserName);   // sin cuenta de zona (Gonza, Ana): su nombre
   let msj = '';
   try {
     const { data: { session } } = await sb.auth.getSession(); if (!session) return;
