@@ -266,15 +266,15 @@ export default async function handler(req, res) {
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'El mail no parece válido' });
     if (!nombre) return res.status(400).json({ error: 'Falta el nombre' });
-    // La de una zona puede venir con su contraseña (genérica); las demás, siempre generada.
-    const elegida = zona ? claveElegida(cuerpo.password) : { ok: true, clave: null };
+    // La de una zona puede venir con su contraseña (genérica); las personales también (3-dic: la pone RR. HH.); si no, generada.
+    const elegida = zona || ROLES_CUENTA.includes(rolNuevo) ? claveElegida(cuerpo.password) : { ok: true, clave: null };
     if (!elegida.ok) return res.status(400).json({ error: elegida.error });
 
     const password = elegida.clave || generarClave();
     const crear = await fetch(`${SB_URL}/auth/v1/admin/users`, {
       method: 'POST',
       headers: conServicio(servicio),
-      body: JSON.stringify(Object.assign({ email, password, email_confirm: true }, cuerpo.invitar && !zona ? { user_metadata: { nombre, app: 'externos' } } : {}))
+      body: JSON.stringify(Object.assign({ email, password, email_confirm: true }, (cuerpo.invitar || cuerpo.app === 'externos') && !zona ? { user_metadata: { nombre, app: 'externos' } } : {}))
     });
     const creado = await crear.json().catch(() => ({}));
     if (!crear.ok) {

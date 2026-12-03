@@ -2330,11 +2330,12 @@ tr:hover td{background:#f9f9fb}
   </div>
   <div id="ccAccArena" class="cc-vista" style="display:none">
     <div class="cc-links" id="ccLinksArena"></div>
-    <div class="cc-bloque" id="ccAccesos"><div class="cc-bloque-cab"><b>Accesos de la gerencia</b><button class="btn btn-sec btn-sm" onclick="openAddGerencia()">+ Agregar acceso</button></div><div id="ccAccesosLista"></div></div>
   </div>
   </div>
   <!-- Eventos externos: sus cuentas y el acceso a la app (/externos). -->
   <div id="ccAreaExt" style="display:none"><div id="supSecExt" class="cc-vista"><div class="empty">Cargando…</div></div></div>
+  <!-- Usuarios (3-dic): las cuentas personales, que entran a las dos áreas (Eventos externos y el Centro de Control del Arena). -->
+  <div id="ccAreaUsu" style="display:none"><div id="ccUsuarios" class="cc-vista"></div></div>
 </div>
 
 <!-- Modal: cargar una incidencia desde el panel -->
@@ -10365,6 +10366,7 @@ function ccPermisos() {
 const CC_PASOS = {
   arena: ['portada', 'Centro de Control', 'Movistar Arena'],
   externos: ['portada', 'Centro de Control', 'Eventos externos'],
+  cuentas: ['portada', 'Centro de Control', 'Usuarios'],
   accarena: ['arena', 'Movistar Arena', 'Acceso Arena'],
   admin: ['arena', 'Movistar Arena', 'Acceso Admin'],
   plano: ['admin', 'Acceso Admin', 'Plano del Arena'],
@@ -10377,12 +10379,14 @@ function ccIr(v) {
   v = CC_ANTES[v] || v;
   if (!CC_PASOS[v] && v !== 'portada') v = 'portada';
   if ((v === 'portada' || v === 'externos') && !admin) v = 'arena';
-  if (v === 'supervisores' && !admin) v = 'arena';
+  if ((v === 'supervisores' || v === 'cuentas') && !admin) v = 'arena';
   ccVista = v;
   const enArena = v === 'admin' || v === 'plano' || v === 'supervisores' || v === 'accarena';
   document.getElementById('ccPortada').style.display = v === 'portada' || v === 'arena' ? '' : 'none';
   document.getElementById('ccAreaArena').style.display = enArena ? '' : 'none';
   document.getElementById('ccAreaExt').style.display = v === 'externos' ? '' : 'none';
+  document.getElementById('ccAreaUsu').style.display = v === 'cuentas' ? '' : 'none';
+  if (v === 'cuentas') renderCcUsuarios();
   // La ruta, en el título: los pasos anteriores se tocan (la portada, sólo el admin).
   const ruta = [v]; while (CC_PASOS[ruta[0]]) ruta.unshift(CC_PASOS[ruta[0]][0]);
   document.getElementById('ccRuta').innerHTML = ruta.map((x, i) => {
@@ -10396,6 +10400,7 @@ function ccIr(v) {
 const CC_CARPETA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>';
 // Una carpeta (3-dic, Thomas: como los recuadros de Documentación digital): el número grande, con el color del área, el
 // nombre abajo y un dato. ir: lo que hace al tocarla.
+// .cc-usu: la de Usuarios, sin color de área (es de las dos).
 function carpetaHTML(n, titulo, sub, clase, ir) {
   return '<div class="d-tile cc-tile' + (clase ? ' ' + clase : '') + '" role="button" tabindex="0" onclick="' + ir + '" onkeydown="if(event.key===\'Enter\'){' + ir + '}">'
     + '<div class="d-tile-n">' + (typeof n === 'number' ? n.toLocaleString('es-AR') : e(String(n))) + '</div><div class="cc-tile-t">' + e(titulo) + '</div>' + (sub ? '<div class="cc-tile-x">' + e(sub) + '</div>' : '') + '</div>';
@@ -10411,11 +10416,12 @@ function ccPintarPortada(v) {
   let html;
   if (v === 'portada') {
     const ext = extEventos().filter(c => !finalizado(c)).length;
-    html = '<div class="cc-tiles">' + tile('a-mv', 'arena', delante, 'Movistar Arena', (delante === 1 ? 'show' : 'shows') + ' por delante' + (enVivo ? ' · ' + enVivo : '')) + tile('a-ex', 'externos', ext, 'Eventos externos', (ext === 1 ? 'evento' : 'eventos') + ' de acá en adelante') + '</div>';
+    const usu = ccUsuariosLista().length;
+    html = '<div class="cc-tiles">' + tile('a-mv', 'arena', delante, 'Movistar Arena', (delante === 1 ? 'show' : 'shows') + ' por delante' + (enVivo ? ' · ' + enVivo : '')) + tile('a-ex', 'externos', ext, 'Eventos externos', (ext === 1 ? 'evento' : 'eventos') + ' de acá en adelante') + tile('cc-usu', 'cuentas', usu, 'Usuarios', 'De las dos áreas, cada uno con su cuenta') + '</div>';
   } else {
     const ger = userProfiles.filter(p => p.rol === 'gerencia').length, zonas = userProfiles.filter(p => p.zona && SUP_ZONAS.some(([z]) => z === p.zona)).length;
     html = '<div class="cc-tiles">'
-      + tile('a-mv', 'accarena', ger, 'Acceso Arena', (ger === 1 ? 'acceso' : 'accesos') + ' de la gerencia · Proyecto 3D e Informes')
+      + tile('a-mv', 'accarena', 2, 'Acceso Arena', 'Proyecto 3D e Informes')
       + tile('a-mv', 'admin', delante, 'Acceso Admin', (delante === 1 ? 'show' : 'shows') + ' por delante' + (enVivo ? ' · ' + enVivo : ''))
       + (currentUserRole === 'admin' ? tile('a-mv', 'supervisores', zonas, 'Acceso Supervisores', 'de ' + SUP_ZONAS.length + ' cuentas por zona') : '')
       + '</div>';
@@ -10956,6 +10962,7 @@ async function gerExtCambiar(id, si) {
   }
   await extSincronizar();
   try { renderSupExt(); } catch (_) {}
+  try { if (ccVista === 'cuentas') renderCcUsuarios(); } catch (_) {}
   const g = userProfiles.find(p => p.id === id);
   toast(si ? (g ? g.nombre : 'La cuenta') + ' ya usa Eventos externos: entra por /externos con su usuario' : (g ? g.nombre : 'La cuenta') + ' ya no usa Eventos externos');
   renderAccesosGerencia();
@@ -19897,7 +19904,7 @@ function renderSupExt() {
     + (cuentas.length && zonaClaves && cuentas.some(p => zonaClaves[p.zona]) ? '<button class="btn btn-sec btn-sm" onclick="copiarAccesosExt()" title="Usuarios y contraseñas, para mandar por WhatsApp">Copiar accesos</button>' : '')
     + (faltan.length ? '<button class="btn btn-primary btn-sm" onclick="crearZonas(null, true)">' + (faltan.length === SUP_EXT.length ? 'Crear las ' + SUP_EXT.length + ' cuentas' : 'Crear las que faltan (' + faltan.length + ')') + '</button>' : '') + '</div></div>'
     + '<div class="zonas-grid">' + tarjetas + '</div>'
-    + '</div>' + extUsuariosHTML();
+    + '</div>';
 }
 // Los que usan la app de Externos con su propia cuenta (3-dic). Todos entran también al Centro de Control del Arena
 // (son cuentas de gerencia: Thomas, "que todos tengan acceso a arena y externos").
@@ -19913,39 +19920,79 @@ function extUsuariosHTML() {
     + (ger.length ? '<div class="cc-ger-sumar"><span>De la gerencia, con su usuario de siempre:</span>' + ger.map(p => '<button class="btn btn-sec btn-xs" onclick="gerExtCambiar(\'' + p.id + '\', true)">+ ' + e(p.nombre || p.email || '') + '</button>').join('') + '</div>' : '')
     + '</div>';
 }
-// Sumar a alguien por su mail: si ya tiene cuenta (por ejemplo, de la gerencia), se le da el acceso; si no, se crea y le
-// llega el mail para elegir su contraseña.
+// Centro de Control › Usuarios (3-dic, Thomas: "son para ambas áreas", fuera de Externos y del Arena): las cuentas
+// personales, de la gerencia o de la lista de Eventos externos (no las de zona, que son compartidas).
+function ccUsuariosLista() {
+  return userProfiles.filter(p => !p.zona && (p.rol === 'gerencia' || gerenciaExt.has(p.id)))
+    .sort((a, b) => String(a.nombre || a.email || '').localeCompare(String(b.nombre || b.email || ''), 'es'));
+}
+function renderCcUsuarios() {
+  const cont = document.getElementById('ccUsuarios'); if (!cont) return;
+  const us = ccUsuariosLista();
+  const links = '<div class="cc-links">' + ccLinkCard('Eventos externos', APP_EXTERNOS) + ccLinkCard('Centro de Control del Arena', '/arena') + '</div>';
+  const fila = p => {
+    const arena = p.rol === 'gerencia', ext = gerenciaExt.has(p.id);
+    const falta = !ext ? '<button class="btn btn-sec btn-xs" onclick="gerExtCambiar(\'' + p.id + '\', true)" title="Que entre también a Eventos externos">+ Eventos externos</button>' : '';
+    return '<div class="cc-fila"><div class="cc-fila-n">' + e(p.nombre || '—') + '<span>' + e(p.email || '') + ' · ' + [arena ? 'Arena' : '', ext ? 'Externos' : ''].filter(Boolean).join(' y ') + '</span></div>'
+      + falta
+      + '<button class="btn btn-primary btn-xs" onclick="extPonerClave(\'' + p.id + '\')" title="Le ponés vos la contraseña y se la pasás; después la puede cambiar desde la app">Poner contraseña</button>'
+      + (p.email ? '<button class="btn btn-sec btn-xs" onclick="extReenviarAcceso(\'' + p.id + '\')" title="Le llega el mail para elegir su contraseña (sirve también si se la olvidó)">Mandar el mail</button>' : '')
+      + '<button class="btn btn-danger btn-xs" onclick="ccQuitarUsuario(\'' + p.id + '\')">Quitar acceso</button></div>';
+  };
+  cont.innerHTML = links + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Usuarios</b><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar usuario</button></div>'
+    + (us.length ? us.map(fila).join('') : '<div class="cc-vacio">Ninguno todavía.</div>') + '</div>';
+}
+// Quitar el acceso: se borra la cuenta (no entra más a ninguna de las dos) y sale de la lista de Externos.
+async function ccQuitarUsuario(id) {
+  const p = userProfiles.find(x => x.id === id); if (!p) return;
+  if (!confirm('¿Quitarle el acceso a ' + (p.nombre || p.email) + '? Se le borra la cuenta: no entra más ni a Eventos externos ni al Centro de Control del Arena.')) return;
+  try {
+    const res = await fetch('/api/supervisor', { method: 'DELETE', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ id }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { toast(d.error || 'No se pudo quitar'); return; }
+    if (gerenciaExt.has(id)) { const nuevo = new Set(gerenciaExt); nuevo.delete(id); try { await sb.from('config').upsert({ key: 'gerencia_externos', value: [...nuevo], updated_at: new Date().toISOString() }); } catch (_) {} gerenciaExt = nuevo; }
+    userProfiles = userProfiles.filter(x => x.id !== id); supConvLinks = supConvLinks.filter(l => l.supervisor_id !== id);
+    renderCcUsuarios(); toast('Acceso quitado');
+  } catch (err) { toast('Error: ' + ((err && err.message) || err)); }
+}
+// Sumar a alguien: con la contraseña que le ponés vos (sin mail) o, si la dejás vacía, le llega el mail para elegirla.
+// Si el mail ya tiene cuenta (por ejemplo, de la gerencia), se le da el acceso a Externos.
 function extAgregarUsuario() {
   let m = document.getElementById('mExtUsuario');
   if (!m) {
     m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mExtUsuario'; m.style.display = 'none';
     m.addEventListener('click', ev => { if (ev.target === m) closeM('mExtUsuario'); });
-    m.innerHTML = '<div class="modal" style="max-width:440px"><div class="modal-title"><span>Agregar usuario a Eventos externos</span><button class="mclose" onclick="closeM(\'mExtUsuario\')">✕</button></div>'
+    m.innerHTML = '<div class="modal" style="max-width:440px"><div class="modal-title"><span>Agregar usuario</span><button class="mclose" onclick="closeM(\'mExtUsuario\')">✕</button></div>'
       + '<div class="fg"><label>Nombre y apellido</label><input type="text" class="fi" id="extUNombre" autocomplete="off"></div>'
-      + '<div class="fg"><label>Mail</label><input type="email" class="fi" id="extUMail" autocomplete="off" onkeydown="if(event.key===\'Enter\')extInvitar()"></div>'
-      + '<div class="cc-vacio" style="margin:-4px 0 6px">Le llega un mail para elegir su contraseña. Con su mail y esa contraseña entra a /externos (con todas las funciones) y al Centro de Control del Arena.</div>'
+      + '<div class="fg"><label>Mail</label><input type="email" class="fi" id="extUMail" autocomplete="off"></div>'
+      + '<div class="fg"><label>Contraseña</label><input type="text" class="fi" id="extUClave" autocomplete="off" placeholder="8 caracteres o más, sin espacios" oninput="extUBoton()" onkeydown="if(event.key===\'Enter\')extInvitar()"></div>'
+      + '<div class="cc-vacio" style="margin:-4px 0 6px">Entra a Eventos externos y al Centro de Control del Arena. Si dejás la contraseña vacía, le llega un mail para elegirla.</div>'
       + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mExtUsuario\')">Cancelar</button><button class="btn btn-primary" id="extUBtn" onclick="extInvitar()">Agregar y mandarle el mail</button></div></div>';
     document.body.appendChild(m);
   }
-  document.getElementById('extUNombre').value = ''; document.getElementById('extUMail').value = '';
+  document.getElementById('extUNombre').value = ''; document.getElementById('extUMail').value = ''; document.getElementById('extUClave').value = ''; extUBoton();
   showM('mExtUsuario'); setTimeout(() => document.getElementById('extUNombre').focus(), 50);
 }
+function extUBoton() { const b = document.getElementById('extUBtn'), c = (document.getElementById('extUClave') || {}).value || ''; if (b) b.textContent = c.trim() ? 'Agregar' : 'Agregar y mandarle el mail'; }
 async function extInvitar() {
   const nombre = document.getElementById('extUNombre').value.trim(), email = document.getElementById('extUMail').value.trim().toLowerCase();
+  const clave = ((document.getElementById('extUClave') || {}).value || '').trim();
   if (!nombre || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Completá el nombre y un mail válido'); return; }
+  if (clave && (clave.length < 8 || clave.length > 64 || /\s/.test(clave))) { toast('La contraseña tiene que tener 8 caracteres o más, sin espacios'); return; }
   const ya = userProfiles.find(p => String(p.email || '').toLowerCase() === email);
   if (ya) { closeM('mExtUsuario'); await gerExtCambiar(ya.id, true); toast((ya.nombre || email) + ' ya tenía cuenta: entra a /externos con su contraseña de siempre'); return; }
   const btn = document.getElementById('extUBtn'); btn.disabled = true; btn.textContent = 'Agregando…';
   try {
-    const r = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ email, nombre, rol: 'gerencia', invitar: true }) });
+    const r = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(clave ? { email, nombre, rol: 'gerencia', app: 'externos', password: clave } : { email, nombre, rol: 'gerencia', invitar: true }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast(d.error || 'No se pudo agregar'); return; }
     userProfiles.push({ id: d.id, nombre, rol: d.rol || 'gerencia', email, zona: null });
     closeM('mExtUsuario');
     await gerExtCambiar(d.id, true);
+    if (clave) { mostrarAccesoSup(email, d.password || clave, 'externos_arena', 'Usuario creado: ' + nombre); return; }
     toast(d.invitado ? 'Listo: a ' + nombre + ' le llegó el mail para elegir su contraseña' : nombre + ' quedó agregado, pero ' + (d.error_mail || 'no salió el mail') + ': tocá «Reenviar el mail»');
   } catch (err) { toast('No se pudo agregar: ' + ((err && err.message) || err)); }
-  finally { btn.disabled = false; btn.textContent = 'Agregar y mandarle el mail'; }
+  finally { btn.disabled = false; extUBoton(); }
 }
 // Ponerle la contraseña (3-dic): la escribís vos (o se genera) y sale el texto para mandarle por WhatsApp.
 async function extPonerClave(id) {
