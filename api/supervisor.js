@@ -218,6 +218,18 @@ export default async function handler(req, res) {
     if (c0.acceso) return elegirClave(servicioSin, String(c0.acceso), c0.clave, res);
     if (c0.olvide) return olvideClave(servicioSin, String(c0.olvide), res);
   }
+  // Las cuentas que existen (3-dic, Centro de Control › Usuarios): para ver también a las del panel que no tienen ficha.
+  if (req.method === 'GET' && (req.query || {}).usuarios && servicioSin) {
+    const auth = await verificarAdmin(req);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    if (auth.rol !== 'admin') return res.status(403).json({ error: 'Sólo un admin de todo el panel' });
+    const r = await fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: conServicio(servicioSin) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return res.status(500).json({ error: 'No se pudo leer la lista' });
+    const us = Array.isArray(j) ? j : (j.users || []);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ ok: true, usuarios: us.map(u => ({ id: u.id, email: u.email || '', nombre: ((u.user_metadata || {}).nombre) || '', ultimo: u.last_sign_in_at || null })) });
+  }
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PUT') {
     res.setHeader('Allow', 'POST, PUT, DELETE');
     return res.status(405).json({ error: 'Método no permitido' });
@@ -327,7 +339,7 @@ export default async function handler(req, res) {
     if (fichaPanel && id === auth.user.id) return res.status(400).json({ error: 'La tuya se cambia con la llave de arriba' });
     // A la de una zona se le puede poner una a mano (genérica); a las personales también (3-dic, Thomas: "dejame que yo
     // les ponga las contraseñas, y que después la puedan cambiar"); si no, se genera.
-    const elegida = ficha.zona || ROLES_CUENTA.includes(ficha.rol) ? claveElegida(cuerpo.password) : { ok: true, clave: null };
+    const elegida = claveElegida(cuerpo.password);
     if (!elegida.ok) return res.status(400).json({ error: elegida.error });
     const password = elegida.clave || generarClave();
     const cambio = await fetch(`${SB_URL}/auth/v1/admin/users/${id}`, { method: 'PUT', headers: conServicio(servicio), body: JSON.stringify({ password }) });

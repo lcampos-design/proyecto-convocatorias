@@ -758,6 +758,7 @@ td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;fo
 .cc-tiles{display:flex;gap:14px;flex-wrap:wrap;max-width:900px}
 .cc-tile{cursor:pointer;flex:1 1 190px;max-width:260px;padding:18px 20px}
 .cc-tiles .cc-tile.a-mv{box-shadow:inset 4px 0 0 var(--arena),var(--mac-sombra)}
+.cc-fila-n .cc-yo{display:inline;font-size:inherit;font-weight:400;color:var(--r-muted,#71717a);margin:0}
 .cc-tiles .cc-tile.a-ex{box-shadow:inset 4px 0 0 var(--externos),var(--mac-sombra)}
 .cc-tile-t{font-size:17px;font-weight:700;color:var(--r-ink);letter-spacing:-.2px}
 .cc-tile .cc-tile-t{color:#6b7280;font-size:12.5px;font-weight:500;margin-top:5px}
@@ -10416,8 +10417,8 @@ function ccPintarPortada(v) {
   let html;
   if (v === 'portada') {
     const ext = extEventos().filter(c => !finalizado(c)).length;
-    const usu = ccUsuariosLista().length;
-    html = '<div class="cc-tiles">' + tile('a-mv', 'arena', delante, 'Movistar Arena', (delante === 1 ? 'show' : 'shows') + ' por delante' + (enVivo ? ' · ' + enVivo : '')) + tile('a-ex', 'externos', ext, 'Eventos externos', (ext === 1 ? 'evento' : 'eventos') + ' de acá en adelante') + tile('cc-usu', 'cuentas', usu, 'Usuarios', 'De las dos áreas, cada uno con su cuenta') + '</div>';
+    const usu = ccUsuariosLista().length + ccPanelLista().length;
+    html = '<div class="cc-tiles">' + tile('a-mv', 'arena', delante, 'Movistar Arena', (delante === 1 ? 'show' : 'shows') + ' por delante' + (enVivo ? ' · ' + enVivo : '')) + tile('a-ex', 'externos', ext, 'Eventos externos', (ext === 1 ? 'evento' : 'eventos') + ' de acá en adelante') + tile('cc-usu', 'cuentas', usu, 'Usuarios', 'El panel, el Arena y Externos') + '</div>';
   } else {
     const ger = userProfiles.filter(p => p.rol === 'gerencia').length, zonas = userProfiles.filter(p => p.zona && SUP_ZONAS.some(([z]) => z === p.zona)).length;
     html = '<div class="cc-tiles">'
@@ -19939,8 +19940,41 @@ function renderCcUsuarios() {
       + (p.email ? '<button class="btn btn-sec btn-xs" onclick="extReenviarAcceso(\'' + p.id + '\')" title="Le llega el mail para elegir su contraseña (sirve también si se la olvidó)">Mandar el mail</button>' : '')
       + '<button class="btn btn-danger btn-xs" onclick="ccQuitarUsuario(\'' + p.id + '\')">Quitar acceso</button></div>';
   };
-  cont.innerHTML = links + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Usuarios</b><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar usuario</button></div>'
+  // Los del panel (3-dic, Thomas: "que aparezcan también los nuestros"): con ficha y, de la lista de cuentas, los primeros
+  // que entraron sin ficha (para la base, del panel entero).
+  const panel = ccPanelLista();
+  const filaPanel = p => {
+    const yo = p.id === currentUserId;
+    return '<div class="cc-fila"><div class="cc-fila-n">' + eN(p.nombre || (yo && currentUserName) || String(p.email || '').split('@')[0].replace(/[._-]+/g, ' ') || '—') + (yo ? ' <span class="cc-yo">(vos)</span>' : '') + '<span>' + e(p.email || '') + ' · Panel' + (p.rol === 'admin_externos' ? ': sólo Externos' : p.rol === 'admin_movistar' ? ': sólo Movistar Arena' : '') + '</span></div>'
+      + (yo || p.sinFicha ? '' : '<button class="btn btn-primary btn-xs" onclick="extPonerClave(\'' + p.id + '\')" title="Le ponés vos la contraseña y se la pasás; después la cambia con la llave de arriba">Poner contraseña</button>'
+        + '<button class="btn btn-danger btn-xs" onclick="quitarUsuarioPanel(\'' + p.id + '\')">Quitar acceso</button>') + '</div>';
+  };
+  cont.innerHTML = links
+    + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Panel (RR. HH.)</b><button class="btn btn-sec btn-sm" onclick="openUsuariosPanel()">+ Agregar al panel</button></div>'
+    + (panel.length ? panel.map(filaPanel).join('') : '<div class="cc-vacio">Cargando…</div>') + '</div>'
+    + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Arena y Externos</b><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar usuario</button></div>'
     + (us.length ? us.map(fila).join('') : '<div class="cc-vacio">Ninguno todavía.</div>') + '</div>';
+  if (ccCuentas === null) ccTraerCuentas();
+}
+// Todas las cuentas (las trae el servidor, una vez): las que no tienen ficha son del panel.
+let ccCuentas = null;
+async function ccTraerCuentas() {
+  ccCuentas = [];
+  try {
+    const r = await fetch('/api/supervisor?usuarios=1', { headers: { ...(await authHeader()) } });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && Array.isArray(d.usuarios)) ccCuentas = d.usuarios;
+  } catch (_) {}
+  if (ccVista === 'cuentas') renderCcUsuarios();
+}
+const USU_ORDEN = { admin: 0, admin_externos: 1, admin_movistar: 2 };
+function ccPanelLista() {
+  const conFicha = userProfiles.filter(p => USU_ROLES[p.rol]);
+  const ids = new Set(userProfiles.map(p => p.id));
+  const sinFicha = (ccCuentas || []).filter(u => !ids.has(u.id)).map(u => ({ id: u.id, email: u.email, nombre: u.nombre, rol: 'admin', sinFicha: true }));
+  // Yo, aunque todavía no haya llegado la lista.
+  const yo = !ids.has(currentUserId) && !sinFicha.some(u => u.id === currentUserId) && currentUserRole === 'admin' ? [{ id: currentUserId, email: (document.getElementById('userEmail') || {}).textContent || '', nombre: currentUserName, rol: 'admin', sinFicha: true }] : [];
+  return conFicha.concat(sinFicha, yo).sort((a, b) => (USU_ORDEN[a.rol] - USU_ORDEN[b.rol]) || String(a.nombre || a.email || '').localeCompare(String(b.nombre || b.email || ''), 'es'));
 }
 // Quitar el acceso: se borra la cuenta (no entra más a ninguna de las dos) y sale de la lista de Externos.
 async function ccQuitarUsuario(id) {
@@ -19997,7 +20031,7 @@ async function extInvitar() {
 // Ponerle la contraseña (3-dic): la escribís vos (o se genera) y sale el texto para mandarle por WhatsApp.
 async function extPonerClave(id) {
   const p = userProfiles.find(x => x.id === id); if (!p) return;
-  const escrita = prompt('Contraseña para ' + (p.nombre || p.email) + '.\n\nEscribila (8 caracteres o más, sin espacios) o dejá vacío para que se genere una. Después la puede cambiar desde la app («Cambiar mi contraseña»).', '');
+  const escrita = prompt('Contraseña para ' + (p.nombre || p.email) + '.\n\nEscribila (8 caracteres o más, sin espacios) o dejá vacío para que se genere una. Después la puede cambiar ' + (USU_ROLES[p.rol] ? 'con la llave de arriba del panel.' : 'desde la app («Cambiar mi contraseña»).'), '');
   if (escrita === null) return;
   const clave = escrita.trim();
   if (clave && (clave.length < 8 || clave.length > 64 || /\s/.test(clave))) { toast('La contraseña tiene que tener 8 caracteres o más, sin espacios'); return; }
@@ -20005,7 +20039,7 @@ async function extPonerClave(id) {
     const r = await fetch('/api/supervisor', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(clave ? { id, password: clave } : { id }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast(d.error || 'No se pudo poner la contraseña'); return; }
-    mostrarAccesoSup(p.email || d.email, d.password, p.rol === 'gerencia' ? 'externos_arena' : 'externos', 'Contraseña de ' + (p.nombre || p.email));
+    mostrarAccesoSup(p.email || d.email, d.password, USU_ROLES[p.rol] ? 'panel' : p.rol === 'gerencia' ? 'externos_arena' : 'externos', 'Contraseña de ' + (p.nombre || p.email));
   } catch (err) { toast('Error: ' + ((err && err.message) || err)); }
 }
 async function extReenviarAcceso(id) {
@@ -20215,7 +20249,7 @@ async function crearUsuarioPanel() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast(data.error || 'No se pudo crear el usuario'); return; }
     userProfiles.push({ id: data.id, nombre, rol, email: data.email });
-    renderUsuariosPanel(); closeM('mUsuarios');
+    renderUsuariosPanel(); closeM('mUsuarios'); try { if (ccVista === 'cuentas') renderCcUsuarios(); } catch (_) {}
     mostrarAccesoSup(data.email, data.password, 'panel');
   } catch (err) { toast('Error creando el usuario: ' + err.message); }
   finally { btn.disabled = false; btn.textContent = 'Crear usuario'; }
@@ -20238,7 +20272,7 @@ async function quitarUsuarioPanel(id) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast(data.error || 'No se pudo quitar'); return; }
     userProfiles = userProfiles.filter(p => p.id !== id);
-    renderUsuariosPanel(); toast('Acceso quitado');
+    renderUsuariosPanel(); try { if (ccVista === 'cuentas') renderCcUsuarios(); } catch (_) {} toast('Acceso quitado');
   } catch (err) { toast('Error: ' + err.message); }
 }
 async function copiarAccesoSup() {
