@@ -1110,6 +1110,11 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .pu-partes,.pu-dias{display:flex;gap:6px;flex-wrap:wrap}
 .pu-parte,.pu-dia{border:1px solid #d4d4d8;background:#fff;color:#3f3f46;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}
 .pu-parte.on,.pu-dia.on{background:#18181b;border-color:#18181b;color:#fff}
+.sd-s{font-size:12.5px;color:#71717a;line-height:1.5;margin:-4px 0 14px}
+.sd-puestos{display:flex;flex-direction:column;gap:6px}
+.sd-p{display:flex;align-items:center;gap:10px;border:1px solid #e4e4e7;border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer}
+.sd-p b{font-weight:600}.sd-p span{margin-left:auto;color:#71717a;font-size:12px}
+.fg label.sd-p{display:flex;text-transform:none;letter-spacing:0;font-size:13px;font-weight:400;color:#18181b;margin:0}
 .det-partes{display:flex;gap:10px;margin:4px 0 14px;flex-wrap:wrap}
 .det-parte{flex:1;min-width:220px;max-width:420px;text-align:left;border:1px solid #e4e4e7;background:#fff;border-radius:12px;padding:10px 14px;cursor:pointer;font:inherit;display:flex;flex-direction:column;gap:2px}
 .det-parte b{font-size:14px;font-weight:600;color:#18181b}.det-parte span{font-size:12px;color:#71717a}
@@ -2193,7 +2198,9 @@ tr:hover td{background:#f9f9fb}
         <button type="button" class="acc-it peligro" onclick="cerrarDetMas();deleteCurrentConv()"><i class="ic ic-tacho"></i><span><b>Eliminar</b><span>La borra con sus postulaciones: no se puede deshacer</span></span></button>
           </div>
         </div>
-        <button class="btn btn-sec btn-sm" onclick="editCurrentConv()" title="Nombre, días, lugar, datos del mail y opciones"><i class="ic ic-lapiz"></i> Editar</button>
+        <button class="btn btn-sec btn-sm" id="btnEditConv" onclick="editCurrentConv()" title="Nombre, días, lugar, datos del mail y opciones"><i class="ic ic-lapiz"></i> Editar</button>
+        <button class="btn btn-sec btn-sm" id="btnEditAcr" style="display:none" onclick="editCurrentConv('acreditaciones')" title="Los datos del evento (nombre, lugar, WhatsApp, contratos) y los días de Acreditaciones, del armado al desarme"><i class="ic ic-lapiz"></i> Evento y Acreditaciones</button>
+        <button class="btn btn-sec btn-sm" id="btnEditServ" style="display:none" onclick="openServDias()" title="Los días del show y el horario de los puestos de Servicios: no cambia nada de Acreditaciones"><i class="ic ic-lapiz"></i> Días de Servicios</button>
       </div>
     </div>
     <div class="cal-fijo" id="calFijoSec" style="display:none"></div>
@@ -2635,7 +2642,7 @@ tr:hover td{background:#f9f9fb}
         </div>
       </section>
 
-      <section class="cv-sec">
+      <section class="cv-sec" id="cvSecDias">
         <div class="cv-sec-t">Días y turnos</div>
         <div class="cv-sec-s">Tocá los días en el calendario (otra vez para sacarlo) o cargá un rango de una vez.</div>
         <div class="fechas-2col">
@@ -2722,6 +2729,18 @@ tr:hover td{background:#f9f9fb}
     <details class="pu-boceto" id="puBocetoBox"><summary>Ver cómo queda el mail de confirmación</summary><pre id="puBoceto"></pre></details>
     <div class="fg"><label>Descripción</label><textarea class="fi" id="puDesc" placeholder="Requisitos, horarios..."></textarea></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mPuesto')">Cancelar</button><button class="btn btn-primary" onclick="savePuesto()">Guardar</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="mServDias" style="display:none" onclick="bgClose('mServDias',event)">
+  <div class="modal">
+    <div class="modal-title"><span>Días de Servicios</span><button class="mclose" onclick="closeM('mServDias')">✕</button></div>
+    <div class="sd-s">Los días del show y el horario de los puestos de Servicios (supervisores, hidratación, boletería…). No cambia nada de Acreditaciones: ni sus días, ni la grilla de Turnos, ni su gente.</div>
+    <div class="fg"><label>Días del show</label><div class="pu-dias" id="sdDias"></div></div>
+    <div class="fg"><label for="sdHorario">Horario</label><input type="text" class="fi" id="sdHorario"></div>
+    <div class="fg"><label>Para estos puestos</label><div class="sd-puestos" id="sdPuestos"></div></div>
+    <div class="sd-s" style="margin-top:4px">Cada puesto se puede cambiar después en su lápiz (otro día, otro horario, los datos de su mail).</div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mServDias')">Cancelar</button><button class="btn btn-primary" onclick="guardarServDias()">Guardar</button></div>
   </div>
 </div>
 
@@ -11571,9 +11590,61 @@ function cvModo(nueva) {
   cvPintarSegs();
   setTimeout(() => { const c = document.querySelector('#mConv .cv-cuerpo'); if (c) c.scrollTop = 0; }, 0);
 }
-function openAddConv() { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : cvArea === 'fijos' ? (cvFijo || 'campo_polo') : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = false; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); showM('mConv'); }
-function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); showM('mConv'); }
-function editCurrentConv() { if (currentConvId) openEditConv(currentConvId); }
+function openAddConv() { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : cvArea === 'fijos' ? (cvFijo || 'campo_polo') : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = false; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); cvRotulos(false); showM('mConv'); }
+function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); cvRotulos(false); showM('mConv'); }
+function editCurrentConv(parte) {
+  if (!currentConvId) return; openEditConv(currentConvId);
+  if (parte !== 'acreditaciones') return;
+  document.getElementById('mConvTitle').textContent = 'Evento y Acreditaciones';
+  cvRotulos(true);
+}
+// En un evento con las dos partes, la ventana del evento dice que sus días son los de Acreditaciones (los de Servicios se
+// marcan aparte); en las demás, los textos de siempre.
+const CV_ROT = {};
+function cvRotulos(acr) {
+  const set = (sel, txt) => { const el = document.querySelector(sel); if (!el) return; if (!(sel in CV_ROT)) CV_ROT[sel] = el.textContent; el.textContent = acr ? txt : CV_ROT[sel]; };
+  set('#mConvBajada', 'Los datos del evento y los días de Acreditaciones. Los días y el horario de Servicios van aparte, en «Días de Servicios».');
+  set('#cvSecDias .cv-sec-t', 'Días de Acreditaciones (del armado al desarme)');
+  set('#cvSecDias .cv-sec-s', 'Son los días del evento. Los de Servicios (los del show) se marcan en «Días de Servicios» y no cambian con esto.');
+  set('label[for="cHorario"]', 'Horario de Acreditaciones');
+}
+// ── Días de Servicios (4-dic): los días del show y el horario de los puestos de Servicios, todos juntos. ──
+let sdSel = new Set(), sdPuestosSel = new Set();
+function serviciosPuestos(c) { return ((c && c.puestos) || []).filter(p => parteDePuesto(c, p) === 'servicios'); }
+function openServDias() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const ps = serviciosPuestos(c);
+  sdSel = new Set(ps.length ? diasDeParte(c, 'servicios') : []); sdPuestosSel = new Set(ps.map(p => p.id));
+  const hs = [...new Set(ps.map(p => p.horario || ''))], h = document.getElementById('sdHorario');
+  h.value = hs.length === 1 ? hs[0] : '';
+  h.placeholder = hs.length > 1 ? 'Cada puesto tiene el suyo: escribí uno para todos o dejalo vacío' : 'Ej: 17:00 a 03:00';
+  sdPintar(); showM('mServDias');
+}
+function sdPintar() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  document.getElementById('sdDias').innerHTML = convFechasArr(c).slice().sort().map(f => '<button type="button" class="pu-dia' + (sdSel.has(f) ? ' on' : '') + '" onclick="sdTocarDia(\'' + f + '\')">' + e(diaCorto(f)) + '</button>').join('') || '<span class="cv-ayuda">El evento no tiene días: cargalos en «Evento y Acreditaciones».</span>';
+  const ps = serviciosPuestos(c);
+  document.getElementById('sdPuestos').innerHTML = ps.length ? ps.map(p => '<label class="sd-p"><input type="checkbox" class="cb" data-id="' + e(p.id) + '"' + (sdPuestosSel.has(p.id) ? ' checked' : '') + ' onchange="sdTocarPuesto(this)"><b>' + e(p.nombre) + '</b><span>' + e(diasTexto(fechasDePuesto(c, p)) + (p.horario ? ' · ' + p.horario : '')) + '</span></label>').join('')
+    : '<span class="cv-ayuda">Todavía no hay puestos de Servicios: agregalos con «+ Agregar puesto» en la parte Servicios.</span>';
+}
+function sdTocarDia(f) { if (sdSel.has(f)) sdSel.delete(f); else sdSel.add(f); sdPintar(); }
+function sdTocarPuesto(cb) { if (cb.checked) sdPuestosSel.add(cb.dataset.id); else sdPuestosSel.delete(cb.dataset.id); }
+async function guardarServDias() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const sel = [...sdSel].sort(), h = document.getElementById('sdHorario').value.trim();
+  const ps = serviciosPuestos(c).filter(p => sdPuestosSel.has(p.id));
+  if (!sel.length) { toast('Marcá al menos un día del show'); return; }
+  if (!ps.length) { toast('Elegí al menos un puesto de Servicios'); return; }
+  if (!puestosConPartes) { toast('Para guardar los días de Servicios falta correr partes-externos.sql en Supabase'); return; }
+  for (const p of ps) {
+    const cambios = { parte: 'servicios', fechas: sel.join(',') }; if (h) cambios.horario = h;
+    try { await sbUpdate('puestos', p.id, cambios); } catch (_) { return; }
+    p.parte = 'servicios'; p.fechas = cambios.fechas; if (h) p.horario = h;
+  }
+  closeM('mServDias'); detParte = 'servicios';
+  toast('Servicios: ' + diasTexto(sel) + (h ? ' · ' + h : '') + ' (' + ps.length + (ps.length === 1 ? ' puesto' : ' puestos') + ')');
+  try { renderPuestos(); renderDetStats(); } catch (_) {}
+}
 
 async function saveConv() {
   const nom = document.getElementById('cNombre').value.trim(); if (!nom) { toast('El nombre es obligatorio'); return; }
@@ -11624,13 +11695,13 @@ function toggleArchivar(id) { const c = convs.find(x => x.id === id); if (c) arc
 
 function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puCargarExt(null); puBoceto(); showM('mPuesto'); }
 // Lo de Externos en el formulario del puesto (4-dic): la parte, los días y los datos del mail, con lo del evento escrito.
-let puParteSel = 'servicios', puDiasSel = new Set();
+let puParteSel = 'servicios', puDiasSel = new Set(), puParteTocada = false;
 function puCargarExt(p) {
   const c = convs.find(x => x.id === currentConvId), ext = !!c && conPartes(c);
   ['puParteFg', 'puDiasFg'].forEach(id => { document.getElementById(id).style.display = ext ? '' : 'none'; });
   document.getElementById('puExtMail').style.display = ext && normArea(c.area) !== 'movistar_arena' ? '' : 'none';
   if (!c) return;
-  puParteSel = p ? parteDePuesto(c, p) : (conPartes(c) ? detParte : 'servicios');
+  puParteSel = p ? parteDePuesto(c, p) : (conPartes(c) ? detParte : 'servicios'); puParteTocada = false;
   puDiasSel = new Set(p ? fechasDePuesto(c, p) : convFechasArr(c));
   const dm = (p && p.datosMail) || {}, def = mailDefEvento(c);
   [['puLugar', 'venue'], ['puWhatsapp', 'whatsapp'], ['puPago', 'pago'], ['puVianda', 'vianda'], ['puVestimenta', 'vestimenta']].forEach(([id, k]) => { document.getElementById(id).value = dm[k] || def[k] || ''; });
@@ -11639,9 +11710,14 @@ function puCargarExt(p) {
 function puPintarExt() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   document.querySelectorAll('#puParteFg .pu-parte').forEach(b => b.classList.toggle('on', b.dataset.p === puParteSel));
-  document.getElementById('puDias').innerHTML = convFechasArr(c).slice().sort().map(f => '<button type="button" class="pu-dia' + (puDiasSel.has(f) ? ' on' : '') + '" onclick="puTocarDia(\'' + f + '\')">' + e(diaCorto(f)) + '</button>').join('') || '<span class="cv-ayuda">El evento no tiene días: cargalos en Editar.</span>';
+  document.getElementById('puDias').innerHTML = convFechasArr(c).slice().sort().map(f => '<button type="button" class="pu-dia' + (puDiasSel.has(f) ? ' on' : '') + '" onclick="puTocarDia(\'' + f + '\')">' + e(diaCorto(f)) + '</button>').join('') || '<span class="cv-ayuda">El evento no tiene días: cargalos en «Evento y Acreditaciones».</span>';
 }
-function puElegirParte(k) { if (PARTES[k]) { puParteSel = k; puPintarExt(); } }
+function puElegirParte(k) { if (PARTES[k]) { puParteSel = k; puParteTocada = true; puPintarExt(); } }
+document.addEventListener('input', ev => {
+  if (!ev.target || ev.target.id !== 'puNombre' || editPuestoId || puParteTocada) return;
+  const c = convs.find(x => x.id === currentConvId); if (!c || !conPartes(c)) return;
+  puParteSel = /acredit|operador/i.test(ev.target.value) ? 'acreditaciones' : detParte; puPintarExt();
+});
 function puTocarDia(f) { if (puDiasSel.has(f)) puDiasSel.delete(f); else puDiasSel.add(f); puPintarExt(); puBoceto(); }
 // Contrato al confirmar (22-nov, Externos): había un tilde en el puesto para que el contrato de todo el período
 // saliera con el ✓ CONFIRMO del mail. Desde el 1-dic TODOS los contratos salen por presente (con la P de la
@@ -11679,7 +11755,7 @@ async function savePuesto() {
     if (todos.length && !sel.length) { toast('Elegí al menos un día para este puesto'); return; }
     const def = mailDefEvento(c), dm = {};
     [['venue', 'puLugar'], ['whatsapp', 'puWhatsapp'], ['pago', 'puPago'], ['vianda', 'puVianda'], ['vestimenta', 'puVestimenta']].forEach(([k, id]) => { const val = document.getElementById(id).value.trim(); if (val && val !== def[k]) dm[k] = val; });
-    ext = { parte: puParteSel, fechas: sel.length === todos.length && sel.every((f, i) => f === todos[i]) ? null : sel.join(','), datos_mail: Object.keys(dm).length ? dm : null };
+    ext = { parte: puParteSel, fechas: puParteSel === 'acreditaciones' && sel.length === todos.length && sel.every((f, i) => f === todos[i]) ? null : sel.join(','), datos_mail: Object.keys(dm).length ? dm : null };
     if (puestosConPartes) Object.assign(d, ext); else toast('Para guardar la parte, los días y los datos del mail del puesto falta correr partes-externos.sql en Supabase');
   }
   if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.horario = horario; p.alConfirmar = alConf; } }
@@ -12184,6 +12260,16 @@ function tgApNom(nombre) { const a = apellidoYNombre(nombrePropio(nombre || ''))
 function tgNombreCorto(x) { return tgApNom(tgNombreDe(x)); }
 function tgPila(x) { return tgNombreDe(x).split(/\s+/)[0] || tgApellido(x); }
 function tgSlot(c, id) { return tgTurnos(c).find(t => t.id === id) || null; }
+// Los puestos de Acreditaciones (4-dic, Martu: «los de los turnos de acreditaciones se suman como convocados en la pestaña
+// de Supervisor»: la grilla tomaba el primer puesto del evento, que era Supervisor). En los eventos con las dos partes, la
+// grilla va siempre a un puesto de Acreditaciones: el marcado así o, sin la marca, el que dice operador o acreditación.
+function tgPuestosAcr(c) { return ((c && c.puestos) || []).filter(p => p.parte === 'acreditaciones' || (!p.parte && /acredit|operador/i.test(p.nombre || ''))); }
+function tgPuestoDef(c, pid) {
+  const ps = (c && c.puestos) || [];
+  if (!conPartes(c)) return pid || (ps[0] || {}).id || '';
+  const acr = tgPuestosAcr(c);
+  return pid && acr.some(p => p.id === pid) ? pid : (acr[0] || {}).id || '';
+}
 // "9 hs día" / "9 hs noche", del horario.
 function tgDuracion(f) {
   const m = String(f.horario || '').match(/(\d{1,2})[:.](\d{2})\D+(\d{1,2})[:.](\d{2})/);
@@ -12202,7 +12288,7 @@ async function openTurnosAcr() {
   tgCerrarPop();
   // Un evento sin la grilla arranca con las tres filas del video, vacías: se cargan tocando las celdas.
   if (!tgEsGrilla(c) && !tgFilasExtra.some(f => f.convId === c.id)) {
-    const pid = ((c.puestos || [])[0] || {}).id || '';
+    const pid = tgPuestoDef(c, '');
     TG_FILAS_BASE.forEach(f => tgFilasExtra.push(Object.assign({ convId: c.id, cupo: 1, monto: '', puestoId: pid }, f)));
   }
   document.getElementById('tgCuerpo').innerHTML = '<div class="empty">Cargando…</div>';
@@ -12429,7 +12515,7 @@ async function tgCrearCelda(dia, clave) {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   const f = tgGrilla(c).filas.find(x => x.clave === clave); if (!f) return;
   const ts = tgTurnos(c), viejo = ts.find(t => t.fecha === dia && !t.nombre);
-  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: f.puestoId || ((c.puestos || [])[0] || {}).id || '' };
+  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId) };
   const nuevos = viejo ? ts.map(t => t.id === viejo.id ? Object.assign({}, t, datos) : t) : ts.concat([Object.assign({ id: uid(), fecha: dia }, datos)]);
   try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
   renderTurnosAcr();
@@ -12582,7 +12668,7 @@ async function tgHorario(slotId) {
 function tgFila(ev, clave) {
   ev.stopPropagation();
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
-  const f = clave ? tgGrilla(c).filas.find(x => x.clave === clave) : null, pues = c.puestos || [];
+  const f = clave ? tgGrilla(c).filas.find(x => x.clave === clave) : null, pues = conPartes(c) ? tgPuestosAcr(c) : (c.puestos || []);
   tgSlotElegido = null; tgFilaEdit = { clave: f ? f.clave : '', virtual: !f || !!f.virtual };
   const val = (k, def) => e(f && f[k] != null ? f[k] : def);
   const pop = document.getElementById('tgPop');
@@ -12594,8 +12680,8 @@ function tgFila(ev, clave) {
     <div class="tg-dos"><label class="tg-cpo">Horario${f && !f.virtual ? ' de todos los días' : ''}<input class="fi" id="tgfHor" value="${f && f.horarioUnico ? val('horario', '') : ''}" placeholder="${f && !f.horarioUnico ? 'Cada día tiene el suyo' : '08:00 a 17:00'}"></label>
       <label class="tg-cpo">Cupo por día<input class="fi" id="tgfCupo" type="number" min="1" value="${val('cupo', 1) || 1}"></label></div>
     <div class="tg-dos"><label class="tg-cpo">Monto por jornada<input class="fi" id="tgfMonto" inputmode="decimal" value="${val('monto', '')}" placeholder="Según tarifario"></label>
-      <label class="tg-cpo">Puesto (contrato)<select class="fi" id="tgfPue">${pues.length ? pues.map(p => `<option value="${p.id}"${p.id === ((f && f.puestoId) || (pues[0] || {}).id) ? ' selected' : ''}>${e(p.nombre)}</option>`).join('') : '<option value="">—</option>'}</select></label></div>
-    ${pues.length ? '' : '<div class="tg-aviso" style="margin:0">El evento no tiene puestos: creá uno (por ejemplo, "Operador de acreditaciones") para que el contrato diga el puesto.</div>'}
+      <label class="tg-cpo">Puesto (contrato)<select class="fi" id="tgfPue">${pues.length ? pues.map(p => `<option value="${p.id}"${p.id === tgPuestoDef(c, f && f.puestoId) ? ' selected' : ''}>${e(p.nombre)}</option>`).join('') : '<option value="">—</option>'}</select></label></div>
+    ${pues.length ? '' : conPartes(c) ? '<div class="tg-aviso" style="margin:0">Todavía no hay un puesto de Acreditaciones: al asignar a alguien se crea solo "Operador de acreditaciones" (es el que dice el contrato). Los de Servicios no se usan acá.</div>' : '<div class="tg-aviso" style="margin:0">El evento no tiene puestos: creá uno (por ejemplo, "Operador de acreditaciones") para que el contrato diga el puesto.</div>'}
     <div class="tg-acc">${f ? `<button type="button" class="tg-link peligro" onclick="tgFilaSacar()" title="Borrar esta fila con todos sus días">Borrar este turno</button>` : ''}<span style="flex:1"></span>
       <button type="button" class="btn btn-sec btn-sm" onclick="tgCerrarPop()">Cancelar</button><button type="button" class="btn btn-primary btn-sm" onclick="tgFilaGuardar()">Guardar</button></div>`;
   tgUbicarPop(ev.currentTarget);
@@ -12845,11 +12931,14 @@ function tgUbicarPop(ancla) {
 async function tgAsignar(personaId) {
   const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, tgSlotElegido), per = personaPorId(personaId); if (!t || !per) return;
   if (!asignacionesEnBase) { toast('Falta correr turnos-acreditaciones.sql en Supabase'); return; }
-  let puestoId = t.puestoId || ((c.puestos || [])[0] || {}).id || null;
+  let puestoId = tgPuestoDef(c, t.puestoId) || null;
   // Sin puestos (1-dic): se crea solo "Operador de acreditaciones", que es el que dice el contrato.
   if (!puestoId) { const p = await tgPuestoAuto(c); if (!p) return; puestoId = p.id; }
   const suyas = posts.filter(x => x.convId === c.id && x.personaId === personaId && x.estado !== 'rechazado');
-  let post = suyas.find(x => !puestoId || x.puestoId === puestoId) || suyas[0];
+  // Con las dos partes, el turno va en su postulación de Acreditaciones: si sólo está en un puesto de Servicios (un
+  // supervisor que también hace un turno), se le suma una de Acreditaciones; no se mezcla con la de Servicios.
+  const acrIds = tgPuestosAcr(c).map(p => p.id);
+  let post = suyas.find(x => !puestoId || x.puestoId === puestoId) || (conPartes(c) ? suyas.find(x => acrIds.includes(x.puestoId)) : suyas[0]);
   try {
     if (!post) {
       post = { id: uid(), convId: c.id, puestoId, personaId, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: { [t.id]: 'propuesto' }, cuit: per.cuit || null, confirmacion: null };
@@ -12872,9 +12961,10 @@ async function tgAsignar(personaId) {
 
 async function tgPuestoAuto(c) {
   const d = { id: uid(), conv_id: c.id, nombre: 'Operador de acreditaciones', cupos: Math.max(1, tgTurnos(c).reduce((s, t) => s + (Number(t.cupo) || 1), 0)), area: null, descripcion: null, remuneracion: null };
+  if (conPartes(c) && puestosConPartes) d.parte = 'acreditaciones';
   try { await sbUpsert('puestos', d); } catch (_) { toast('No se pudo crear el puesto'); return null; }
   if (!c.puestos) c.puestos = [];
-  const p = { id: d.id, nombre: d.nombre, cupos: d.cupos, area: '', desc: '', remuneracion: '', alConfirmar: false }; c.puestos.push(p);
+  const p = { id: d.id, nombre: d.nombre, cupos: d.cupos, area: '', desc: '', remuneracion: '', alConfirmar: false, parte: d.parte || '', fechas: '', datosMail: {} }; c.puestos.push(p);
   try { renderPuestos(); renderDetStats(); } catch (_) {}
   toast('Se creó el puesto "Operador de acreditaciones" (es el que dice el contrato)');
   return p;
@@ -17874,6 +17964,8 @@ function parteInicial(c) {
 }
 function renderPartes() {
   const box = document.getElementById('detPartes'), c = convs.find(x => x.id === currentConvId); if (!box) return;
+  { const dos = !!c && conPartes(c), ver = (id, si) => { const b = document.getElementById(id); if (b) b.style.display = si ? '' : 'none'; };
+    ver('btnEditConv', !dos); ver('btnEditAcr', dos); ver('btnEditServ', dos); }
   if (!c || !conPartes(c)) { box.innerHTML = ''; return; }
   if (detParteConv !== c.id) { detParteConv = c.id; detParte = parteInicial(c); }
   const bt = document.getElementById('btnTurnosAcr'); if (bt) bt.style.display = detParte === 'acreditaciones' ? '' : 'none';
