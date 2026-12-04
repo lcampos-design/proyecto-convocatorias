@@ -1106,6 +1106,11 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .d-tit{font-size:14px;font-weight:600;color:var(--r-ink)}
 .d-sub{font-size:12px;color:var(--r-faint);margin:2px 0 12px}
 .d-tareas{display:flex;gap:12px;flex-wrap:wrap}
+.det-rev{margin-top:10px;font-size:12.5px;border:1px solid #e4e4e7;border-radius:10px;padding:9px 12px;background:#fafafa;max-width:760px}
+.det-rev b{color:var(--alerta);font-weight:600}.det-rev ul{margin:4px 0 0;padding-left:18px}.det-rev li{margin:2px 0}.det-rev .dr-a{color:#71717a;font-size:11.5px}
+.det-rev.ok{border:0;background:none;padding:2px 0;color:#71717a}
+.rev-ev{border:1px solid #e4e4e7;border-radius:10px;padding:10px 12px;margin-bottom:10px}.rev-ev-t{font-weight:600;cursor:pointer}.rev-ev-t:hover{text-decoration:underline}
+.rev-ev ul{margin:6px 0 0;padding-left:18px;font-size:12.5px}.rev-ev li{margin:3px 0}.rev-ev .dr-a{color:#71717a;font-size:11.5px}
 .d-tarea{flex:1;min-width:150px;background:#fff;border:1px solid var(--r-line);border-radius:12px;padding:16px 18px;cursor:pointer;transition:border-color .12s,box-shadow .12s}
 .d-tarea:hover{border-color:#d4d4d8;box-shadow:0 2px 10px rgba(24,24,27,.06)}
 .d-tarea-n{font-size:28px;font-weight:700;color:var(--alerta);line-height:1;font-variant-numeric:tabular-nums}
@@ -2148,7 +2153,7 @@ tr:hover td{background:#f9f9fb}
   <div id="cv-detail" style="display:none">
     <div class="det-hdr">
       <button class="back-btn" onclick="closeDetail()">← Volver</button>
-      <div><div class="det-title" id="detTitle"></div><div class="det-meta" id="detMeta"></div><div class="det-stats" id="detStats"></div></div>
+      <div><div class="det-title" id="detTitle"></div><div class="det-meta" id="detMeta"></div><div class="det-stats" id="detStats"></div><div id="detRevision"></div></div>
       <!-- Lo del trabajo diario a la vista (la disponibilidad, para armar el
            equipo); lo demás, en un menú. Pasar lista lo hacen los supervisores
            desde su app: acá queda en el menú, sólo para corregir. Editar y
@@ -4295,6 +4300,8 @@ async function loadAll() {
   contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
   // Las cuentas de Eventos externos ven solas todos los eventos de Externos (2-dic): se pone al día al abrir el panel.
   setTimeout(() => { try { extSincronizar(); } catch (_) {} }, 1500);
+  // Los contratos de las P que no lo tienen (4-dic): salen solos; lo que no puede salir queda a la vista.
+  setTimeout(() => { try { ctRevisar(); } catch (_) {} }, 5000);
   const geCfg = (cfgData || []).find(c => c.key === 'gerencia_externos');
   gerenciaExt = new Set(Array.isArray(geCfg && geCfg.value) ? geCfg.value : []);
   const dtCfg = (cfgData || []).find(c => c.key === 'dispo_tipo');
@@ -4592,7 +4599,7 @@ function renderDashboard() {
     + tarea(extHoy.length, 'Eventos hoy', extHoy.length ? extHoy.map(nombreCorto).slice(0, 2).join(' · ') : 'Hoy no hay', extHoy.length === 1 ? "goSec('convs');openDetail('" + extHoy[0].id + "')" : "goSec('control');ccIr('externos')", true)
     + tarea(extHoy.reduce((t, c) => t + presentesHoy(c), 0), 'Presentes hoy', 'Marcados en la app o el panel', "goSec('control');ccIr('externos')", true)
     + tarea(ctHoyExt, 'Contratos de hoy', 'Salieron con el presente', "goSec('contratos');setCtArea('externos')", true) + '</div>'
-    + '<div class="d-panel" style="margin-top:12px">' + (extProx.length ? extProx.slice(0, 4).map(x => filaProx(x, "goSec('convs');openDetail('" + x.c.id + "')")).join('') : '<div class="empty">No hay eventos de Externos por delante.</div>') + '</div>'
+    + '<div class="d-panel" style="margin-top:12px">' + revisionExtFilaHTML() + (extProx.length ? extProx.slice(0, 4).map(x => filaProx(x, "goSec('convs');openDetail('" + x.c.id + "')")).join('') : '<div class="empty">No hay eventos de Externos por delante.</div>') + '</div>'
     + '</div></div>';
 
   // ── Convocatorias: por área y las que vienen, con su cupo ──
@@ -7246,6 +7253,7 @@ function openDetail(id) {
   const bt = document.getElementById('btnTurnosAcr'); if (bt) bt.style.display = (c.area === 'movistar_arena' && !tgEsGrilla(c)) || esFijo(c.area) ? 'none' : '';
   cfAbiertoAgregar = false; cfBusca = '';
   renderDetStats(); renderPuestos(); renderCalFijo();
+  if (normArea(c.area) === 'externos') ctRevisar(c.id);
 }
 
 function syncPublicadaBtn(c) {
@@ -11307,7 +11315,7 @@ function renderDetStats() {
     (esEventoExt(c) ? `<span class="dstat" title="De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)">Dispo: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}${dispoOtrasGenerales(c).length ? '<optgroup label="Otra disponibilidad general">' + dispoOtrasGenerales(c).map(g => `<option value="${g.id}"${(dispoElegidaDe(c) || {}).id === g.id ? ' selected' : ''}>${e(g.nombre)}</option>`).join('') + '</optgroup>' : ''}</select></span>` : '') +
     (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '');
 }
-function renderPuestos() { const c = convs.find(x => x.id === currentConvId); if (!c) { document.getElementById('puestosContainer').innerHTML = ''; return; } if (!(c.puestos || []).length) { document.getElementById('puestosContainer').innerHTML = '<div class="empty">No hay puestos. Agregá el primero.</div>'; return; } document.getElementById('puestosContainer').innerHTML = (c.puestos || []).map(p => puestoCardHTML(p, c)).join(''); }
+function renderPuestos() { try { renderDetRevision(); } catch (_) {} const c = convs.find(x => x.id === currentConvId); if (!c) { document.getElementById('puestosContainer').innerHTML = ''; return; } if (!(c.puestos || []).length) { document.getElementById('puestosContainer').innerHTML = '<div class="empty">No hay puestos. Agregá el primero.</div>'; return; } document.getElementById('puestosContainer').innerHTML = (c.puestos || []).map(p => puestoCardHTML(p, c)).join(''); }
 // Cada puesto en un renglón: nombre y etiquetas a la izquierda, cupos y avance
 // en el medio, acciones a la derecha. Antes era una tarjeta de tres pisos.
 function puestoCardHTML(p, c) {
@@ -20561,6 +20569,115 @@ function respDeConv(c) {
     })
     .sort((a, b) => String(b.r.received_at || '').localeCompare(String(a.r.received_at || '')));
 }
+// ── PRESENTES Y CONTRATOS, SIN SORPRESAS (4-dic) ──
+// Thomas: "que los confirmados ya estén para pasar presentes, en su respectiva área, con el contrato configurado con el
+// monto cargado y que se envíe con el presente; evitar que esté todos los días diciéndote que algo no funciona".
+// (1) Antes de cada evento de Externos, lo que haría que un contrato no salga: puesto o turno sin monto, gente sin mail
+// (ni en la nómina ni en su inscripción), gente sin puesto (en la app no aparece en ningún área) y el modelo de contrato.
+// Se ve en la cabecera del evento y en el Dashboard. (2) La revisión del servidor (api/contrato-al-confirmar.js,
+// accion 'revisar'): manda el contrato de cada P que no lo tiene y dice por qué no salió lo que no pudo salir. Corre
+// sola una vez por día (cron), al abrir el panel y al abrir cada evento de Externos.
+let ctRevision = { problemas: [], ultimas: {} }, ctRevisando = false;
+const CT_MOTIVO = { sin_monto: 'sin monto en su puesto', sin_mail: 'sin mail', sin_plantilla: 'falta el modelo de contrato', sin_plantilla_leg: 'falta guardar el modelo de LEG', sin_turno: 'el turno ya no está' };
+function prepEvento(c) {
+  const gente = posts.filter(p => p.convId === c.id && p.estado !== 'rechazado' && p.confirmacion !== 'no' && esAprobado(p));
+  const pu = id => (c.puestos || []).find(p => p.id === id);
+  const sinMonto = new Map(), sinMail = [], sinArea = [];
+  gente.forEach(p => {
+    const turnos = Object.entries(asignacionesDe(p)).filter(([, v]) => v && v !== 'rechazado').map(([k]) => tgSlot(c, k)).filter(x => x && x.nombre);
+    // El monto que va a llevar el contrato (como el servidor): el del turno; si no, el de su puesto; si no, el del evento.
+    const faltan = turnos.length
+      ? turnos.filter(x => !(tgMonto(x.monto) || montoANumero(remuneracionDe(c, x.puestoId || p.puestoId)) || montoANumero(remuneracionDe(c, p.puestoId)))).map(x => x.nombre)
+      : (montoANumero(remuneracionDe(c, p.puestoId)) || ((c.puestos || []).length && !pu(p.puestoId)) ? [] : [(pu(p.puestoId) || {}).nombre || 'Sin puesto']);   // sin puesto: ya va en «sin puesto»
+    faltan.forEach(n => sinMonto.set(n, (sinMonto.get(n) || 0) + 1));
+    if (!String(getPersonaEmail(p) || '').includes('@')) sinMail.push(p);
+    if ((c.puestos || []).length && !pu(p.puestoId)) sinArea.push(p);
+  });
+  const nombres = l => l.slice(0, 4).map(p => nombrePropio(p.nombre || '')).join(', ') + (l.length > 4 ? ' y ' + (l.length - 4) + ' más' : '');
+  const leg = empresaContrato(c) === 'leg', sinModelo = !String(((typeof contratoPlantillas === 'object' && contratoPlantillas) || {})[leg ? 'leg' : 'ar'] || '').trim();
+  const items = [];
+  if (sinMonto.size) items.push({ txt: [...sinMonto].map(([n, k]) => n + ' (' + k + ')').join(', ') + ': sin monto', ayuda: 'Cargá la Remuneración por jornada del puesto (o el monto del turno en Turnos)' });
+  if (sinMail.length) items.push({ txt: sinMail.length + ' sin mail: ' + nombres(sinMail), ayuda: 'Cargá su mail en la nómina' });
+  if (sinArea.length) items.push({ txt: sinArea.length + ' sin puesto: ' + nombres(sinArea), ayuda: 'En la app no aparecen en ningún área: sumalos a un puesto' });
+  if (sinModelo && gente.length) items.push({ txt: leg ? 'Falta guardar el modelo de contrato de LEG' : 'Falta el modelo de contrato', ayuda: 'Documentación digital › Modelo de contrato' });
+  const problemas = (ctRevision.problemas || []).filter(x => x.conv === c.id);
+  return { c, gente: gente.length, items, problemas };
+}
+// Los contratos que no pudieron salir (de la revisión), en una línea por persona.
+const ctProblemaTxt = x => nombrePropio(x.nombre || '') + ' · ' + fechaDMA(x.fecha).slice(0, 5) + ': ' + (CT_MOTIVO[x.error] || ('no salió (' + (x.detalle || x.error) + ')'));
+// Los eventos de Externos de hoy a 14 días (y los de días pasados con contratos que no salieron) con algo para revisar.
+function prepEventosExt() {
+  const hoy = hoyLocalISO(), d = new Date(hoy + 'T12:00:00'); d.setDate(d.getDate() + 14);
+  const hasta = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const conProb = new Set((ctRevision.problemas || []).map(x => x.conv));
+  return convs.filter(c => !c.archivada && !esGeneral(c) && normArea(c.area) === 'externos' && (conProb.has(c.id) || convFechasArr(c).some(f => f >= hoy && f <= hasta)))
+    .map(prepEvento).filter(p => p.items.length || p.problemas.length)
+    .sort((a, b) => String(convFechasArr(a.c).filter(f => f >= hoy).sort()[0] || '0').localeCompare(String(convFechasArr(b.c).filter(f => f >= hoy).sort()[0] || '0')));
+}
+function renderDetRevision() {
+  const box = document.getElementById('detRevision'); if (!box) return;
+  const c = convs.find(x => x.id === currentConvId);
+  if (!c || normArea(c.area) !== 'externos' || esGeneral(c)) { box.innerHTML = ''; return; }
+  const p = prepEvento(c);
+  if (!p.items.length && !p.problemas.length) { box.innerHTML = p.gente ? '<div class="det-rev ok">✓ Listo para presentes y contratos: los ' + p.gente + ' confirmados tienen área, monto y mail</div>' : ''; return; }
+  box.innerHTML = '<div class="det-rev"><b>Para revisar antes del presente</b><ul>'
+    + p.items.map(x => '<li>' + e(x.txt) + ' <span class="dr-a">· ' + e(x.ayuda) + '</span></li>').join('')
+    + (p.problemas.length ? '<li>Contratos que no salieron: ' + e(p.problemas.slice(0, 6).map(ctProblemaTxt).join(' · ')) + (p.problemas.length > 6 ? ' y ' + (p.problemas.length - 6) + ' más' : '') + ' <span class="dr-a">· al corregirlo, salen solos en la próxima revisión</span></li>' : '')
+    + '</ul></div>';
+}
+function revisionExtFilaHTML() {
+  let l = []; try { l = prepEventosExt(); } catch (_) { return ''; }
+  if (!l.length) return '';
+  return '<div class="d-show d-ex" onclick="openRevisionExt()" title="Lo que haría que un contrato no salga con el presente"><div class="d-show-mid"><div class="d-show-nom" style="color:var(--alerta)">Para revisar antes del presente · ' + l.length + (l.length === 1 ? ' evento' : ' eventos') + '</div>'
+    + '<div class="d-show-sub">' + e(l.slice(0, 2).map(p => String(p.c.nombre || '').split(' — ')[0] + ': ' + (p.items[0] ? p.items[0].txt : p.problemas.length + ' contratos sin salir')).join(' · ')) + '</div></div>'
+    + '<div class="d-show-der"><button class="btn btn-sec btn-xs" onclick="event.stopPropagation();openRevisionExt()">Ver</button></div></div>';
+}
+function openRevisionExt() {
+  let m = document.getElementById('mRevisionExt');
+  if (!m) {
+    m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mRevisionExt'; m.style.display = 'none';
+    m.addEventListener('click', ev => { if (ev.target === m) closeM('mRevisionExt'); });
+    m.innerHTML = '<div class="modal" style="max-width:760px"><div class="modal-title"><span>Para revisar antes del presente</span><button class="mclose" onclick="closeM(\'mRevisionExt\')">✕</button></div><div id="revBody"></div>'
+      + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mRevisionExt\')">Cerrar</button><button class="btn btn-primary" id="revOtraVez" onclick="ctRevisar(null, true)">Revisar ahora</button></div></div>';
+    document.body.appendChild(m);
+  }
+  const l = prepEventosExt();
+  document.getElementById('revBody').innerHTML = !l.length ? '<div class="empty">Todo listo: en los eventos de Externos de los próximos 14 días, los confirmados tienen área, monto y mail, y cada presente tiene su contrato.</div>'
+    : l.map(p => '<div class="rev-ev"><div class="rev-ev-t" onclick="closeM(\'mRevisionExt\');goSec(\'convs\');openDetail(\'' + p.c.id + '\')">' + e(String(p.c.nombre || '').split(' — ')[0]) + ' <span class="dr-a" style="font-weight:400">' + e(resumenFechasTxt(p.c)) + ' ›</span></div><ul>'
+      + p.items.map(x => '<li>' + e(x.txt) + ' <span class="dr-a">· ' + e(x.ayuda) + '</span></li>').join('')
+      + p.problemas.map(x => '<li>' + e(ctProblemaTxt(x)) + '</li>').join('') + '</ul></div>').join('');
+  showM('mRevisionExt');
+}
+const resumenFechasTxt = c => { const fs = convFechasArr(c).sort(); return fs.length ? fechaDMA(fs[0]).slice(0, 5) + (fs.length > 1 ? ' al ' + fechaDMA(fs[fs.length - 1]).slice(0, 5) : '') : ''; };
+function ctRevisionRepintar() {
+  try { renderDashboard(); } catch (_) {}
+  try { renderDetRevision(); } catch (_) {}
+  const m = document.getElementById('mRevisionExt'); if (m && m.style.display !== 'none') openRevisionExt();
+}
+async function ctRevisar(convId, aMano) {
+  if (!['admin', 'admin_externos'].includes(currentUserRole) || ctRevisando) return;
+  const clave = convId || '_todos', ahora = Date.now();
+  if (!aMano && ahora - (ctRevision.ultimas[clave] || 0) < 3 * 60000) return;
+  ctRevision.ultimas[clave] = ahora; ctRevisando = true;
+  const btn = document.getElementById('revOtraVez'); if (btn && aMano) { btn.disabled = true; btn.textContent = 'Revisando…'; }
+  let enviados = 0, d = {};
+  try {
+    for (let vuelta = 0; vuelta < 6; vuelta++) {
+      const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await authHeader()), body: JSON.stringify(Object.assign({ accion: 'revisar' }, convId ? { conv: convId } : {})) });
+      d = await r.json().catch(() => ({}));
+      if (!r.ok) { if (aMano) toast('No se pudo revisar: ' + (d.error || r.status)); return; }
+      enviados += d.enviados || 0;
+      if (!d.quedan) break;
+    }
+    const nuevos = Array.isArray(d.problemas) ? d.problemas : [];
+    ctRevision.problemas = convId ? (ctRevision.problemas || []).filter(x => x.conv !== convId).concat(nuevos) : nuevos;
+    if (enviados) toast('Salieron ' + enviados + ' contrato' + (enviados === 1 ? '' : 's') + ' de presentes que todavía no lo tenían');
+    else if (aMano) toast(nuevos.length ? nuevos.length + ' contrato' + (nuevos.length === 1 ? '' : 's') + ' sin poder salir: el motivo está en la lista' : 'Todo en orden: cada presente tiene su contrato');
+  } catch (err) { if (aMano) toast('No se pudo revisar: ' + err.message); }
+  finally { ctRevisando = false; if (btn) { btn.disabled = false; btn.textContent = 'Revisar ahora'; } }
+  ctRevisionRepintar();
+}
+
 async function openRespConv() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   // Lo último que dejó el script de la casilla (sin recargar el panel).
