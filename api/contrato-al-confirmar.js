@@ -130,7 +130,8 @@ export function quienMarco(quien, por) {
 // La jornada de un evento de Externos sin grilla (o un turno sin nombre): la fecha y el monto del puesto o del evento.
 export function jornadaSinGrilla(conv, turnoId, turno, puesto) {
   const fechas = String((conv && conv.fecha) || '').split(',').map(f => f.trim()).filter(Boolean)
-    .concat(((conv && Array.isArray(conv.turnos)) ? conv.turnos : []).map(x => x && x.fecha).filter(Boolean));
+    .concat(((conv && Array.isArray(conv.turnos)) ? conv.turnos : []).map(x => x && x.fecha).filter(Boolean))
+    .concat(String((puesto && puesto.fechas) || '').split(',').map(f => f.trim()).filter(Boolean));   // los días propios del puesto (4-dic)
   const base = turno || (FECHA.test(turnoId) && fechas.includes(turnoId) ? { id: turnoId, fecha: turnoId } : null);
   if (!base || !FECHA.test(String(base.fecha || ''))) return null;
   const monto = montoANumero(base.monto) > 0 ? base.monto : montoANumero(puesto && puesto.remuneracion) > 0 ? puesto.remuneracion : (conv.remuneracion || '');
@@ -174,7 +175,7 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
   let turno = conv && (Array.isArray(conv.turnos) ? conv.turnos : []).find(t => t && String(t.id) === turnoId);
   // Sin grilla (sólo Externos): la jornada de ese día, con el monto del puesto o del evento.
   if (conv && !(turno && turno.nombre) && areaDe(conv) === 'externos') {
-    const rpj = UUID.test(String(post.puesto_id || '')) ? await sbJson(servicio, `puestos?select=nombre,remuneracion&id=eq.${post.puesto_id}`) : { ok: true, data: [] };
+    const rpj = UUID.test(String(post.puesto_id || '')) ? await sbJson(servicio, `puestos?select=*&id=eq.${post.puesto_id}`) : { ok: true, data: [] };
     turno = jornadaSinGrilla(conv, turnoId, turno || null, (rpj.ok && Array.isArray(rpj.data) && rpj.data[0]) || null);
   }
   if (!turno || !(turno.nombre || turno.jornada)) return R({ ok: false, error: 'sin_turno' });
@@ -201,6 +202,12 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
     return R({ ok: true, anulados: plan.anular.length, firmado: plan.firmado });
   }
   if (plan.ya) return R({ ok: true, ya: true });
+  // Una jornada (sin turno de la grilla) lleva un solo contrato por día: si ya tiene el de ese día por otro turno sin
+  // nombre (o por la fecha), no sale otro (4-dic).
+  if (turno.jornada && !plan.mandar) {
+    const rdia = await sbJson(servicio, `contratos?select=id,turno_id&postulacion_id=eq.${postId}&fecha_show=eq.${turno.fecha}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado&limit=5`);
+    if (rdia.ok && Array.isArray(rdia.data) && rdia.data.some(k => k.turno_id !== turnoId)) return R({ ok: true, ya: 'dia' });
+  }
 
   // Si tiene el contrato viejo de todo el período ("contrato al confirmar", hasta el 1-dic), no lleva uno por jornada.
   if (post.persona_id) {

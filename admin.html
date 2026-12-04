@@ -1106,6 +1106,15 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .d-tit{font-size:14px;font-weight:600;color:var(--r-ink)}
 .d-sub{font-size:12px;color:var(--r-faint);margin:2px 0 12px}
 .d-tareas{display:flex;gap:12px;flex-wrap:wrap}
+.pu-mail-t{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#71717a;margin:14px 0 8px;padding-top:12px;border-top:1px solid #e4e4e7}
+.pu-partes,.pu-dias{display:flex;gap:6px;flex-wrap:wrap}
+.pu-parte,.pu-dia{border:1px solid #d4d4d8;background:#fff;color:#3f3f46;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}
+.pu-parte.on,.pu-dia.on{background:#18181b;border-color:#18181b;color:#fff}
+.det-partes{display:flex;gap:10px;margin:4px 0 14px;flex-wrap:wrap}
+.det-parte{flex:1;min-width:220px;max-width:420px;text-align:left;border:1px solid #e4e4e7;background:#fff;border-radius:12px;padding:10px 14px;cursor:pointer;font:inherit;display:flex;flex-direction:column;gap:2px}
+.det-parte b{font-size:14px;font-weight:600;color:#18181b}.det-parte span{font-size:12px;color:#71717a}
+.det-parte.on{border-color:#18181b;box-shadow:inset 0 0 0 1px #18181b}
+.puesto-dias{font-size:12px;color:#71717a;margin-top:2px}
 .det-rev{margin-top:10px;font-size:12.5px;border:1px solid #e4e4e7;border-radius:10px;padding:9px 12px;background:#fafafa;max-width:760px}
 .det-rev b{color:var(--alerta);font-weight:600}.det-rev ul{margin:4px 0 0;padding-left:18px}.det-rev li{margin:2px 0}.det-rev .dr-a{color:#71717a;font-size:11.5px}
 .det-rev.ok{border:0;background:none;padding:2px 0;color:#71717a}
@@ -1682,6 +1691,7 @@ button.cn-nom:hover{text-decoration:underline;text-underline-offset:3px}
 .turno-chip.on{background:var(--r-ink);border-color:var(--r-ink);color:#fff}
 .turno-chip .tc-n{font-weight:400;opacity:.75;margin-left:4px}
 .turno-chip.chico{padding:3px 10px;font-size:11.5px}
+.lista-partes{display:flex;gap:6px;width:100%;margin-bottom:8px}
 .lista-subturnos{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;padding-top:4px;font-size:12px;color:var(--r-muted)}
 .lista-nota{font-size:11px;color:var(--r-muted);flex-basis:100%}
 /* Pasar lista por posición: una pestaña por puesto, con su cuenta. */
@@ -2188,7 +2198,7 @@ tr:hover td{background:#f9f9fb}
     </div>
     <div class="cal-fijo" id="calFijoSec" style="display:none"></div>
     <div class="puestos-sec">
-      <div class="puestos-sec-title"><span>Puestos y cupos</span><button class="btn btn-primary btn-sm" onclick="openAddPuesto()">+ Agregar puesto</button></div>
+      <div id="detPartes"></div><div class="puestos-sec-title"><span>Puestos y cupos</span><button class="btn btn-primary btn-sm" onclick="openAddPuesto()">+ Agregar puesto</button></div>
       <div id="puestosContainer"></div>
     </div>
   </div>
@@ -2693,9 +2703,23 @@ tr:hover td{background:#f9f9fb}
       <div class="fg"><label>Cupos *</label><input type="number" class="fi" id="puCupos" min="1" placeholder="0"></div>
       <div class="fg"><label>Área</label><select class="fi" id="puArea"><option value="">Sin especificar</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
     </div>
-    <div class="fg"><label id="puRemuLbl">Remuneración por jornada</label><input type="text" class="fi" id="puRemu" placeholder="Ej: $47.682 — si queda vacío, vale la de la convocatoria"></div>
-    <div class="fg" id="puHorarioFg"><label>Horario</label><input type="text" class="fi" id="puHorario" placeholder="Ej: 13:00 a 22:00 — si queda vacío, vale el de la convocatoria"><div class="cv-ayuda">El mail de confirmación de este puesto lleva este horario, el monto y el nombre del puesto.</div></div>
-    <details class="pu-boceto" id="puBocetoBox"><summary>Ver cómo queda el mail de confirmación</summary><pre id="puBoceto"></pre><div class="cv-ayuda">Así le llega a cada persona de este puesto cuando tocás «Enviar confirmación». Lo que esté vacío lo toma de la convocatoria.</div></details>
+    <div class="fg" id="puParteFg" style="display:none"><label>Parte del evento</label><div class="pu-partes"><button type="button" class="pu-parte" data-p="acreditaciones" onclick="puElegirParte('acreditaciones')">Acreditaciones</button><button type="button" class="pu-parte" data-p="servicios" onclick="puElegirParte('servicios')">Servicios</button></div></div>
+    <div class="pu-mail-t">Datos del mail de confirmación</div>
+    <div class="fg" id="puDiasFg" style="display:none"><label>Días de este puesto</label><div class="pu-dias" id="puDias"></div></div>
+    <div class="frow">
+      <div class="fg" id="puHorarioFg"><label>Horario</label><input type="text" class="fi" id="puHorario" placeholder="Ej: 13:00 a 22:00 — si queda vacío, vale el de la convocatoria"></div>
+      <div class="fg"><label id="puRemuLbl">Remuneración por jornada</label><input type="text" class="fi" id="puRemu" placeholder="Ej: $47.682 — si queda vacío, vale la de la convocatoria"></div>
+    </div>
+    <div id="puExtMail" style="display:none">
+      <div class="frow">
+        <div class="fg"><label>Lugar</label><input type="text" class="fi" id="puLugar"></div>
+        <div class="fg"><label>Link de WhatsApp</label><input type="text" class="fi" id="puWhatsapp"></div>
+      </div>
+      <div class="fg"><label>Forma de pago</label><input type="text" class="fi" id="puPago"></div>
+      <div class="fg"><label>Vianda</label><input type="text" class="fi" id="puVianda"></div>
+      <div class="fg"><label>Vestimenta</label><input type="text" class="fi" id="puVestimenta" placeholder="Separá con · cada punto"></div>
+    </div>
+    <details class="pu-boceto" id="puBocetoBox"><summary>Ver cómo queda el mail de confirmación</summary><pre id="puBoceto"></pre></details>
     <div class="fg"><label>Descripción</label><textarea class="fi" id="puDesc" placeholder="Requisitos, horarios..."></textarea></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mPuesto')">Cancelar</button><button class="btn btn-primary" onclick="savePuesto()">Guardar</button></div>
   </div>
@@ -4250,12 +4274,13 @@ async function loadAll() {
   const [{ data: cData }, { data: pData }, { data: postData }, { data: fbData }, { data: upData }, { data: scData }, { data: solData }, { data: cfgData }, { data: notifData }, { data: respData }, { data: ctData }] = await pResto;
   convs = (cData || []).map(c => ({
     ...c,
-    puestos: (pData || []).filter(p => p.conv_id === c.id).map(p => ({ id: p.id, nombre: p.nombre, cupos: p.cupos, area: p.area || '', desc: p.descripcion || '', remuneracion: p.remuneracion || '', horario: p.horario || '', alConfirmar: !!p.contrato_al_confirmar }))
+    puestos: (pData || []).filter(p => p.conv_id === c.id).map(p => ({ id: p.id, nombre: p.nombre, cupos: p.cupos, area: p.area || '', desc: p.descripcion || '', remuneracion: p.remuneracion || '', horario: p.horario || '', alConfirmar: !!p.contrato_al_confirmar, parte: p.parte || '', fechas: p.fechas || '', datosMail: (p.datos_mail && typeof p.datos_mail === 'object') ? p.datos_mail : {} }))
   }));
   // Contrato al confirmar (22-nov): la columna está si la trae algún puesto (contrato-al-confirmar.sql).
   puestosConAlConfirmar = (pData || []).some(p => Object.prototype.hasOwnProperty.call(p, 'contrato_al_confirmar'));
   // El horario del puesto (1-dic, puestos-horario.sql): la columna está si la trae algún puesto.
   puestosConHorario = !(pData || []).length || (pData || []).some(p => Object.prototype.hasOwnProperty.call(p, 'horario'));
+  puestosConPartes = !(pData || []).length || (pData || []).some(p => Object.prototype.hasOwnProperty.call(p, 'parte'));
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
@@ -11315,7 +11340,15 @@ function renderDetStats() {
     (esEventoExt(c) ? `<span class="dstat" title="De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)">Dispo: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}${dispoOtrasGenerales(c).length ? '<optgroup label="Otra disponibilidad general">' + dispoOtrasGenerales(c).map(g => `<option value="${g.id}"${(dispoElegidaDe(c) || {}).id === g.id ? ' selected' : ''}>${e(g.nombre)}</option>`).join('') + '</optgroup>' : ''}</select></span>` : '') +
     (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '');
 }
-function renderPuestos() { try { renderDetRevision(); } catch (_) {} const c = convs.find(x => x.id === currentConvId); if (!c) { document.getElementById('puestosContainer').innerHTML = ''; return; } if (!(c.puestos || []).length) { document.getElementById('puestosContainer').innerHTML = '<div class="empty">No hay puestos. Agregá el primero.</div>'; return; } document.getElementById('puestosContainer').innerHTML = (c.puestos || []).map(p => puestoCardHTML(p, c)).join(''); }
+function renderPuestos() {
+  try { renderDetRevision(); } catch (_) {}
+  try { renderPartes(); } catch (_) {}
+  const cont = document.getElementById('puestosContainer'), c = convs.find(x => x.id === currentConvId);
+  if (!c) { cont.innerHTML = ''; return; }
+  const ps = (c.puestos || []).filter(p => !conPartes(c) || parteDePuesto(c, p) === detParte);
+  if (!ps.length) { cont.innerHTML = '<div class="empty">' + (conPartes(c) ? 'No hay puestos de ' + PARTES[detParte] + '. Agregá el primero.' : 'No hay puestos. Agregá el primero.') + '</div>'; return; }
+  cont.innerHTML = ps.map(p => puestoCardHTML(p, c)).join('');
+}
 // Cada puesto en un renglón: nombre y etiquetas a la izquierda, cupos y avance
 // en el medio, acciones a la derecha. Antes era una tarjeta de tres pisos.
 function puestoCardHTML(p, c) {
@@ -11327,6 +11360,7 @@ function puestoCardHTML(p, c) {
   return `<div class="puesto-card">
     <div class="puesto-info">
       <div class="puesto-name">${eN(p.nombre)}${p.area ? ` <span class="a-badge ${areaClase(p.area)}">${areaLargo(p.area)}</span>` : ''}${alConfirmarDe(c, p.id) ? ' <span class="a-badge" style="background:#eef2ff;color:#3730a3" title="Un solo contrato por todo el período: sale solo cuando la persona toca ✓ CONFIRMO">Contrato al confirmar</span>' : ''}</div>
+      ${conPartes(c) ? '<div class="puesto-dias">' + e(diasTexto(fechasDePuesto(c, p))) + (p.horario ? ' · ' + e(p.horario) : '') + '</div>' : ''}
       ${p.desc ? `<div class="puesto-desc">${e(p.desc)}</div>` : ''}
     </div>
     <div class="puesto-cupo" title="${pct}% ocupado">
@@ -11588,24 +11622,46 @@ async function archivarConv(id, val) {
 }
 function toggleArchivar(id) { const c = convs.find(x => x.id === id); if (c) archivarConv(id, !c.archivada); }
 
-function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; puBoceto(); document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; showM('mPuesto'); }
+function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puCargarExt(null); puBoceto(); showM('mPuesto'); }
+// Lo de Externos en el formulario del puesto (4-dic): la parte, los días y los datos del mail, con lo del evento escrito.
+let puParteSel = 'servicios', puDiasSel = new Set();
+function puCargarExt(p) {
+  const c = convs.find(x => x.id === currentConvId), ext = !!c && conPartes(c);
+  ['puParteFg', 'puDiasFg'].forEach(id => { document.getElementById(id).style.display = ext ? '' : 'none'; });
+  document.getElementById('puExtMail').style.display = ext && normArea(c.area) !== 'movistar_arena' ? '' : 'none';
+  if (!c) return;
+  puParteSel = p ? parteDePuesto(c, p) : (conPartes(c) ? detParte : 'servicios');
+  puDiasSel = new Set(p ? fechasDePuesto(c, p) : convFechasArr(c));
+  const dm = (p && p.datosMail) || {}, def = mailDefEvento(c);
+  [['puLugar', 'venue'], ['puWhatsapp', 'whatsapp'], ['puPago', 'pago'], ['puVianda', 'vianda'], ['puVestimenta', 'vestimenta']].forEach(([id, k]) => { document.getElementById(id).value = dm[k] || def[k] || ''; });
+  puPintarExt();
+}
+function puPintarExt() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  document.querySelectorAll('#puParteFg .pu-parte').forEach(b => b.classList.toggle('on', b.dataset.p === puParteSel));
+  document.getElementById('puDias').innerHTML = convFechasArr(c).slice().sort().map(f => '<button type="button" class="pu-dia' + (puDiasSel.has(f) ? ' on' : '') + '" onclick="puTocarDia(\'' + f + '\')">' + e(diaCorto(f)) + '</button>').join('') || '<span class="cv-ayuda">El evento no tiene días: cargalos en Editar.</span>';
+}
+function puElegirParte(k) { if (PARTES[k]) { puParteSel = k; puPintarExt(); } }
+function puTocarDia(f) { if (puDiasSel.has(f)) puDiasSel.delete(f); else puDiasSel.add(f); puPintarExt(); puBoceto(); }
 // Contrato al confirmar (22-nov, Externos): había un tilde en el puesto para que el contrato de todo el período
 // saliera con el ✓ CONFIRMO del mail. Desde el 1-dic TODOS los contratos salen por presente (con la P de la
 // planilla o del turno): el tilde se sacó y acá siempre es que no. Los que ya salieron así siguen valiendo.
 function alConfirmarDe() { return false; }
 let puestosConAlConfirmar = false;   // si la base ya tiene la columna (contrato-al-confirmar.sql)
-function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puBoceto(); showM('mPuesto'); }
+function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puCargarExt(p); puBoceto(); showM('mPuesto'); }
 // El boceto del mail de confirmación de este puesto (1-dic): con lo que se está escribiendo.
 function puBoceto() {
   const el = document.getElementById('puBoceto'), c = convs.find(x => x.id === currentConvId); if (!el || !c) return;
   const v = id => (document.getElementById(id) || {}).value || '';
   const nombre = v('puNombre').trim() || 'el puesto', monto = v('puRemu').trim() || c.remuneracion || '[COMPLETAR REMUNERACIÓN]', horario = v('puHorario').trim() || c.horario || '[COMPLETAR HORARIO]';
-  const fechas = c.fecha ? String(c.fecha).split(',').map(f => fmtFecha(f.trim())).join(' y ') : '[FECHA]';
+  const ext = conPartes(c), dias = ext ? [...puDiasSel].sort() : convFechasArr(c);
+  const fechas = dias.length ? dias.map(f => fmtFecha(f)).join(' y ') : '[FECHA]';
   const arena = c.area === 'movistar_arena';
   el.textContent = arena ? movistarBodyFromFields('Nombre Apellido', fechas, horario, monto, nombre, c.fecha_limite || '[FECHA LÍMITE]')
-    : externosBodyFromFields('Nombre Apellido', fechas, horario, c.venue || '[VENUE]', monto, nombre, c.link_whatsapp || '[LINK WHATSAPP]');
+    : externosBodyFromFields('Nombre Apellido', fechas, horario, (ext && v('puLugar').trim()) || c.venue || '[VENUE]', monto, nombre, (ext && v('puWhatsapp').trim()) || c.link_whatsapp || '[LINK WHATSAPP]',
+      ext ? { pago: v('puPago').trim(), vianda: v('puVianda').trim(), vestimenta: v('puVestimenta').trim() } : null);
 }
-['puNombre', 'puRemu', 'puHorario'].forEach(id => document.addEventListener('input', ev => { if (ev.target && ev.target.id === id) puBoceto(); }));
+['puNombre', 'puRemu', 'puHorario', 'puLugar', 'puWhatsapp', 'puPago', 'puVianda', 'puVestimenta'].forEach(id => document.addEventListener('input', ev => { if (ev.target && ev.target.id === id) puBoceto(); }));
 
 async function savePuesto() {
   const nom = document.getElementById('puNombre').value.trim(), cupos = parseInt(document.getElementById('puCupos').value); if (!nom) { toast('El nombre es obligatorio'); return; } if (!cupos || cupos < 1) { toast('Los cupos deben ser mayor a 0'); return; }
@@ -11616,8 +11672,19 @@ async function savePuesto() {
   if (puestosConAlConfirmar) d.contrato_al_confirmar = false;
   const horario = document.getElementById('puHorario').value.trim();
   if (puestosConHorario) d.horario = horario || null; else if (horario) toast('Para guardar el horario del puesto falta correr puestos-horario.sql en Supabase');
+  // Externos (4-dic): la parte, los días (vacío = todos los del evento) y lo del mail que no es lo del evento.
+  let ext = null;
+  if (conPartes(c)) {
+    const todos = convFechasArr(c).slice().sort(), sel = [...puDiasSel].sort();
+    if (todos.length && !sel.length) { toast('Elegí al menos un día para este puesto'); return; }
+    const def = mailDefEvento(c), dm = {};
+    [['venue', 'puLugar'], ['whatsapp', 'puWhatsapp'], ['pago', 'puPago'], ['vianda', 'puVianda'], ['vestimenta', 'puVestimenta']].forEach(([k, id]) => { const val = document.getElementById(id).value.trim(); if (val && val !== def[k]) dm[k] = val; });
+    ext = { parte: puParteSel, fechas: sel.length === todos.length && sel.every((f, i) => f === todos[i]) ? null : sel.join(','), datos_mail: Object.keys(dm).length ? dm : null };
+    if (puestosConPartes) Object.assign(d, ext); else toast('Para guardar la parte, los días y los datos del mail del puesto falta correr partes-externos.sql en Supabase');
+  }
   if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.horario = horario; p.alConfirmar = alConf; } }
   else { if (!c.puestos) c.puestos = []; c.puestos.push({ id: d.id, nombre: nom, cupos, area: d.area || '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', horario, alConfirmar: alConf }); }
+  if (ext) { const p = c.puestos.find(x => x.id === d.id); if (p) { p.parte = ext.parte; p.fechas = ext.fechas || ''; p.datosMail = ext.datos_mail || {}; } if (PARTES[ext.parte]) detParte = ext.parte; }
   renderPuestos(); renderDetStats(); closeM('mPuesto');
   try { await sbUpsert('puestos', d); toast(editPuestoId ? 'Puesto actualizado' : 'Puesto agregado'); } catch (_) {}
 }
@@ -11726,12 +11793,22 @@ function resumenAsistencia(pr) {
   return null;
 }
 
+let listaParte = null;   // Externos (4-dic): 'acreditaciones' o 'servicios'; en los demás, null
+function listaDiasDe(c) { return listaParte ? diasDeParte(c, listaParte) : [...new Set(slotsDe(c).map(s => s.fecha))].sort(); }
+function elegirParteLista(k) {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !PARTES[k]) return;
+  listaParte = k; listaPuestoId = ''; listaSlotId = null; listaSel = new Set();
+  const dias = listaDiasDe(c), hoy = hoyLocalISO();
+  if (!dias.includes(listaFecha)) listaFecha = dias.find(f => f >= hoy) || dias[dias.length - 1] || listaFecha;
+  renderLista();
+}
 function openPasarLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const slots = slotsDe(c);
   if (!slots.length) { toast('La convocatoria no tiene fechas cargadas'); return; }
+  listaParte = conPartes(c) ? (detParteConv === c.id ? detParte : parteInicial(c)) : null;
   // Arranca en el día de hoy; si no hay, en el próximo; si ya pasaron todos, en el último.
-  const dias = [...new Set(slots.map(s => s.fecha))].sort(), hoy = hoyLocalISO();
+  const dias = listaDiasDe(c), hoy = hoyLocalISO();
   listaFecha = dias.find(f => f === hoy) || dias.find(f => f >= hoy) || dias[dias.length - 1];
   listaSlotId = null;
   document.getElementById('listaSrch').value = '';
@@ -11764,7 +11841,14 @@ function listaDelPuesto() {
 // sin grilla, los convocados una vez, con el turno elegido (si el día tiene varios) o el único del día.
 function listaFilasDia() {
   const c = convs.find(x => x.id === currentConvId); if (!c || !listaFecha) return [];
-  const turnos = twaTurnosDelDia(c, listaFecha), conv = listaConvocados();
+  const turnos = twaTurnosDelDia(c, listaFecha);
+  // Externos (4-dic): sólo los de la parte elegida; los de Servicios, en los días de su puesto.
+  let conv = listaConvocados();
+  if (listaParte) conv = conv.filter(x => parteDePost(c, x) === listaParte && (listaParte === 'acreditaciones' || fechasDePost(c, x).includes(listaFecha)));
+  if (listaParte === 'servicios' && turnos.some(t => t.nombre)) {
+    // Servicios en un evento con la grilla: la jornada del día (como en la app), con el horario de su puesto.
+    return conv.map(x => ({ x, t: { id: listaFecha, fecha: listaFecha, nombre: '', horario: ((c.puestos || []).find(p => p.id === x.puestoId) || {}).horario || c.horario || '', jornada: true } }));
+  }
   if (turnos.some(t => t.nombre)) {
     const out = [];
     turnos.filter(t => t.nombre).forEach(t => conv.forEach(x => { const a = asignacionesDe(x)[t.id]; if ((a && a !== 'rechazado') || presentesDe(x)[t.id]) out.push({ x, t }); }));
@@ -11789,13 +11873,14 @@ function listaFilasPuesto() {
 }
 function renderLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const slots = slotsDe(c), dias = [...new Set(slots.map(s => s.fecha))].sort();
+  const slots = slotsDe(c), dias = listaDiasDe(c);
   const puestoDe = id => ((c.puestos || []).filter(p => p.id === id)[0] || {}).nombre || '';
   if (!dias.includes(listaFecha)) listaFecha = dias[0];
-  const turnos = twaTurnosDelDia(c, listaFecha), grilla = turnos.some(t => t.nombre);
+  const turnos = listaParte === 'servicios' && tgEsGrilla(c) ? [] : twaTurnosDelDia(c, listaFecha), grilla = turnos.some(t => t.nombre);
   // Los días; y, en un día sin grilla con varios turnos, cuál (no hay a quién asignar a cada uno: se elige el turno).
   const nT = f => slots.filter(s => s.fecha === f).length;
-  let chips = dias.map(f => `<button class="turno-chip${f === listaFecha ? ' on' : ''}" onclick="elegirDiaLista('${e(f)}')">${fmtFecha(f)}${nT(f) > 1 ? ' <span class="tc-n">' + nT(f) + ' turnos</span>' : ''}</button>`).join('');
+  let chips = (listaParte ? '<div class="lista-partes">' + ['acreditaciones', 'servicios'].map(k => `<button class="puesto-chip${k === listaParte ? ' on' : ''}" onclick="elegirParteLista('${k}')">${PARTES[k]}</button>`).join('') + '</div>' : '')
+    + dias.map(f => `<button class="turno-chip${f === listaFecha ? ' on' : ''}" onclick="elegirDiaLista('${e(f)}')">${fmtFecha(f)}${listaParte !== 'servicios' && nT(f) > 1 ? ' <span class="tc-n">' + nT(f) + ' turnos</span>' : ''}</button>`).join('');
   if (!grilla && turnos.length > 1) {
     if (!turnos.some(t => t.id === listaSlotId)) listaSlotId = turnos[0].id;
     chips += '<div class="lista-subturnos"><span>Turno:</span>' + turnos.map(t => `<button class="turno-chip chico${t.id === listaSlotId ? ' on' : ''}" onclick="elegirTurnoLista('${e(t.id)}')">${e(t.horario || t.nombre || 'Turno')}</button>`).join('')
@@ -11810,7 +11895,7 @@ function renderLista() {
   const chip = (id, nombre, lista) => { const n = cuenta(lista); return `<button class="puesto-chip${listaPuestoId === id ? ' on' : ''}${n.t && n.marcados === n.t ? ' listo' : ''}" onclick="elegirPuestoLista('${e(id)}')" title="${n.p} presentes de ${n.t} en este día">${e(nombre)} <span class="pc-n">${n.p}/${n.t}</span></button>`; };
   const sinPuesto = todas.filter(en => !(c.puestos || []).some(p => p.id === en.x.puestoId));
   document.getElementById('listaPuestos').innerHTML = chip('', 'Todos', todas)
-    + (c.puestos || []).map(p => chip(p.id, p.nombre, todas.filter(en => en.x.puestoId === p.id))).join('')
+    + (c.puestos || []).filter(p => !listaParte || parteDePuesto(c, p) === listaParte).map(p => chip(p.id, p.nombre, todas.filter(en => en.x.puestoId === p.id))).join('')
     + (sinPuesto.length ? chip('_sin', 'Sin puesto', sinPuesto) : '');
 
   const lista = listaFilasPuesto(), sinTurno = lista.filter(en => !en.t).length;
@@ -12047,7 +12132,7 @@ const TG_ESTADOS = { propuesto: 'Sin mail', avisado: 'Mail enviado · falta conf
 const TG_CLASE = { propuesto: 'prop', avisado: 'falta', confirmado: 'conf', rechazado: 'no' };
 // Las filas con las que arranca un evento nuevo, como en el video.
 const TG_FILAS_BASE = [{ nombre: 'Operador TM', franja: 'Mañana', horario: '08:00 a 17:00' }, { nombre: 'Operador TT', franja: 'Tarde', horario: '14:00 a 23:00' }, { nombre: 'Operador TN', franja: 'Noche', horario: '22:30 a 07:30' }];
-let puestosConHorario = true;
+let puestosConHorario = true, puestosConPartes = true;
 let asignacionesEnBase = true, tgConvId = null, tgDispo = [], tgDispoGen = [], tgPorDoc = new Map(), tgSolPorDoc = new Map(), tgSlotElegido = null, tgBusca = '';
 let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrores = {}, tgLiqPara = '', tgEnviada = '';
 // Las filas que todavía no tienen ningún día cargado (las tres de un evento nuevo y las de "+ Turno"), la que se está
@@ -13298,10 +13383,12 @@ async function exportPresentes() {
     const turnos = twaTurnosDelDia(c, f), grilla = turnos.some(t => t.nombre);
     // Los que no usan la grilla (ningún turno con nombre en todo el evento) van igual, sin turno: si no, con un evento
     // que tiene la grilla a medio armar no salía nadie (3-dic, Pop Fest).
-    const sinGrilla = grilla ? todos.filter(x => !tgTurnos(c).some(t => t.nombre && asignacionesDe(x)[t.id])) : [];
+    // Externos (4-dic): los de Servicios, sólo en los días de su puesto.
+    const todosDia = conPartes(c) ? todos.filter(x => parteDePost(c, x) === 'acreditaciones' || fechasDePost(c, x).includes(f)) : todos;
+    const sinGrilla = grilla ? todosDia.filter(x => !tgTurnos(c).some(t => t.nombre && asignacionesDe(x)[t.id])) : [];
     const entradas = grilla
-      ? [].concat(...turnos.filter(t => t.nombre).map(t => todos.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').map(x => ({ x, t }))), sinGrilla.map(x => ({ x, t: null })))
-      : todos.map(x => ({ x, t: null }));
+      ? [].concat(...turnos.filter(t => t.nombre).map(t => todosDia.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').map(x => ({ x, t }))), sinGrilla.map(x => ({ x, t: null })))
+      : todosDia.map(x => ({ x, t: null }));
     // Sin turno de la grilla, su marca es la del turno del día o la de la jornada (el día: así la guardan la app y el panel).
     const marca = en => { const pr = presentesDe(en.x), v = (en.t ? [en.t.id] : turnos.map(z => z.id).concat(f)).map(id => pr[id]).filter(Boolean); return v.includes('presente') ? 'P' : v.includes('ausente') ? 'A' : ''; };
     const asistencias = entradas.filter(en => marca(en) === 'P').length;
@@ -14794,7 +14881,8 @@ function conLinkDeFirma(texto, link, docs) {
     : texto + `\n\nAdjuntamos tu contrato de trabajo${d.length ? ' y, junto con él, ' + listaY(d) : ''}. Para firmarlo${d.length ? 's' : ''} online${d.length ? ' (una sola firma para todo)' : ''}, ingresá a este link:\n${link}`;
 }
 // Cuerpo del mail de Externos, armado desde sus campos editables.
-function externosBodyFromFields(saludo, fecha, horario, venue, monto, sector, whatsapp) {
+function externosBodyFromFields(saludo, fecha, horario, venue, monto, sector, whatsapp, extra) {
+  const ex = Object.assign({}, MAIL_DEF, Object.fromEntries(Object.entries(extra || {}).filter(([, v]) => String(v || '').trim())));
   return `Estimado/a ${saludo},
 
 Le escribimos desde SHOW BUSINESS SOLUTIONS para confirmarle que fue seleccionado/a para el evento del día ${fecha}, formando parte del equipo de ${sector || '[COMPLETAR PUESTO]'}.
@@ -14806,13 +14894,12 @@ Horario: ${horario}
 Venue: ${venue}
 
 Remuneración: ${monto}
-Forma de pago: Transferencia bancaria, aproximadamente a los 15 días hábiles de finalizado el evento.
+Forma de pago: ${ex.pago}
 
-Sin vianda, pero pueden traer un snack y algo para hidratarse durante la jornada.
+${ex.vianda}
 
 Vestimenta obligatoria:
-• Total black (todo negro)
-• Sin logos de fútbol ni escudos
+${vestimentaPuntos(ex.vestimenta)}
 
 IMPORTANTE:
 Por favor, esperamos tu confirmación uniéndote al grupo a través del siguiente link y también confirmando por este medio (mail).
@@ -14824,13 +14911,14 @@ En caso de que no puedas asistir, te pedimos que nos lo informes a la brevedad.
 Saludos cordiales,
 Show Business Solutions`;
 }
+let mailExtraCtx = null, bmExtraCtx = null;
 function regenMailBody() {
   const f = id => document.getElementById(id).value;
   if (queMandas('mail') === 'documento') { document.getElementById('mailBody').value = documentoSoloBody(mailNombreCtx || '', titulosDe(anexosElegidos('mail'))); return; }
   if (queMandas('mail') === 'contrato') { document.getElementById('mailBody').value = contratoSoloBody(mailNombreCtx || '', mailConvNombreCtx, v('mcPuesto'), titulosDe(anexosElegidos('mail'))); return; }
   document.getElementById('mailBody').value = mailFromArea === 'movistar'
     ? movistarBodyFromFields(mailNombreCtx || '', f('mailFFecha'), f('mailFHorario'), f('mailFMonto'), f('mailFSector'), mailFechaLimiteCtx)
-    : externosBodyFromFields(mailNombreCtx || '', f('mailFFecha'), f('mailFHorario'), f('mailFVenue'), f('mailFMonto'), f('mailFSector'), f('mailFWhatsapp'));
+    : externosBodyFromFields(mailNombreCtx || '', f('mailFFecha'), f('mailFHorario'), f('mailFVenue'), f('mailFMonto'), f('mailFSector'), f('mailFWhatsapp'), mailExtraCtx);
 }
 function regenBulkBody() {
   const f = id => document.getElementById(id).value;
@@ -14838,7 +14926,7 @@ function regenBulkBody() {
   if (queMandas('bm') === 'contrato') { document.getElementById('bmBody').value = contratoSoloBody('{nombre}', bmConvNombreCtx, '{puesto}', titulosDe(anexosElegidos('bm'))); return; }
   document.getElementById('bmBody').value = (bmRecordatorio ? 'RECORDATORIO: todavía no recibimos tu respuesta. Por favor, confirmá o avisanos si no podés con los botones de este mail.\n\n' : '') + (bmFromArea === 'movistar'
     ? movistarBodyFromFields('{nombre}', f('bmFFecha'), f('bmFHorario'), f('bmFMonto'), f('bmFSector'), bmFechaLimiteCtx)
-    : externosBodyFromFields('{nombre}', f('bmFFecha'), f('bmFHorario'), f('bmFVenue'), f('bmFMonto'), f('bmFSector'), f('bmFWhatsapp')));
+    : externosBodyFromFields('{nombre}', f('bmFFecha'), f('bmFHorario'), f('bmFVenue'), f('bmFMonto'), f('bmFSector'), f('bmFWhatsapp'), bmExtraCtx));
 }
 
 function prepMailTemplate(area) {
@@ -14911,6 +14999,12 @@ function prepMailTemplate(area) {
     document.getElementById('mailFMonto').value = montoMail || '[COMPLETAR REMUNERACIÓN]';
     document.getElementById('mailFVenue').value = conv?.venue || '[COMPLETAR VENUE]';
     document.getElementById('mailFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
+    mailExtraCtx = null;
+    if (puestoDeMail && conv) {   // 4-dic: los días y los datos del mail del puesto
+      const md = mailDatosPuesto(conv, puestoDeMail.id);
+      document.getElementById('mailFFecha').value = md.fecha; document.getElementById('mailFVenue').value = md.venue; document.getElementById('mailFWhatsapp').value = md.whatsapp;
+      mailExtraCtx = { pago: md.pago, vianda: md.vianda, vestimenta: md.vestimenta };
+    }
     extraFields.style.display = 'flex';
   }
   mailConvNombreCtx = convNombre; mailAsuntoConf = document.getElementById('mailSubject').value;
@@ -15309,6 +15403,14 @@ function prepBulkTemplate(area) {
     document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (remuneracionDe(conv, currentPuestoId) || conv?.remuneracion || '[COMPLETAR REMUNERACIÓN]');
     document.getElementById('bmFVenue').value = conv?.venue || '[COMPLETAR VENUE]';
     document.getElementById('bmFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
+    bmExtraCtx = null;
+    if (conv) {   // 4-dic: los días y los datos del mail de cada puesto
+      const mds = (bmModoConv ? [...new Set(bulkMailRecipients.map(r => r.puestoId || ''))] : [currentPuestoId]).map(pid => mailDatosPuesto(conv, pid));
+      const uno = k => mds.length && new Set(mds.map(m => m[k])).size === 1 ? mds[0][k] : '{' + k + '}';
+      document.getElementById('bmFFecha').value = uno('fecha'); document.getElementById('bmFVenue').value = uno('venue'); document.getElementById('bmFWhatsapp').value = uno('whatsapp');
+      if (bmModoConv) document.getElementById('bmFHorario').value = uno('horario');
+      bmExtraCtx = { pago: uno('pago'), vianda: uno('vianda'), vestimenta: uno('vestimenta') };
+    }
     bmExtra.style.display = 'flex';
   }
   if (bmRecordatorio) document.getElementById('bmSubject').value = 'Recordatorio · ' + document.getElementById('bmSubject').value;
@@ -15375,6 +15477,11 @@ async function sendBulkMail() {
     let body = bodyTpl.replace(/\{nombre\}/g, r.nombre || '')
       .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
       .replace(/\{monto\}/g, remuneracionDe(conv, r.puestoId) || v('bmFMonto'));
+    if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
+      const md = mailDatosPuesto(conv, r.puestoId);
+      body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
+        .replace(/\{pago\}/g, md.pago).replace(/\{vianda\}/g, md.vianda).replace(/• \{vestimenta\}/g, vestimentaPuntos(md.vestimenta)).replace(/\{vestimenta\}/g, md.vestimenta);
+    }
     // Contrato al confirmar (22-nov, Externos): el contrato queda armado, pero no va en este mail; sale solo cuando
     // toca ✓ CONFIRMO (api/contrato-al-confirmar.js).
     const diferido = adjContrato && que === 'ambos' && alConfirmarDe(conv, r.puestoId);
@@ -17724,6 +17831,67 @@ const DISPO_TIPOS = { servicios: 'Servicios', acreditaciones: 'Acreditaciones' }
 let dispoTipos = {};
 function tipoDeGeneral(g) { if (!esGeneral(g)) return ''; const n = String(g.nombre || ''); return /acreditaciones/i.test(n) ? 'acreditaciones' : /servicios/i.test(n) ? 'servicios' : ''; }
 function esEventoExt(c) { const a = normArea(c && c.area); return !!c && !esGeneral(c) && (a === 'externos' || a === 'ambas'); }
+// ── LAS DOS PARTES DE UN EVENTO DE EXTERNOS (4-dic) ──
+// Thomas: "en Editar marcamos los días y turnos, y eso afecta a los servicios, que no tienen los mismos días: las
+// acreditaciones duran más días (armado, desarme) y los servicios sólo están los días del show". Un evento de Externos
+// tiene dos partes: Acreditaciones (la grilla de Turnos y los días del evento) y Servicios (cada puesto con sus días).
+// Cada puesto es de una parte (puestos.parte; sin la marca: de Acreditaciones si es de operador/acreditación o de la
+// grilla) y tiene sus días (puestos.fechas; vacío = todos los del evento) y los datos de su mail (puestos.datos_mail).
+const PARTES = { acreditaciones: 'Acreditaciones', servicios: 'Servicios' };
+function conPartes(c) { return esEventoExt(c) && normArea(c.area) === 'externos'; }
+function parteDePuesto(c, p) {
+  if (!p) return 'servicios';
+  if (PARTES[p.parte]) return p.parte;
+  // Sin la marca: de Acreditaciones si es de operador o acreditación, si la grilla lo usa o si su gente tiene turnos de la
+  // grilla (Maná y Airbag: Orientador e Hidratación iban por turnos).
+  const deGrilla = id => (tgSlot(c, id) || {}).nombre;
+  return /acredit|operador/i.test(String(p.nombre || '')) || tgTurnos(c).some(x => x.nombre && x.puestoId === p.id)
+    || posts.some(x => x.convId === c.id && x.puestoId === p.id && Object.entries(asignacionesDe(x)).some(([k, v]) => v && v !== 'rechazado' && deGrilla(k))) ? 'acreditaciones' : 'servicios';
+}
+function parteDePost(c, x) {
+  const p = ((c && c.puestos) || []).find(q => q.id === x.puestoId);
+  if (p) return parteDePuesto(c, p);
+  return Object.entries(asignacionesDe(x)).some(([k, v]) => v !== 'rechazado' && (tgSlot(c, k) || {}).nombre) ? 'acreditaciones' : 'servicios';
+}
+function fechasDePuesto(c, p) {
+  const propias = String((p && p.fechas) || '').split(',').map(f => f.trim()).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f));
+  return (propias.length ? propias : convFechasArr(c)).slice().sort();
+}
+function fechasDePost(c, x) { return fechasDePuesto(c, ((c && c.puestos) || []).find(q => q.id === x.puestoId)); }
+// Los días de cada parte: Acreditaciones, los de la grilla (si no tiene, los del evento); Servicios, los de sus puestos.
+function diasDeParte(c, parte) {
+  if (parte === 'acreditaciones') { const g = tgTurnos(c).filter(x => x.nombre).map(x => x.fecha); return [...new Set(g.length ? g : convFechasArr(c))].sort(); }
+  const ps = (c.puestos || []).filter(p => parteDePuesto(c, p) === 'servicios');
+  return [...new Set(ps.length ? ps.flatMap(p => fechasDePuesto(c, p)) : convFechasArr(c))].sort();
+}
+const diaCorto = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
+const diasTexto = l => !l.length ? 'sin días' : l.length > 3 ? diaCorto(l[0]) + ' al ' + diaCorto(l[l.length - 1]) + ' · ' + l.length + ' días' : l.map(diaCorto).join(', ');
+let detParte = 'servicios', detParteConv = null;
+function parteInicial(c) {
+  const n = k => posts.filter(x => x.convId === c.id && x.estado !== 'rechazado' && parteDePost(c, x) === k).length, a = n('acreditaciones'), s = n('servicios');
+  if (a !== s) return a > s ? 'acreditaciones' : 'servicios';
+  return (c.puestos || []).some(p => parteDePuesto(c, p) === 'servicios') || !tgEsGrilla(c) ? 'servicios' : 'acreditaciones';
+}
+function renderPartes() {
+  const box = document.getElementById('detPartes'), c = convs.find(x => x.id === currentConvId); if (!box) return;
+  if (!c || !conPartes(c)) { box.innerHTML = ''; return; }
+  if (detParteConv !== c.id) { detParteConv = c.id; detParte = parteInicial(c); }
+  const bt = document.getElementById('btnTurnosAcr'); if (bt) bt.style.display = detParte === 'acreditaciones' ? '' : 'none';
+  const n = k => posts.filter(x => x.convId === c.id && x.estado !== 'rechazado' && parteDePost(c, x) === k).length;
+  box.innerHTML = '<div class="det-partes">' + ['acreditaciones', 'servicios'].map(k => '<button class="det-parte' + (k === detParte ? ' on' : '') + '" onclick="elegirParte(\'' + k + '\')"><b>' + PARTES[k] + '</b><span>' + n(k) + (n(k) === 1 ? ' persona' : ' personas') + ' · ' + e(diasTexto(diasDeParte(c, k))) + '</span></button>').join('') + '</div>';
+}
+function elegirParte(k) { if (PARTES[k]) { detParte = k; renderPuestos(); } }
+// Los datos del mail de un puesto: los suyos y, lo que no tenga, los del evento.
+const MAIL_DEF = { pago: 'Transferencia bancaria, aproximadamente a los 15 días hábiles de finalizado el evento.', vianda: 'Sin vianda, pero pueden traer un snack y algo para hidratarse durante la jornada.', vestimenta: 'Total black (todo negro) · Sin logos de fútbol ni escudos' };
+const vestimentaPuntos = v => String(v || '').split(/\s*·\s*|\n+/).map(x => x.replace(/^[•\-]\s*/, '').trim()).filter(Boolean).map(x => '• ' + x).join('\n');
+function mailDefEvento(c) { return { venue: (c && c.venue) || '', whatsapp: (c && c.link_whatsapp) || '', pago: MAIL_DEF.pago, vianda: MAIL_DEF.vianda, vestimenta: MAIL_DEF.vestimenta }; }
+function mailDatosPuesto(c, pid) {
+  const p = ((c && c.puestos) || []).find(x => x.id === pid) || null, dm = (p && p.datosMail) || {}, def = mailDefEvento(c);
+  const fs = p ? fechasDePuesto(c, p) : convFechasArr(c);
+  return { fecha: fs.length ? fs.map(f => fmtFecha(f)).join(' y ') : '[COMPLETAR FECHA]', horario: (p && p.horario) || (c && c.horario) || '[COMPLETAR HORARIO]',
+    venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: remuneracionDe(c, pid) || (c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
+    pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: dm.vestimenta || def.vestimenta, puesto: p ? p.nombre : '' };
+}
 // Acreditaciones: si lo dice el nombre, un turno o un puesto (operador, acreditación), o si tiene la grilla de Turnos.
 function tipoDispoAuto(c) { const t = s => /acredit|operador/i.test(String(s || '')); return t(c && c.nombre) || ((c && c.turnos) || []).some(x => t(x && x.nombre)) || ((c && c.puestos) || []).some(p => t(p && p.nombre)) || tgEsGrilla(c) ? 'acreditaciones' : 'servicios'; }
 // La general elegida a mano para el evento (2-dic, Pop Fest → "Disponibilidad General Diciembre"): en config.dispo_tipo
@@ -17765,7 +17933,8 @@ function dispGeneralesPara(c) {
   if (eleg) return [eleg].concat(manual.filter(g => g.id !== eleg.id));
   const dias = new Set(slotsDe(c).map(s => s.fecha));
   // Las dos del mes de Externos (Servicios, Acreditaciones) sólo para los eventos de Externos de ese tipo (2-dic); las otras, como siempre.
-  const sirve = g => !tipoDeGeneral(g) || (esEventoExt(c) && tipoDeGeneral(g) === tipoDispoDe(c));
+  const tipoC = conPartes(c) && c.id === currentConvId && !dispoElegidaDe(c) ? detParte : tipoDispoDe(c);
+  const sirve = g => !tipoDeGeneral(g) || (esEventoExt(c) && tipoDeGeneral(g) === tipoC);
   const auto = convs.filter(g => g.id !== c.id && !g.archivada && esGeneral(g) && sirve(g) && slotsDe(g).some(s => dias.has(s.fecha)));
   return auto.concat(manual.filter(g => !auto.includes(g)));
 }

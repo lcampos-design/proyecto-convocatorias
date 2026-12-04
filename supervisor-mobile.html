@@ -337,7 +337,7 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .sv-cuenta.pulso b::after{content:'';width:8px;height:8px;border-radius:50%;background:currentColor;animation:svTitila 1.2s infinite}
 @keyframes svTitila{0%,100%{opacity:1}50%{opacity:.25}}
 .sv-seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;padding:3px;border-radius:12px;background:var(--fondo)}
-.sv-seg.chico{display:inline-grid}.sv-seg.chico button{min-height:40px;padding:0 14px;font-size:12.5px}
+.sv-seg.chico{display:inline-grid}.sv-partes{margin-bottom:10px}.sv-partes[hidden]{display:none}.sv-seg.chico button{min-height:40px;padding:0 14px;font-size:12.5px}
 /* El plano (el mismo de la gerencia) adentro de la sala: arriba, 3D o Plano y la ayuda. */
 .sv-plano-cab{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
 .sv-plano-ayuda{font:400 12px/1.35 var(--inc-fuente);color:var(--gris);flex:1 1 180px}
@@ -621,6 +621,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
   <div class="wrap">
     <div class="titulo"><h1 class="sec-t"><span class="mano">Pasar</span>lista</h1><div class="titulo-s" id="listaSub"></div></div>
   <div class="lista-top">
+    <div class="sv-seg sv-partes" id="listaPartes" hidden></div>
     <div class="lista-turnos" id="listaDias"></div>
     <div class="lista-turnos" id="listaTurnos"></div>
     <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
@@ -1706,16 +1707,59 @@ async function openLista() {
   const { data, error } = await sb.rpc('sup_lista', { p_conv_id: currentConvId });
   lista = svConNom((!error && data) || []);
   document.getElementById('listaAviso').hidden = !SV_APP_EXT;
-  {
-    const st = svSlotsLista(c).find(s => s.sinTurno && s.fecha === listaDia), t0 = svTurnoDe(currentConvId);
-    const deArea = t0 && t0.area ? lista.filter(x => x.puesto_id === t0.area) : [];
-    if (st && ((deArea.length && deArea.every(svSinTurno)) || (!deArea.length && svZona === 'servicios'))) listaSlotId = st.id;
-  }
+  svParte = svParteInicial(c); svFijarDia(c); svLlenarSectores(c);
   renderLista();
   if (SV_APP_EXT) { svListaCtErr = {}; await svCargarCtLista(); renderLista(); }
 }
 function cerrarLista() { if (SV_APP_EXT) openExt(currentConvId); else openConv(currentConvId); }
 function elegirTurno(id) { listaSlotId = id; renderLista(); }
+// ── Las dos partes de un evento de Externos (4-dic): Acreditaciones (la grilla de Turnos, los días del evento) y
+// Servicios (cada puesto en sus días: los del show). Todos ven las dos, cada una aparte; arranca en la de la cuenta.
+let svParte = null;
+const SV_PARTES = { acreditaciones: 'Acreditaciones', servicios: 'Servicios' };
+function svParteDe(c, x) {
+  if (SV_PARTES[x.parte]) return x.parte;
+  if (/acredit|operador/i.test(x.puesto || '')) return 'acreditaciones';
+  // Sin la marca: si la grilla usa su puesto o alguien de su puesto (o él) tiene turnos de la grilla.
+  const g = ((c && c.turnos) || []).filter(z => z && z.nombre), conTurno = y => Object.entries(y.asignaciones || {}).some(([k, v]) => v && v !== 'rechazado' && g.some(z => z.id === k));
+  return g.some(z => z.puestoId && z.puestoId === x.puesto_id) || conTurno(x) || (x.puesto_id && lista.some(y => y.puesto_id === x.puesto_id && conTurno(y))) ? 'acreditaciones' : 'servicios';
+}
+function svFechasDePost(c, x) {
+  const p = String(x.puesto_fechas || '').split(',').map(f => f.trim()).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f));
+  return p.length ? p : svFechasDe(c);
+}
+const svDeParte = c => svParte ? lista.filter(x => svParteDe(c, x) === svParte) : lista;
+function svHayDosPartes(c) { return SV_APP_EXT && lista.some(x => svParteDe(c, x) === 'acreditaciones') && lista.some(x => svParteDe(c, x) === 'servicios'); }
+function svParteInicial(c) {
+  if (!SV_APP_EXT || !lista.length) return null;
+  const hay = k => lista.some(x => svParteDe(c, x) === k);
+  if (!hay('acreditaciones')) return 'servicios';
+  if (!hay('servicios')) return 'acreditaciones';
+  const t0 = svTurnoDe(currentConvId), deArea = t0 && t0.area ? lista.find(x => x.puesto_id === t0.area) : null;
+  if (deArea) return svParteDe(c, deArea);
+  if (svZona === 'servicios') return 'servicios';
+  if (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') return 'acreditaciones';
+  return lista.filter(x => svParteDe(c, x) === 'servicios').length >= lista.filter(x => svParteDe(c, x) === 'acreditaciones').length ? 'servicios' : 'acreditaciones';
+}
+// El día de la parte: hoy (o el que se abrió); si no, el próximo; si ya pasaron, el último.
+function svFijarDia(c) {
+  const ss = svSlotsLista(c), dias = [...new Set(ss.map(s => s.fecha))], hoy = svHoyISO();
+  if (!dias.length) return;
+  listaDia = dias.includes(svFechaAbierta) ? svFechaAbierta : dias.includes(hoy) ? hoy : dias.find(f => f >= hoy) || dias[dias.length - 1];
+  if (!ss.some(s => s.id === listaSlotId && s.fecha === listaDia)) listaSlotId = (ss.find(s => s.fecha === listaDia) || ss[0]).id;
+}
+// Las áreas del selector: las de la parte.
+function svLlenarSectores(c) {
+  const sel = document.getElementById('listaSector'), antes = sel.value;
+  const ids = new Set(svDeParte(c).map(x => x.puesto_id));
+  const ps = (c.puestos || []).filter(p => !svParte || ids.has(p.id));
+  sel.innerHTML = '<option value="">' + (SV_APP_EXT ? 'Todas las áreas' : 'Todos los sectores') + '</option>' + ps.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
+  sel.value = ps.some(p => p.id === antes) ? antes : '';
+}
+function elegirParte(k) {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !SV_PARTES[k]) return;
+  svParte = k; listaSlotId = null; svFijarDia(c); svLlenarSectores(c); renderLista();
+}
 function elegirDia(f) {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const tipo = (svSlotDeLista(c) || {}).sinTurno;   // si estaba en «Sin turno», sigue en «Sin turno» el otro día
@@ -1727,8 +1771,19 @@ function elegirDia(f) {
 // Acreditaciones en el mismo evento). Su presente es el de la jornada (el día), con el monto de su puesto.
 const svSinTurno = x => !Object.keys(x.asignaciones || {}).length;
 function svSlotsLista(c) {
-  const base = slotsDe(c);
-  if (!base.some(s => s.nombre) || !lista.some(svSinTurno)) return base;
+  const base = slotsDe(c), grilla = base.some(s => s.nombre);
+  if (svParte === 'servicios') {
+    // Servicios: los días de sus puestos. Con la grilla en el evento, la jornada de cada día (el horario, el del día).
+    const dias = [...new Set(svDeParte(c).flatMap(x => svFechasDePost(c, x)))].sort();
+    if (!grilla) return base.filter(s => dias.includes(s.fecha));
+    return dias.map(f => { const u = base.find(s => s.fecha === f && !s.nombre); return { id: f, fecha: f, horario: (u && u.horario) || c.horario || '', nombre: '', franja: '', jornada: true }; });
+  }
+  if (svParte === 'acreditaciones' && grilla) {
+    // Acreditaciones: los turnos de la grilla (y «Sin turno» si alguno de la parte no tiene).
+    const g = base.filter(s => s.nombre), dias = [...new Set(g.map(s => s.fecha))];
+    return svDeParte(c).some(svSinTurno) ? g.concat(dias.map(f => ({ id: f, fecha: f, horario: c.horario || '', nombre: '', franja: '', sinTurno: true }))) : g;
+  }
+  if (!grilla || !lista.some(svSinTurno)) return base;
   const dias = [...new Set(base.map(s => s.fecha))];
   return base.concat(dias.filter(f => !base.some(s => s.id === f)).map(f => ({ id: f, fecha: f, horario: c.horario || '', nombre: '', franja: '', sinTurno: true })));
 }
@@ -1737,18 +1792,24 @@ function svSlotsLista(c) {
 function svSlotDeLista(c) { return svSlotsLista(c).find(s => s.id === listaSlotId) || null; }
 function svEnLista(c) {
   const sl = svSlotDeLista(c);
-  if (sl && sl.sinTurno) return lista.filter(svSinTurno);
-  if (!sl || !sl.nombre) return lista;
-  return lista.filter(x => { const a = (x.asignaciones || {})[sl.id]; return a && a !== 'rechazado'; });
+  const deP = svDeParte(c);
+  if (sl && sl.sinTurno) return deP.filter(svSinTurno);
+  // Servicios: cada uno en los días de su puesto.
+  if (svParte === 'servicios') return deP.filter(x => svFechasDePost(c, x).includes(sl ? sl.fecha : listaDia));
+  if (!sl || !sl.nombre) return deP;
+  return deP.filter(x => { const a = (x.asignaciones || {})[sl.id]; return a && a !== 'rechazado'; });
 }
 const svDiaCorto = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
 function renderLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const slots = svSlotsLista(c), dias = [...new Set(slots.map(s => s.fecha))], delDia = slots.filter(s => s.fecha === listaDia);
+  const bp = document.getElementById('listaPartes'), dos = svHayDosPartes(c);
+  bp.hidden = !dos;
+  bp.innerHTML = dos ? Object.entries(SV_PARTES).map(([k, n]) => '<button type="button" class="' + (k === svParte ? 'on' : '') + '" onclick="elegirParte(\'' + k + '\')">' + n + '</button>').join('') : '';
   // Los días arriba (si hay más de uno) y, abajo, los turnos de ese día (si hay más de uno o tienen nombre).
   document.getElementById('listaDias').innerHTML = dias.length > 1 ? dias.map(f => `<button class="turno-chip${f === listaDia ? ' on' : ''}" onclick="elegirDia('${esc(f)}')">${esc(svDiaCorto(f))}</button>`).join('') : '';
   document.getElementById('listaTurnos').innerHTML = delDia.length > 1 || delDia.some(s => s.nombre) || dias.length === 1
-    ? delDia.map(sl => `<button class="turno-chip${sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${esc(sl.id)}')">${sl.sinTurno ? 'Sin turno<small>' + (n => n + (n === 1 ? ' persona' : ' personas'))(lista.filter(svSinTurno).length) + '</small>' : sl.nombre ? esc(sl.nombre) + (sl.horario ? '<small>' + esc(sl.horario) + '</small>' : '') : fmtFecha(sl.fecha) + (sl.horario ? ' · ' + esc(sl.horario) : '')}</button>`).join('') : '';
+    ? delDia.map(sl => `<button class="turno-chip${sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${esc(sl.id)}')">${sl.sinTurno ? 'Sin turno<small>' + (n => n + (n === 1 ? ' persona' : ' personas'))(svDeParte(c).filter(svSinTurno).length) + '</small>' : sl.nombre ? esc(sl.nombre) + (sl.horario ? '<small>' + esc(sl.horario) + '</small>' : '') : fmtFecha(sl.fecha) + (sl.horario ? ' · ' + esc(sl.horario) : '')}</button>`).join('') : '';
   const sl = svSlotDeLista(c), base = svEnLista(c);
   const marca = x => (x.presentes || {})[listaSlotId] || '';
   const pres = base.filter(x => marca(x) === 'presente').length;
