@@ -120,7 +120,8 @@ export function quienMarco(quien, por) {
 }
 // La jornada de un evento de Externos sin grilla (o un turno sin nombre): la fecha y el monto del puesto o del evento.
 export function jornadaSinGrilla(conv, turnoId, turno, puesto) {
-  const fechas = String((conv && conv.fecha) || '').split(',').map(f => f.trim()).filter(Boolean);
+  const fechas = String((conv && conv.fecha) || '').split(',').map(f => f.trim()).filter(Boolean)
+    .concat(((conv && Array.isArray(conv.turnos)) ? conv.turnos : []).map(x => x && x.fecha).filter(Boolean));
   const base = turno || (FECHA.test(turnoId) && fechas.includes(turnoId) ? { id: turnoId, fecha: turnoId } : null);
   if (!base || !FECHA.test(String(base.fecha || ''))) return null;
   const monto = montoANumero(base.monto) > 0 ? base.monto : montoANumero(puesto && puesto.remuneracion) > 0 ? puesto.remuneracion : (conv.remuneracion || '');
