@@ -2668,7 +2668,7 @@ tr:hover td{background:#f9f9fb}
         <div class="cv-sec-s">Lo que le llega a cada persona cuando se la confirma.</div>
         <div class="cv-dos">
           <div class="fg"><label for="cHorario">Horario</label><input type="text" class="fi" id="cHorario" placeholder="Ej: 13:00 a 22:00 hs"></div>
-          <div class="fg"><label for="cRemuneracion">Remuneración</label><input type="text" class="fi" id="cRemuneracion" placeholder="Ej: $47.682 por jornada"></div>
+          <div class="fg"><label for="cRemuneracion">Remuneración</label><input type="text" class="fi" id="cRemuneracion" placeholder="Ej: $47.682"></div>
           <div class="fg"><label for="cFechaLimite">Confirmar hasta</label><input type="text" class="fi" id="cFechaLimite" placeholder="Ej: 26 de julio, 11 hs"></div>
           <div class="fg"><label for="cWhatsapp">Grupo de WhatsApp</label><input type="text" class="fi" id="cWhatsapp" placeholder="https://chat.whatsapp.com/…"></div>
         </div>
@@ -11654,7 +11654,7 @@ async function saveConv() {
   // Con lo de la grilla de turnos de cada uno (nombre, franja, cupo, monto y puesto): si no, editar el evento la borraba.
   const turnos = convTurnos.filter(t => t.fecha).map(t => Object.assign({}, t, { id: t.id, fecha: t.fecha, horario: (t.horario || '').trim() }));
   const fechasUnicas = [...new Set(turnos.map(t => t.fecha))].sort();
-  const d = { id: editConvId || uid(), nombre: nom, fecha: fechasUnicas.length ? fechasUnicas.join(',') : null, area: document.getElementById('cArea').value, descripcion: document.getElementById('cDesc').value.trim() || null, horario: document.getElementById('cHorario').value.trim() || null, turnos, venue: document.getElementById('cVenue').value.trim() || null, remuneracion: document.getElementById('cRemuneracion').value.trim() || null, fecha_limite: document.getElementById('cFechaLimite').value.trim() || null, link_whatsapp: document.getElementById('cWhatsapp').value.trim() || null, contratos_habilitados: document.getElementById('cContratosHab').checked };
+  const d = { id: editConvId || uid(), nombre: nom, fecha: fechasUnicas.length ? fechasUnicas.join(',') : null, area: document.getElementById('cArea').value, descripcion: document.getElementById('cDesc').value.trim() || null, horario: document.getElementById('cHorario').value.trim() || null, turnos, venue: document.getElementById('cVenue').value.trim() || null, remuneracion: montoTexto(document.getElementById('cRemuneracion').value) || null, fecha_limite: document.getElementById('cFechaLimite').value.trim() || null, link_whatsapp: document.getElementById('cWhatsapp').value.trim() || null, contratos_habilitados: document.getElementById('cContratosHab').checked };
   // La marca de disponibilidad general (disponibilidad-general.sql): sin la columna, no se manda (si no, no se guardaría nada).
   if (convs.some(x => 'disp_general' in x)) d.disp_general = document.getElementById('cDispGeneral').checked;
   else if (document.getElementById('cDispGeneral').checked && !/disponibilidad general/i.test(nom)) toast('Para guardar "Disponibilidad general" falta correr disponibilidad-general.sql en Supabase');
@@ -11732,7 +11732,7 @@ function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId)
 function puBoceto() {
   const el = document.getElementById('puBoceto'), c = convs.find(x => x.id === currentConvId); if (!el || !c) return;
   const v = id => (document.getElementById(id) || {}).value || '';
-  const nombre = v('puNombre').trim() || 'el puesto', monto = v('puRemu').trim() || c.remuneracion || '[COMPLETAR REMUNERACIÓN]', horario = v('puHorario').trim() || c.horario || '[COMPLETAR HORARIO]';
+  const nombre = v('puNombre').trim() || 'el puesto', monto = montoTexto(v('puRemu')) || montoTexto(c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', horario = v('puHorario').trim() || c.horario || '[COMPLETAR HORARIO]';
   const ext = conPartes(c), dias = ext ? [...puDiasSel].sort() : convFechasArr(c);
   const fechas = dias.length ? dias.map(f => fmtFecha(f)).join(' y ') : '[FECHA]';
   const arena = c.area === 'movistar_arena';
@@ -11745,7 +11745,7 @@ function puBoceto() {
 async function savePuesto() {
   const nom = document.getElementById('puNombre').value.trim(), cupos = parseInt(document.getElementById('puCupos').value); if (!nom) { toast('El nombre es obligatorio'); return; } if (!cupos || cupos < 1) { toast('Los cupos deben ser mayor a 0'); return; }
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const d = { id: editPuestoId || uid(), conv_id: currentConvId, nombre: nom, cupos, area: document.getElementById('puArea').value || null, descripcion: document.getElementById('puDesc').value.trim() || null, remuneracion: document.getElementById('puRemu').value.trim() || null };
+  const d = { id: editPuestoId || uid(), conv_id: currentConvId, nombre: nom, cupos, area: document.getElementById('puArea').value || null, descripcion: document.getElementById('puDesc').value.trim() || null, remuneracion: montoTexto(document.getElementById('puRemu').value) || null };
   // Desde el 1-dic todos los contratos salen por presente: al guardar, el tilde viejo de "contrato al confirmar" se limpia.
   const alConf = false;
   if (puestosConAlConfirmar) d.contrato_al_confirmar = false;
@@ -12250,7 +12250,7 @@ function tgGrilla(c) {
 function tgEnTurno(convId, slotId) { return posts.filter(x => x.convId === convId && asignacionesDe(x)[slotId]); }
 function tgActivos(convId, slotId) { return tgEnTurno(convId, slotId).filter(x => asignacionesDe(x)[slotId] !== 'rechazado'); }
 const tgMonto = v => { const t = String(v == null ? '' : v).trim(); const n = Number(/,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/[.,](?=\d{3}(\D|$))/g, '').replace(/[^\d.]/g, '')); return n > 0 ? n : 0; };
-const tgPlata = n => '$ ' + Math.round(n).toLocaleString('es-AR');
+const tgPlata = n => '$' + montoFormateado(n);
 const tgIsoMas = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDe(d); };
 const tgDiasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
 // "Jue 3/12", como en el video.
@@ -12693,7 +12693,7 @@ function tgFila(ev, clave) {
 async function tgFilaGuardar() {
   const c = convs.find(x => x.id === tgConvId), st = tgFilaEdit; if (!c || !st) return;
   const v = id => (document.getElementById(id) || {}).value || '';
-  const nombre = v('tgfNom').trim(), franja = v('tgfFra'), horario = v('tgfHor').trim(), cupo = Math.max(1, Number(v('tgfCupo')) || 1), monto = v('tgfMonto').trim(), puestoId = v('tgfPue');
+  const nombre = v('tgfNom').trim(), franja = v('tgfFra'), horario = v('tgfHor').trim(), cupo = Math.max(1, Number(v('tgfCupo')) || 1), monto = montoTexto(v('tgfMonto')), puestoId = v('tgfPue');
   if (!nombre) { toast('Ponele un nombre al turno (por ejemplo, Operador TM)'); return; }
   const k = 'n:' + hiNorm(nombre);
   if (k !== st.clave && tgGrilla(c).filas.some(f => f.clave === k)) { toast('Ya hay un turno con ese nombre'); return; }
@@ -15073,7 +15073,7 @@ function prepMailTemplate(area) {
 
   // 1-dic (Thomas): el mail toma del puesto el nombre, el monto y el horario; si al puesto le falta, el de la convocatoria.
   const puestoDeMail = (conv?.puestos || []).find(p => p.nombre === puesto) || null;
-  const horarioMail = (puestoDeMail && puestoDeMail.horario) || conv?.horario || '', montoMail = (puestoDeMail && remuneracionDe(conv, puestoDeMail.id)) || conv?.remuneracion || '';
+  const horarioMail = (puestoDeMail && puestoDeMail.horario) || conv?.horario || '', montoMail = (puestoDeMail && remuneracionDe(conv, puestoDeMail.id)) || montoTexto(conv?.remuneracion) || '';
   const mvFields = document.getElementById('mailMvFields');
   const extraFields = document.getElementById('mailExtraFields');
   mailNombreCtx = nombre;
@@ -15402,7 +15402,7 @@ function openBulkMail(recordatorio) {
 // la convocatoria.
 function remuneracionDe(conv, puestoId) {
   const p = (conv?.puestos || []).find(x => x.id === puestoId);
-  return String((p && p.remuneracion) || (conv && conv.remuneracion) || '').trim();
+  return montoTexto((p && p.remuneracion) || (conv && conv.remuneracion) || '');
 }
 // ¿Esta postulación ya tiene contrato en la convocatoria? (uno anulado no cuenta)
 function tieneContrato(post) {
@@ -15721,7 +15721,23 @@ function montoANumero(txt) {
   const n = Number(t + (dec ? '.' + dec : ''));
   return Number.isFinite(n) ? n : 0;
 }
-function montoFormateado(n) { return Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+// Un solo formato de monto en toda la plataforma (5-dic, Thomas: «que sea todo lo mismo: 70.000,53 · 50.000 · 60.000,70»):
+// punto de miles y coma con dos decimales sólo si hay centavos; con $ adelante (montoTexto). El contrato pone el $ en el modelo.
+function montoFormateado(n) { n = Number(n) || 0; const cent = Math.round(Math.abs(n) * 100) % 100 !== 0; return n.toLocaleString('es-AR', { minimumFractionDigits: cent ? 2 : 0, maximumFractionDigits: 2 }); }
+// Un monto escrito a mano ("75,000", "$ 48200", "48.200,00") queda "$75.000", "$48.200"; si tiene texto ("$47.682 por
+// jornada") o no es un monto, queda como está.
+function montoTexto(v) {
+  if (typeof v === 'number') return v > 0 ? '$' + montoFormateado(v) : '';
+  const s = String(v == null ? '' : v).trim();
+  if (!/^\$?\s*\d[\d.,\s]*$/.test(s)) return s;
+  const n = montoANumero(s); return n > 0 ? '$' + montoFormateado(n) : s;
+}
+// Al terminar de escribir un monto (al salir del campo), queda en el formato de la plataforma.
+document.addEventListener('change', ev => {
+  const el = ev.target; if (!el || el.tagName !== 'INPUT') return;
+  if (!['puRemu', 'cRemuneracion', 'tgfMonto', 'mailFMonto', 'bmFMonto'].includes(el.id) && !/^ppM\d+$/.test(el.id)) return;
+  const v = montoTexto(el.value); if (v !== el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
+});
 // La convocatoria ya tiene el campo Remuneración; de ahí sale el importe.
 function montoDeConv(conv) { return montoANumero(conv && conv.remuneracion); }
 
@@ -17145,7 +17161,7 @@ async function renderPorPresente(recargar) {
     <div class="ct-caja pp-caja">
       <div class="pp-cab"><strong>Montos por jornada</strong><select class="filt" onchange="ppMes=this.value;renderPorPresente()">${meses.map(m => `<option value="${m}"${m === ppMes ? ' selected' : ''}>${e(m.slice(5) + '/' + m.slice(0, 4))}</option>`).join('')}</select></div>
       <div class="pp-ayuda">Lo que cobra cada puesto en el mes. Sin monto, el contrato de ese puesto no sale (queda "Falta el monto").</div>
-      <div class="pp-lista">${puestos.map((p, i) => `<label class="pp-fila${montoDe(p) ? '' : ' falta'}"><span>${e(p)}${!montoDe(p) && enUso.has(ppClave(p)) ? '<span class="pp-tag">sin monto</span>' : ''}<input type="hidden" id="ppPu${i}" value="${e(p)}"></span><input class="fi" id="ppM${i}" value="${montoDe(p) ? e(montoFormateado(montoDe(p))) : ''}" placeholder="$ 0,00" inputmode="decimal"></label>`).join('')}</div>
+      <div class="pp-lista">${puestos.map((p, i) => `<label class="pp-fila${montoDe(p) ? '' : ' falta'}"><span>${e(p)}${!montoDe(p) && enUso.has(ppClave(p)) ? '<span class="pp-tag">sin monto</span>' : ''}<input type="hidden" id="ppPu${i}" value="${e(p)}"></span><input class="fi" id="ppM${i}" value="${montoDe(p) ? e(montoTexto(montoDe(p))) : ''}" placeholder="$48.200" inputmode="decimal"></label>`).join('')}</div>
     </div>
     <div class="ct-caja pp-caja">
       <div class="pp-cab"><strong>Qué puesto lleva cada bloque de la planilla</strong></div>
@@ -17998,7 +18014,7 @@ function mailDatosPuesto(c, pid) {
   const p = ((c && c.puestos) || []).find(x => x.id === pid) || null, dm = (p && p.datosMail) || {}, def = mailDefEvento(c);
   const fs = p ? fechasDePuesto(c, p) : convFechasArr(c);
   return { fecha: fs.length ? fs.map(f => fmtFecha(f)).join(' y ') : '[COMPLETAR FECHA]', horario: (p && p.horario) || (c && c.horario) || '[COMPLETAR HORARIO]',
-    venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: remuneracionDe(c, pid) || (c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
+    venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: remuneracionDe(c, pid) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
     pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: dm.vestimenta || def.vestimenta, puesto: p ? p.nombre : '' };
 }
 // Acreditaciones: si lo dice el nombre, un turno o un puesto (operador, acreditación), o si tiene la grilla de Turnos.

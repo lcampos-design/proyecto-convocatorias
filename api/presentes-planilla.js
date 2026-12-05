@@ -81,7 +81,8 @@ export function numeroALetras(n) {
   if (centavos) t += ' con ' + hastaMil(centavos, true) + (centavos === 1 ? ' centavo' : ' centavos');
   return t;
 }
-export function montoFormateado(n) { return Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+// Mismo formato que el panel (5-dic): punto de miles y coma con dos decimales sólo si hay centavos (48.200 · 70.000,53).
+export function montoFormateado(n) { n = Number(n) || 0; const cent = Math.round(Math.abs(n) * 100) % 100 !== 0; return n.toLocaleString('es-AR', { minimumFractionDigits: cent ? 2 : 0, maximumFractionDigits: 2 }); }
 // "33560", "33.560", "$33.560,00" → 33560 (como montoANumero del panel).
 export function montoANumero(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
