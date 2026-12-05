@@ -625,6 +625,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <div class="lista-turnos" id="listaDias"></div>
     <div class="lista-turnos" id="listaTurnos"></div>
     <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
+    <input type="search" class="lista-sector" id="listaBuscar" placeholder="Buscar por nombre o apellido" autocomplete="off" oninput="renderLista()" hidden>
     <div class="lista-resumen" id="listaResumen"></div>
     <div class="ct-pend-aviso lista-aviso" id="listaAviso" hidden>Al tocar <b>Presente</b> le sale al instante el contrato de ese día a su mail. <b>Ausente</b> (o sacarle el presente) anula el que no firmó.</div>
   </div>
@@ -1703,6 +1704,7 @@ async function openLista() {
   // Arranca en el área que eligió al entrar (3-dic); con el selector pasa a otra o a todas.
   { const t = svTurnoDe(currentConvId); if (t && t.area && (c.puestos || []).some(p => p.id === t.area)) document.getElementById('listaSector').value = t.area; }
   document.getElementById('listaBody').innerHTML = '<div class="empty-state"><div class="empty-title">Cargando...</div></div>';
+  document.getElementById('listaBuscar').value = '';
   showScreen('screenLista');
   const { data, error } = await sb.rpc('sup_lista', { p_conv_id: currentConvId });
   lista = svConNom((!error && data) || []);
@@ -1822,9 +1824,13 @@ function renderLista() {
   document.getElementById('listaResumen').innerHTML =
     `<span>${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-p">Presentes <strong>${pres}</strong></span><span class="lr-a">Ausentes <strong>${aus}</strong></span><span class="lr-s">Sin marcar <strong>${base.length - pres - aus}</strong></span>`;
   const sector = document.getElementById('listaSector').value;
-  const filas = base.filter(x => !sector || x.puesto_id === sector);
+  // El buscador (5-dic, Mercedes: «un buscador para escribir y buscar a alguien por nombre o apellido»): sólo en Externos;
+  // cada palabra tiene que estar en el nombre, sin importar mayúsculas ni tildes.
+  const bq = document.getElementById('listaBuscar'); bq.hidden = !SV_APP_EXT;
+  const q = SV_APP_EXT ? incSinTildes(bq.value.trim()).split(/\s+/).filter(Boolean) : [];
+  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))));
   const body = document.getElementById('listaBody');
-  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
+  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
   // (acreditaciones para las de acreditaciones; los demás servicios para la de servicios).
   const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => svZona === 'servicios' ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;

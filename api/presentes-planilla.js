@@ -85,11 +85,15 @@ export function montoFormateado(n) { return Number(n).toLocaleString('es-AR', { 
 // "33560", "33.560", "$33.560,00" → 33560 (como montoANumero del panel).
 export function montoANumero(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
-  const m = String(v == null ? '' : v).match(/\d{1,3}(?:[.\s]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?/);
+  // Miles con punto, espacio o coma ("75.000", "75 000", "75,000") y, si hay, centavos con coma ("75.000,50"). Una coma
+  // con tres cifras detrás es de miles (5-dic: "$75,000" daba 75 y el contrato salió por $75,00).
+  const m = String(v == null ? '' : v).match(/\d{1,3}(?:[.,\s]\d{3})+(?:,\d{1,2})?(?!\d)|\d+(?:[.,]\d{1,2})?(?!\d)|\d+/);
   if (!m) return 0;
-  let t = m[0];
-  if (/[.\s]\d{3}(?!\d)/.test(t)) t = t.replace(/[.\s]/g, '');
-  const n = Number(t.replace(',', '.'));
+  let t = m[0], dec = '';
+  const md = t.match(/,(\d{1,2})$/);
+  if (md && /[.,\s]\d{3}/.test(t.slice(0, -md[0].length))) { dec = md[1]; t = t.slice(0, -md[0].length); }
+  t = /^\d{1,3}(?:[.,\s]\d{3})+$/.test(t) ? t.replace(/[.,\s]/g, '') : t.replace(',', '.');
+  const n = Number(t + (dec ? '.' + dec : ''));
   return Number.isFinite(n) ? n : 0;
 }
 
