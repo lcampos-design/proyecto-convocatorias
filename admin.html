@@ -1116,6 +1116,16 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .sd-fila{border:1px solid #e4e4e7;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .sd-fila-t{display:flex;align-items:baseline;gap:8px;font-size:13px}.sd-fila-t b{font-weight:600}.sd-fila-t span{margin-left:auto;color:#71717a;font-size:12px}
 .sd-fila .fi{margin:0}
+.mt-signo{font-weight:600;font-size:13px;line-height:1}
+.mt-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#dc2626;margin-left:6px;vertical-align:middle}
+.mt-sec{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#71717a;margin:4px 0 8px}
+.mt-sec:not(:first-child){margin-top:16px}
+.mt-fila{display:grid;grid-template-columns:1fr 170px;gap:4px 12px;align-items:center;border:1px solid #e4e4e7;border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.mt-fila b{font-weight:600;font-size:13px}.mt-fila small{display:block;color:#71717a;font-size:12px}
+.mt-fila .fi{margin:0;text-align:right}
+.mt-aviso{grid-column:1 / -1;font-size:12px;color:#71717a}.mt-aviso.mal{color:#b91c1c}
+.mt-fila.mal{border-color:#fca5a5;background:#fef2f2}
+@media (max-width:560px){.mt-fila{grid-template-columns:1fr}}
 .sd-p{display:flex;align-items:center;gap:10px;border:1px solid #e4e4e7;border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer}
 .sd-p b{font-weight:600}.sd-p span{margin-left:auto;color:#71717a;font-size:12px}
 .fg label.sd-p{display:flex;text-transform:none;letter-spacing:0;font-size:13px;font-weight:400;color:#18181b;margin:0}
@@ -2180,6 +2190,7 @@ tr:hover td{background:#f9f9fb}
       <div class="det-acc">
         <button class="btn btn-sec btn-sm" id="btnEditAcr" style="display:none" onclick="editCurrentConv('acreditaciones')" title="Los días de Acreditaciones (del armado al desarme), su horario y los datos del evento"><i class="ic ic-lapiz"></i> Días de Acreditaciones</button>
         <button class="btn btn-sec btn-sm" id="btnEditServ" style="display:none" onclick="openServDias()" title="Los días y el horario de cada puesto de Servicios: no cambia nada de Acreditaciones"><i class="ic ic-lapiz"></i> Días de Servicios</button>
+        <button class="btn btn-sec btn-sm" id="btnMontos" style="display:none" onclick="openMontos()" title="Lo que cobra cada puesto y cada turno: así sale en el mail y en el contrato"><span class="mt-signo">$</span> Montos<span class="mt-dot" id="btnMontosDot" style="display:none"></span></button>
         <button class="btn btn-primary btn-sm" onclick="openDispAdmin()" title="Quiénes dijeron que pueden cada día: ver su ficha, su feedback y su CV, y sumarlos a un puesto"><i class="ic ic-calendario"></i> Disponibilidad</button>
         <button class="btn btn-sec btn-sm" id="btnTurnosAcr" onclick="openTurnosAcr()" title="La grilla de turnos (día × turno): asignar, confirmar, el presente con su contrato y la liquidación"><i class="ic ic-calendario"></i> Turnos</button>
         <div class="nom-mas">
@@ -2734,6 +2745,15 @@ tr:hover td{background:#f9f9fb}
     <details class="pu-boceto" id="puBocetoBox"><summary>Ver cómo queda el mail de confirmación</summary><pre id="puBoceto"></pre></details>
     <div class="fg"><label>Descripción</label><textarea class="fi" id="puDesc" placeholder="Requisitos, horarios..."></textarea></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mPuesto')">Cancelar</button><button class="btn btn-primary" onclick="savePuesto()">Guardar</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="mMontos" style="display:none" onclick="bgClose('mMontos',event)">
+  <div class="modal">
+    <div class="modal-title"><span id="mtTitulo">Montos</span><button class="mclose" onclick="closeM('mMontos')">✕</button></div>
+    <div class="sd-s">Lo que cobra cada uno por jornada: así sale en el mail y en el contrato. Escribilo como sea y queda $48.200 (con centavos, $70.000,53).</div>
+    <div id="mtCuerpo"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mMontos')">Cancelar</button><button class="btn btn-primary" onclick="guardarMontos()">Guardar</button></div>
   </div>
 </div>
 
@@ -11613,6 +11633,92 @@ function cvRotulos(acr) {
   set('#cvSecDias .cv-sec-s', 'Son los días del evento. Los de Servicios (los del show) se marcan en «Días de Servicios» y no cambian con esto.');
   set('label[for="cHorario"]', 'Horario de Acreditaciones');
 }
+// ── Montos (5-dic): lo que cobra cada puesto y cada turno de la grilla de la parte elegida, en un solo lugar. ──
+// El contrato toma el monto del turno; si no tiene, el de su puesto; si no, el del evento (como el servidor).
+const MT_BAJO = 1000;
+function mtPuestos(c, parte) { return ((c && c.puestos) || []).filter(p => !parte || parteDePuesto(c, p) === parte); }
+// Los turnos de la grilla (van siempre a Acreditaciones), uno por nombre: TM, TN… con el monto de todos sus días.
+function mtTurnos(c, parte) {
+  if (parte === 'servicios') return [];
+  const g = new Map();
+  tgTurnos(c).filter(x => x.nombre).forEach(x => { const k = tgClave(x); if (!g.has(k)) g.set(k, { clave: k, nombre: x.nombre, horario: x.horario || '', puestoId: x.puestoId, turnos: [] }); g.get(k).turnos.push(x); });
+  return [...g.values()].map(r => { const ms = [...new Set(r.turnos.map(x => montoTexto(x.monto || '')))]; return Object.assign(r, { monto: ms.length === 1 ? ms[0] : '', distinto: ms.length > 1 }); });
+}
+// Qué revisar (para el punto rojo del botón): lo que no tiene monto (con gente) y lo que parece mal leído.
+function montosProblemas(c, parte) {
+  const out = [];
+  // Lo que no tiene monto de ningún lado (ni el suyo, ni el del puesto, ni el del evento), aunque todavía no tenga gente.
+  const ev = montoANumero(c.remuneracion), delPuesto = pid => montoANumero(((c.puestos || []).find(p => p.id === pid) || {}).remuneracion);
+  mtPuestos(c, parte).forEach(p => { const tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id); if (!montoANumero(p.remuneracion) && !ev && !(tp.length && tp.every(x => tgMonto(x.monto) > 0))) out.push(p.nombre + ' sin monto'); });
+  mtTurnos(c, parte).forEach(r => { if (!delPuesto(r.puestoId) && !ev && r.turnos.some(x => !(tgMonto(x.monto) > 0))) out.push(r.nombre + ' sin monto'); });
+  mtPuestos(c, parte).forEach(p => { const n = montoANumero(p.remuneracion); if (n > 0 && n < MT_BAJO) out.push(p.nombre + ' ' + montoTexto(p.remuneracion) + ' (¿bien?)'); });
+  mtTurnos(c, parte).forEach(r => r.turnos.some(x => { const n = tgMonto(x.monto); return n > 0 && n < MT_BAJO; }) && out.push(r.nombre + ' (¿monto bien?)'));
+  return out;
+}
+function openMontos() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const parte = conPartes(c) ? detParte : null;
+  document.getElementById('mtTitulo').textContent = 'Montos' + (parte ? ' de ' + PARTES[parte] : '');
+  const ps = mtPuestos(c, parte), ts = mtTurnos(c, parte), gente = pid => posts.filter(x => x.convId === c.id && x.puestoId === pid && x.estado !== 'rechazado').length;
+  const ev = montoTexto(c.remuneracion || '');
+  const fila = (tipo, id, nombre, sub, valor, extra) => '<div class="mt-fila" data-tipo="' + tipo + '" data-id="' + e(id) + '"' + (extra || '') + '><div><b>' + e(nombre) + '</b><small>' + e(sub) + '</small></div>'
+    + '<input type="text" class="fi mt-in" value="' + e(valor) + '" data-antes="' + e(valor) + '" oninput="mtAvisos()" onchange="this.value = montoTexto(this.value); mtAvisos()"><div class="mt-aviso"></div></div>';
+  let h = '';
+  if (ps.length) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
+    const n = gente(p.id), tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id), cubierto = tp.length && tp.every(x => tgMonto(x.monto) > 0);
+    return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
+  }).join('');
+  if (ts.length) h += '<div class="mt-sec">Turnos de la grilla</div>' + ts.map(r => fila('t', r.clave, r.nombre, r.turnos.length + (r.turnos.length === 1 ? ' día' : ' días') + (r.horario ? ' · ' + r.horario : ''), r.monto,
+    ' data-puesto="' + e(r.puestoId || '') + '"' + (r.distinto ? ' data-distinto="1"' : ''))).join('');
+  document.getElementById('mtCuerpo').innerHTML = h || '<span class="cv-ayuda">' + (parte ? 'No hay puestos de ' + PARTES[parte] + ' todavía.' : 'No hay puestos todavía.') + '</span>';
+  mtAvisos();
+  showM('mMontos');
+}
+// Debajo de cada monto: de dónde lo toma si queda vacío, si falta (el contrato no sale) o si parece mal leído. Se
+// recalcula con cada tecla: cargar el monto del puesto resuelve los turnos que lo toman de él.
+function mtAvisos() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const ev = montoTexto(c.remuneracion || ''), filas = [...document.querySelectorAll('#mtCuerpo .mt-fila')];
+  const delPuesto = pid => { const f = filas.find(x => x.dataset.tipo === 'p' && x.dataset.id === pid); if (f) return montoTexto(f.querySelector('.mt-in').value); const p = (c.puestos || []).find(x => x.id === pid); return montoTexto((p && p.remuneracion) || ''); };
+  filas.forEach(f => {
+    const el = f.querySelector('.mt-in'), av = f.querySelector('.mt-aviso'), n = montoANumero(el.value), dp = f.dataset.tipo === 't' ? delPuesto(f.dataset.puesto) : '';
+    const respaldo = f.dataset.cubierto ? 'Lo toma de cada turno de la grilla' : dp && montoANumero(dp) ? 'Vale el del puesto: ' + dp : ev ? 'Vale el del evento: ' + ev : '';
+    el.placeholder = f.dataset.distinto ? 'Distinto según el día' : respaldo || 'Ej: $48.200';
+    let txt = '', mal = false;
+    if (n > 0 && n < MT_BAJO) { txt = '¿' + montoTexto(el.value) + '? Es menos de $1.000: revisá que esté bien escrito (por ejemplo, $75.000).'; mal = true; }
+    else if (!String(el.value).trim()) {
+      if (f.dataset.distinto) txt = 'Cada día tiene el suyo (se ven en Turnos). Si escribís uno, vale para todos los días.';
+      else if (respaldo) txt = respaldo + '.';
+      else { txt = 'Sin monto: el contrato no sale.'; mal = true; }
+    }
+    av.textContent = txt; av.classList.toggle('mal', mal); f.classList.toggle('mal', mal);
+  });
+}
+async function guardarMontos() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const filas = [...document.querySelectorAll('#mtCuerpo .mt-fila')];
+  const cambio = f => { const i = f.querySelector('.mt-in'); return montoTexto(i.value) !== montoTexto(i.dataset.antes || ''); };
+  let n = 0;
+  for (const f of filas.filter(f => f.dataset.tipo === 'p' && cambio(f))) {
+    const p = (c.puestos || []).find(x => x.id === f.dataset.id); if (!p) continue;
+    const v = montoTexto(f.querySelector('.mt-in').value) || null;
+    try { await sbUpdate('puestos', p.id, { remuneracion: v }); } catch (_) { return; }
+    p.remuneracion = v; n++;
+  }
+  const ts = filas.filter(f => f.dataset.tipo === 't' && cambio(f) && (String(f.querySelector('.mt-in').value).trim() || !f.dataset.distinto));
+  if (ts.length) {
+    const nuevo = new Map(ts.map(f => [f.dataset.id, montoTexto(f.querySelector('.mt-in').value)]));
+    const turnos = tgTurnos(c).map(x => x.nombre && nuevo.has(tgClave(x)) ? Object.assign({}, x, { monto: nuevo.get(tgClave(x)) }) : x);
+    try { await sbUpdate('convocatorias', c.id, { turnos }); c.turnos = turnos; } catch (_) { return; }
+    n += ts.length;
+  }
+  closeM('mMontos');
+  toast(n ? (n === 1 ? 'Monto guardado' : n + ' montos guardados') : 'Sin cambios');
+  try { renderPuestos(); renderDetStats(); } catch (_) {}
+  // Los contratos que estaban frenados por el monto salen ahora (la revisión de este evento).
+  if (n && normArea(c.area) === 'externos') { ctRevision.ultimas[c.id] = 0; try { ctRevisar(c.id); } catch (_) {} }
+}
+
 // ── Días de Servicios (4-dic; 5-dic cada puesto con su horario: «hay veces que los servicios tienen distintos horarios»). ──
 let sdData = {};
 function serviciosPuestos(c) { return ((c && c.puestos) || []).filter(p => parteDePuesto(c, p) === 'servicios'); }
@@ -18001,7 +18107,9 @@ function renderPartes() {
   // Sólo lo de la parte elegida: en Acreditaciones, «Días de Acreditaciones» y Turnos; en Servicios, «Días de Servicios».
   { const dos = !!c && conPartes(c), ver = (id, si) => { const b = document.getElementById(id); if (b) b.style.display = si ? '' : 'none'; };
     if (dos && detParteConv !== c.id) { detParteConv = c.id; detParte = parteInicial(c); }
-    ver('btnEditConv', !dos); ver('btnEditAcr', dos && detParte === 'acreditaciones'); ver('btnEditServ', dos && detParte === 'servicios'); ver('btnDatosEvento', dos); }
+    ver('btnEditConv', !dos); ver('btnEditAcr', dos && detParte === 'acreditaciones'); ver('btnEditServ', dos && detParte === 'servicios'); ver('btnDatosEvento', dos);
+    const conMontos = !!c && !esGeneral(c) && normArea(c.area) !== 'movistar_arena'; ver('btnMontos', conMontos);
+    if (conMontos) { const pr = montosProblemas(c, dos ? detParte : null), b = document.getElementById('btnMontos'); ver('btnMontosDot', pr.length); if (b) b.title = pr.length ? 'Para revisar: ' + pr.join(' · ') : 'Lo que cobra cada puesto y cada turno: así sale en el mail y en el contrato'; } }
   if (!c || !conPartes(c)) { box.innerHTML = ''; return; }
   if (detParteConv !== c.id) { detParteConv = c.id; detParte = parteInicial(c); }
   const bt = document.getElementById('btnTurnosAcr'); if (bt) bt.style.display = detParte === 'acreditaciones' ? '' : 'none';
