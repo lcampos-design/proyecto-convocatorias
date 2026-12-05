@@ -7307,6 +7307,8 @@ function resumenFechas(fechaCsv) {
 function hoyLocalISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function fmtFecha(f) { if (!f) return ''; try { const d = new Date(f + 'T00:00:00'); return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' }); } catch (e) { return f; } }
 function openDetail(id) {
+  // Cada vez que se entra desde la lista (o a otro evento), arranca en Acreditaciones (parteInicial); si sólo se repinta, queda donde estaba.
+  if (currentConvId !== id || document.getElementById('cv-detail').style.display === 'none') detParteConv = null;
   currentConvId = id; const c = convs.find(x => x.id === id); if (!c) return;
   document.getElementById('cv-list').style.display = 'none';
   document.getElementById('cv-detail').style.display = 'block';
@@ -18097,10 +18099,11 @@ function diasDeParte(c, parte) {
 const diaCorto = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
 const diasTexto = l => !l.length ? 'sin días' : l.length > 3 ? diaCorto(l[0]) + ' al ' + diaCorto(l[l.length - 1]) + ' · ' + l.length + ' días' : l.map(diaCorto).join(', ');
 let detParte = 'servicios', detParteConv = null;
+// 5-dic, Thomas: «que al entrar a la convocatoria, primero te lleve a Acreditaciones». Servicios sólo si Acreditaciones no
+// tiene nada (ni puestos, ni grilla, ni gente) y Servicios sí (un evento que es sólo de hidratación, por ejemplo).
 function parteInicial(c) {
-  const n = k => posts.filter(x => x.convId === c.id && x.estado !== 'rechazado' && parteDePost(c, x) === k).length, a = n('acreditaciones'), s = n('servicios');
-  if (a !== s) return a > s ? 'acreditaciones' : 'servicios';
-  return (c.puestos || []).some(p => parteDePuesto(c, p) === 'servicios') || !tgEsGrilla(c) ? 'servicios' : 'acreditaciones';
+  const tiene = k => (c.puestos || []).some(p => parteDePuesto(c, p) === k) || posts.some(x => x.convId === c.id && x.estado !== 'rechazado' && parteDePost(c, x) === k);
+  return tiene('acreditaciones') || tgEsGrilla(c) || !tiene('servicios') ? 'acreditaciones' : 'servicios';
 }
 function renderPartes() {
   const box = document.getElementById('detPartes'), c = convs.find(x => x.id === currentConvId); if (!box) return;
