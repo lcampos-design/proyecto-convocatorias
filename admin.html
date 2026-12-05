@@ -1110,6 +1110,7 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .pu-partes,.pu-dias{display:flex;gap:6px;flex-wrap:wrap}
 .pu-parte,.pu-dia{border:1px solid #d4d4d8;background:#fff;color:#3f3f46;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}
 .pu-parte.on,.pu-dia.on{background:#18181b;border-color:#18181b;color:#fff}
+.det-parte-tag{background:#f4f4f5;color:#3f3f46}
 .sd-s{font-size:12.5px;color:#71717a;line-height:1.5;margin:-4px 0 14px}
 .sd-puestos{display:flex;flex-direction:column;gap:6px}
 .sd-p{display:flex;align-items:center;gap:10px;border:1px solid #e4e4e7;border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer}
@@ -7288,8 +7289,7 @@ function openDetail(id) {
   document.getElementById('cv-list').style.display = 'none';
   document.getElementById('cv-detail').style.display = 'block';
   document.getElementById('detTitle').textContent = c.nombre;
-  document.getElementById('detMeta').innerHTML = `<span class="a-badge ${areaClase(c.area)}">${areaLargo(c.area)}</span>${resumenFechas(c.fecha)}${c.venue ? `<span>📍 ${e(c.venue)}</span>` : ''}${c.descripcion ? `<span title="${e(c.descripcion)}">${e(c.descripcion.slice(0, 60))}${c.descripcion.length > 60 ? '…' : ''}</span>` : ''}`;
-  document.getElementById('detMeta').insertAdjacentHTML('beforeend', fichaDelShowHTML(c));
+  renderDetMeta(c);
   syncPublicadaBtn(c);
   syncArchivarBtn(c);
   // La grilla de turnos es de Externos (acreditaciones y eventos de varios turnos); en un show del Arena no va.
@@ -11295,13 +11295,13 @@ function confirmacionesDe(convId) {
 function openConfirmaciones(filtro) {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   cfFiltro = filtro || 'si';
-  document.getElementById('cfTitulo').textContent = '· ' + (c.nombre || '');
+  { const parte = detParteAl(c); document.getElementById('cfTitulo').textContent = '· ' + (c.nombre || '') + (parte ? ' · ' + PARTES[parte] : ''); }
   renderConfirmaciones();
   showM('mConfirmaciones');
 }
 function renderConfirmaciones() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const todas = confirmacionesDe(c.id);
+  const parteCf = detParteAl(c), todas = confirmacionesDe(c.id).filter(x => !parteCf || parteDePost(c, x.post) === parteCf);
   const n = g => todas.filter(x => x.grupo === g).length;
   const pestanas = [['si', 'Confirmaron', n('si')], ['no', 'No vienen', n('no')], ['sin', 'Sin respuesta', n('sin')], ['todos', 'Todos', todas.length]];
   document.getElementById('cfTabs').innerHTML = pestanas.map(([k, t, cnt]) =>
@@ -11330,7 +11330,7 @@ function renderConfirmaciones() {
 }
 function exportConfirmaciones() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const todas = confirmacionesDe(c.id);
+  const parteCf = detParteAl(c), todas = confirmacionesDe(c.id).filter(x => !parteCf || parteDePost(c, x.post) === parteCf);
   const lista = cfFiltro === 'todos' ? todas : todas.filter(x => x.grupo === cfFiltro);
   const rotulo = { si: 'Confirmó', no: 'No viene', sin: 'Sin respuesta', otros: 'Sin mail todavía' };
   const filas = [['nombre', 'puesto', 'respuesta', 'cuándo', 'email', 'estado']].concat(lista.map(x => {
@@ -11342,27 +11342,30 @@ function exportConfirmaciones() {
 }
 function renderDetStats() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const cPosts = posts.filter(p => p.convId === currentConvId);
-  const totalCupos = (c.puestos || []).reduce((s, p) => s + p.cupos, 0);
+  // En un evento de Externos con las dos partes, todo de la parte elegida (5-dic).
+  const parte = detParteAl(c);
+  const cPosts = posts.filter(p => p.convId === currentConvId && (!parte || parteDePost(c, p) === parte));
+  const totalCupos = (c.puestos || []).filter(p => !parte || parteDePuesto(c, p) === parte).reduce((s, p) => s + (Number(p.cupos) || 0), 0);
   const n = est => cPosts.filter(p => p.estado === est).length;
   const usados = cPosts.filter(p => p.estado !== 'rechazado').length;
   const conf = r => cPosts.filter(p => p.estado !== 'rechazado' && p.confirmacion === r).length;
   const sinResp = () => cPosts.filter(p => esAprobado(p) && !p.confirmacion).length;
   document.getElementById('detStats').innerHTML =
-    `<span class="dstat">Cupos: <strong>${usados}/${totalCupos}</strong></span>` +
+    `<span class="dstat">Cupos${parte ? ' de ' + PARTES[parte] : ''}: <strong>${usados}/${totalCupos}</strong></span>` +
     // 3-dic: confirmar es lo mismo que estar aprobado (un solo número); los en revisión, con los pendientes.
     `<span class="dstat dstat-link" onclick="openConfirmaciones('si')" title="Los que confirmaron (o aprobaste): van al evento. Tocá para ver la lista">Confirmados: <strong style="color:#0f6e56">${cPosts.filter(esAprobado).length}</strong></span>` +
     `<span class="dstat" title="Sumados al puesto que todavía no confirmaron">Pendientes: <strong style="color:#854F0B">${n('pendiente') + n('en_revision') - cPosts.filter(p => (p.estado === 'pendiente' || p.estado === 'en_revision') && esAprobado(p)).length}</strong></span>` +
     (sinResp() ? `<span class="dstat dstat-link" onclick="openConfirmaciones('sin')" title="Aprobados por RR. HH. que todavía no contestaron el mail">Sin respuesta: <strong>${sinResp()}</strong></span>` : '') +
     (n('rechazado') ? `<span class="dstat dstat-link" onclick="openConfirmaciones('no')" title="Los que avisaron que no vienen o rechazaste">Rechazados: <strong style="color:#991b1b">${n('rechazado')}</strong></span>` : '') +
     // Los contratos de este evento salen por LEG (30-nov): bien a la vista, para no mandar uno por la empresa equivocada.
-    (esEventoExt(c) ? `<span class="dstat" title="De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)">Dispo: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}${dispoOtrasGenerales(c).length ? '<optgroup label="Otra disponibilidad general">' + dispoOtrasGenerales(c).map(g => `<option value="${g.id}"${(dispoElegidaDe(c) || {}).id === g.id ? ' selected' : ''}>${e(g.nombre)}</option>`).join('') + '</optgroup>' : ''}</select></span>` : '') +
+    (esEventoExt(c) ? `<span class="dstat" title="${parte ? 'De qué disponibilidad sale la gente de ' + PARTES[parte] + ' (cada parte tiene la suya)' : 'De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)'}">Dispo${parte ? ' de ' + PARTES[parte] : ''}: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c, parte) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}${dispoOtrasGenerales(c).length ? '<optgroup label="Otra disponibilidad general">' + dispoOtrasGenerales(c).map(g => `<option value="${g.id}"${(dispoElegidaDe(c, parte) || {}).id === g.id ? ' selected' : ''}>${e(g.nombre)}</option>`).join('') + '</optgroup>' : ''}</select></span>` : '') +
     (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '');
 }
 function renderPuestos() {
   try { renderDetRevision(); } catch (_) {}
   try { renderPartes(); } catch (_) {}
   const cont = document.getElementById('puestosContainer'), c = convs.find(x => x.id === currentConvId);
+  if (c && conPartes(c)) { try { renderDetMeta(c); renderDetStats(); } catch (_) {} }
   if (!c) { cont.innerHTML = ''; return; }
   const ps = (c.puestos || []).filter(p => !conPartes(c) || parteDePuesto(c, p) === detParte);
   if (!ps.length) { cont.innerHTML = '<div class="empty">' + (conPartes(c) ? 'No hay puestos de ' + PARTES[detParte] + '. Agregá el primero.' : 'No hay puestos. Agregá el primero.') + '</div>'; return; }
@@ -12305,7 +12308,7 @@ async function tgCargarDispo(c, sinDibujar) {
   tgPorDoc = new Map(); people.forEach(p => { const d = docNucleo(p.cuit); if (d && !tgPorDoc.has(d)) tgPorDoc.set(d, p); });
   const traer = async id => { let out = [], desde = 0; for (;;) { const { data, error } = await sb.from('disponibilidad').select('cuit,nombre,fechas').eq('conv_id', id).range(desde, desde + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; desde += 1000; } return out; };
   tgIdx = null;
-  const gens = dispGeneralesPara(c), vinc = dispVinculadas(c);
+  const gens = dispGeneralesPara(c, conPartes(c) ? 'acreditaciones' : undefined), vinc = dispVinculadas(c);
   const [propia, ...deGens] = await Promise.all([traer(c.id).catch(() => [])].concat(gens.map(g => traer(g.id).catch(() => []))));
   tgDispo = propia.map(r => ({ cuit: r.cuit, nombre: r.nombre || '', doc: docNucleo(r.cuit), fechas: Array.isArray(r.fechas) ? r.fechas : [] }));
   // Los inscriptos que todavía no están en la nómina, por documento (para mostrarlos si marcaron dispo).
@@ -12314,7 +12317,7 @@ async function tgCargarDispo(c, sinDibujar) {
   gens.forEach((g, i) => {
     const slotDe = new Map(tgTurnos(g).map(s => [s.id, s])); slotsDe(g).forEach(s => { if (!slotDe.has(s.id)) slotDe.set(s.id, s); });
     // Una elegida a mano en la Disponibilidad (config.dispo_vinculos): su gente aparece aunque no haya marcado ese día.
-    const manual = vinc.includes(g.id) || (dispoElegidaDe(c) || {}).id === g.id;
+    const manual = vinc.includes(g.id) || (dispoElegidaDe(c, conPartes(c) ? 'acreditaciones' : undefined) || {}).id === g.id;
     deGens[i].forEach(r => { const dias = new Set(); (r.fechas || []).forEach(id => { const s = slotDe.get(id); if (!s || !s.fecha) return; dias.add(TG_FRANJAS.includes(s.franja) ? s.fecha + '|' + s.franja : s.fecha); }); tgDispoGen.push({ cuit: r.cuit, nombre: r.nombre || '', doc: docNucleo(r.cuit), dias, manual, gen: g.nombre }); });
   });
   if (!sinDibujar) renderTurnosAcr();
@@ -17977,7 +17980,16 @@ function renderPartes() {
   const n = k => posts.filter(x => x.convId === c.id && x.estado !== 'rechazado' && parteDePost(c, x) === k).length;
   box.innerHTML = '<div class="det-partes">' + ['acreditaciones', 'servicios'].map(k => '<button class="det-parte' + (k === detParte ? ' on' : '') + '" onclick="elegirParte(\'' + k + '\')"><b>' + PARTES[k] + '</b><span>' + n(k) + (n(k) === 1 ? ' persona' : ' personas') + ' · ' + e(diasTexto(diasDeParte(c, k))) + '</span></button>').join('') + '</div>';
 }
-function elegirParte(k) { if (PARTES[k]) { detParte = k; renderPuestos(); } }
+function elegirParte(k) { if (!PARTES[k]) return; detParte = k; const c = convs.find(x => x.id === currentConvId); try { renderDetMeta(c); renderDetStats(); } catch (_) {} renderPuestos(); }
+// La parte del evento abierto (la arranca la primera vez que se abre): null si el evento no tiene las dos partes.
+function detParteAl(c) { if (!c || !conPartes(c)) return null; if (detParteConv !== c.id) { detParteConv = c.id; detParte = parteInicial(c); } return detParte; }
+// Arriba del evento: el área, las fechas (las de la parte elegida, en Externos), el lugar y la descripción.
+function renderDetMeta(c) {
+  const el = document.getElementById('detMeta'); if (!el || !c) return;
+  const parte = detParteAl(c), fechas = parte ? diasDeParte(c, parte).join(',') : c.fecha;
+  el.innerHTML = `<span class="a-badge ${areaClase(c.area)}">${areaLargo(c.area)}</span>${parte ? '<span class="a-badge det-parte-tag">' + PARTES[parte] + '</span>' : ''}${resumenFechas(fechas)}${c.venue ? `<span>📍 ${e(c.venue)}</span>` : ''}${c.descripcion ? `<span title="${e(c.descripcion)}">${e(c.descripcion.slice(0, 60))}${c.descripcion.length > 60 ? '…' : ''}</span>` : ''}`;
+  el.insertAdjacentHTML('beforeend', fichaDelShowHTML(c));
+}
 // Los datos del mail de un puesto: los suyos y, lo que no tenga, los del evento.
 const MAIL_DEF = { pago: 'Transferencia bancaria, aproximadamente a los 15 días hábiles de finalizado el evento.', vianda: 'Sin vianda, pero pueden traer un snack y algo para hidratarse durante la jornada.', vestimenta: 'Total black (todo negro) · Sin logos de fútbol ni escudos' };
 const vestimentaPuntos = v => String(v || '').split(/\s*·\s*|\n+/).map(x => x.replace(/^[•\-]\s*/, '').trim()).filter(Boolean).map(x => '• ' + x).join('\n');
@@ -17993,26 +18005,33 @@ function mailDatosPuesto(c, pid) {
 function tipoDispoAuto(c) { const t = s => /acredit|operador/i.test(String(s || '')); return t(c && c.nombre) || ((c && c.turnos) || []).some(x => t(x && x.nombre)) || ((c && c.puestos) || []).some(p => t(p && p.nombre)) || tgEsGrilla(c) ? 'acreditaciones' : 'servicios'; }
 // La general elegida a mano para el evento (2-dic, Pop Fest → "Disponibilidad General Diciembre"): en config.dispo_tipo
 // va su id en vez de "servicios" o "acreditaciones". Con una elegida, el evento toma sólo esa.
-function dispoElegidaDe(c) { const v = dispoTipos[c && c.id]; if (!v || DISPO_TIPOS[v]) return null; return convs.find(g => g.id === v && esGeneral(g)) || null; }
-function tipoDispoDe(c) { const v = dispoTipos[c && c.id]; return DISPO_TIPOS[v] ? v : dispoElegidaDe(c) ? 'otra' : tipoDispoAuto(c); }
+function dispoValor(c, parte) {
+  if (!c) return undefined;
+  if (parte && conPartes(c)) { const v = dispoTipos[c.id + ':' + parte]; if (v) return v; const ev = dispoTipos[c.id]; return ev && !DISPO_TIPOS[ev] ? ev : parte; }
+  return dispoTipos[c.id];
+}
+// La parte del evento abierto, para la Dispo (Agregar personas, Disponibilidad): la elegida arriba.
+const dispParte = c => c && conPartes(c) && c.id === currentConvId ? detParte : undefined;
+function dispoElegidaDe(c, parte) { const v = dispoValor(c, parte); if (!v || DISPO_TIPOS[v]) return null; return convs.find(g => g.id === v && esGeneral(g)) || null; }
+function tipoDispoDe(c, parte) { const v = dispoValor(c, parte); return DISPO_TIPOS[v] ? v : dispoElegidaDe(c, parte) ? 'otra' : tipoDispoAuto(c); }
 // Las otras generales que se pueden elegir para un evento de Externos (no las dos del mes: ésas son Servicios y Acreditaciones).
 function dispoOtrasGenerales(c) {
-  const ult = g => { const s = slotsDe(g); return (s[s.length - 1] || {}).fecha || ''; }, el = dispoElegidaDe(c);
+  const ult = g => { const s = slotsDe(g); return (s[s.length - 1] || {}).fecha || ''; }, el = dispoElegidaDe(c, dispParte(c));
   return convs.filter(g => esGeneral(g) && !tipoDeGeneral(g) && (!g.archivada || (el && el.id === g.id)) && ['externos', 'ambas'].includes(normArea(g.area))).sort((a, b) => ult(b).localeCompare(ult(a)));
 }
 async function cambiarTipoDispo(v) {
   const c = convs.find(x => x.id === currentConvId); if (!c || !(DISPO_TIPOS[v] || convs.some(g => g.id === v && esGeneral(g)))) return;
   try {
     const { data, error } = await sb.from('config').select('value').eq('key', 'dispo_tipo').maybeSingle(); if (error) throw error;
-    const base = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {}); base[c.id] = v;
+    const base = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {}); base[conPartes(c) ? c.id + ':' + detParte : c.id] = v;
     const r = await sb.from('config').upsert({ key: 'dispo_tipo', value: base, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
     dispoTipos = base;
   } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); renderDetStats(); return; }
   try { extSincronizar(); } catch (_) {}
-  const elegida = dispoElegidaDe(c);
-  if (elegida) { toast('✓ La gente de este evento sale de «' + elegida.nombre + '»'); renderDetStats(); return; }
+  const elegida = dispoElegidaDe(c, dispParte(c)), deQuien = conPartes(c) ? 'La gente de ' + PARTES[detParte] : 'La gente de este evento';
+  if (elegida) { toast('✓ ' + deQuien + ' sale de «' + elegida.nombre + '»'); renderDetStats(); return; }
   const gs = [...new Set(slotsDe(c).map(s => String(s.fecha || '').slice(0, 7)))].map(m => v === 'acreditaciones' ? dmAcrGeneral(m) : dmSrvGeneral(m)).filter(Boolean);
-  toast(gs.length ? '✓ La gente sale de ' + gs.map(g => String(g.nombre).replace(/^Disponibilidad general · /, '')).join(' y ') : '✓ Listo. Todavía no está armada la de ' + DISPO_TIPOS[v] + ' de ese mes: se arma en Convocatorias › Disponibilidades');
+  toast(gs.length ? '✓ ' + (conPartes(c) ? 'La gente de ' + PARTES[detParte] : 'La gente') + ' sale de ' + gs.map(g => String(g.nombre).replace(/^Disponibilidad general · /, '')).join(' y ') : '✓ Listo. Todavía no está armada la de ' + DISPO_TIPOS[v] + ' de ese mes: se arma en Convocatorias › Disponibilidades');
   renderDetStats();
 }
 // Las generales que tienen días de esta convocatoria (ahí puede estar la gente que se anotó para estas fechas).
@@ -18021,16 +18040,17 @@ async function cambiarTipoDispo(v) {
 // tengan días en común (entonces se ve cuántos días marcó cada uno, en vez de los días).
 let dispoVinculos = {};
 function dispVinculadas(c) { return (c && Array.isArray(dispoVinculos[c.id]) ? dispoVinculos[c.id] : []).filter(id => id !== c.id && convs.some(g => g.id === id)); }
-function dispGeneralesPara(c) {
+function dispGeneralesPara(c, parte) {
   if (!c) return [];
+  if (parte === undefined) parte = dispParte(c);
   const manual = dispVinculadas(c).map(id => convs.find(g => g.id === id)).filter(Boolean);
   if (esGeneral(c)) return manual;
   // Elegida a mano en el evento ("Dispo: …"): sólo esa (más las que se sumaron en la Disponibilidad).
-  const eleg = esEventoExt(c) ? dispoElegidaDe(c) : null;
+  const eleg = esEventoExt(c) ? dispoElegidaDe(c, parte) : null;
   if (eleg) return [eleg].concat(manual.filter(g => g.id !== eleg.id));
   const dias = new Set(slotsDe(c).map(s => s.fecha));
   // Las dos del mes de Externos (Servicios, Acreditaciones) sólo para los eventos de Externos de ese tipo (2-dic); las otras, como siempre.
-  const tipoC = conPartes(c) && c.id === currentConvId && !dispoElegidaDe(c) ? detParte : tipoDispoDe(c);
+  const tipoC = tipoDispoDe(c, parte);
   const sirve = g => !tipoDeGeneral(g) || (esEventoExt(c) && tipoDeGeneral(g) === tipoC);
   const auto = convs.filter(g => g.id !== c.id && !g.archivada && esGeneral(g) && sirve(g) && slotsDe(g).some(s => dias.has(s.fecha)));
   return auto.concat(manual.filter(g => !auto.includes(g)));
@@ -18080,7 +18100,7 @@ function dispSlotsVista() {
   const todos = slotsDe(f); if (!c || f.id === c.id) return todos;
   const dias = new Set(slotsDe(c).map(x => x.fecha)), deEsos = todos.filter(x => dias.has(x.fecha));
   // Una elegida a mano sin días en común: sin columnas de días (se ve cuántos marcó cada uno).
-  return deEsos.length ? deEsos : (dispVinculadas(c).includes(f.id) || (dispoElegidaDe(c) || {}).id === f.id) ? [] : todos;
+  return deEsos.length ? deEsos : (dispVinculadas(c).includes(f.id) || (dispoElegidaDe(c, dispParte(c)) || {}).id === f.id) ? [] : todos;
 }
 async function dispCargarFilas() {
   const f = dispConvFuente(); dispRows = [];
@@ -18128,7 +18148,7 @@ function dispQueEsHTML(c, f) {
     : gen ? 'Es una disponibilidad general: cada uno marcó qué días puede. Para sumarlos a un puesto, entrá a la convocatoria de la jornada.'
     : 'Los que se anotaron con el link de esta convocatoria.';
   // De quién son las respuestas: una lista (la elegida en el evento primero; después las que tienen más anotados).
-  const el = dispoElegidaDe(c), n = x => dispConteos.has(x.id) ? dispConteos.get(x.id) : null;
+  const el = dispoElegidaDe(c, dispParte(c)), n = x => dispConteos.has(x.id) ? dispConteos.get(x.id) : null;
   const ordenadas = gens.slice().sort((a, b) => ((el && b.id === el.id) ? 1 : 0) - ((el && a.id === el.id) ? 1 : 0) || (n(b) || 0) - (n(a) || 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
   const opt = x => '<option value="' + x.id + '"' + (x.id === f.id ? ' selected' : '') + '>' + (x.id === c.id ? 'Esta convocatoria' : e(nombreGen(x))) + (n(x) != null ? ' · ' + n(x) + (n(x) === 1 ? ' anotado' : ' anotados') : '') + '</option>';
   const ver = '<select class="fi dp-ver" onchange="dispVerFuente(this.value)" aria-label="De qué disponibilidad son las respuestas" title="De qué disponibilidad son las respuestas que se ven">' + opt(c)
@@ -20845,8 +20865,8 @@ function respDeConv(c) {
 // sola una vez por día (cron), al abrir el panel y al abrir cada evento de Externos.
 let ctRevision = { problemas: [], ultimas: {} }, ctRevisando = false;
 const CT_MOTIVO = { sin_monto: 'sin monto en su puesto', sin_mail: 'sin mail', sin_plantilla: 'falta el modelo de contrato', sin_plantilla_leg: 'falta guardar el modelo de LEG', sin_turno: 'el turno ya no está' };
-function prepEvento(c) {
-  const gente = posts.filter(p => p.convId === c.id && p.estado !== 'rechazado' && p.confirmacion !== 'no' && esAprobado(p));
+function prepEvento(c, parte) {
+  const gente = posts.filter(p => p.convId === c.id && p.estado !== 'rechazado' && p.confirmacion !== 'no' && esAprobado(p) && (!parte || parteDePost(c, p) === parte));
   const pu = id => (c.puestos || []).find(p => p.id === id);
   const sinMonto = new Map(), sinMail = [], sinArea = [];
   gente.forEach(p => {
@@ -20866,8 +20886,8 @@ function prepEvento(c) {
   if (sinMail.length) items.push({ txt: sinMail.length + ' sin mail: ' + nombres(sinMail), ayuda: 'Cargá su mail en la nómina' });
   if (sinArea.length) items.push({ txt: sinArea.length + ' sin puesto: ' + nombres(sinArea), ayuda: 'En la app no aparecen en ningún área: sumalos a un puesto' });
   if (sinModelo && gente.length) items.push({ txt: leg ? 'Falta guardar el modelo de contrato de LEG' : 'Falta el modelo de contrato', ayuda: 'Documentación digital › Modelo de contrato' });
-  const problemas = (ctRevision.problemas || []).filter(x => x.conv === c.id);
-  return { c, gente: gente.length, items, problemas };
+  const problemas = (ctRevision.problemas || []).filter(x => x.conv === c.id && (!parte || (p => !p || parteDePost(c, p) === parte)(posts.find(q => q.id === x.post))));
+  return { c, gente: gente.length, items, problemas, parte: parte || null };
 }
 // Los contratos que no pudieron salir (de la revisión), en una línea por persona.
 const ctProblemaTxt = x => nombrePropio(x.nombre || '') + ' · ' + fechaDMA(x.fecha).slice(0, 5) + ': ' + (CT_MOTIVO[x.error] || ('no salió (' + (x.detalle || x.error) + ')'));
@@ -20884,9 +20904,9 @@ function renderDetRevision() {
   const box = document.getElementById('detRevision'); if (!box) return;
   const c = convs.find(x => x.id === currentConvId);
   if (!c || normArea(c.area) !== 'externos' || esGeneral(c)) { box.innerHTML = ''; return; }
-  const p = prepEvento(c);
-  if (!p.items.length && !p.problemas.length) { box.innerHTML = p.gente ? '<div class="det-rev ok">✓ Listo para presentes y contratos: los ' + p.gente + ' confirmados tienen área, monto y mail</div>' : ''; return; }
-  box.innerHTML = '<div class="det-rev"><b>Para revisar antes del presente</b><ul>'
+  const p = prepEvento(c, detParteAl(c)), dePa = p.parte ? ' de ' + PARTES[p.parte] : '';
+  if (!p.items.length && !p.problemas.length) { box.innerHTML = p.gente ? '<div class="det-rev ok">✓ Listo para presentes y contratos: los ' + p.gente + ' confirmados' + dePa + ' tienen área, monto y mail</div>' : ''; return; }
+  box.innerHTML = '<div class="det-rev"><b>Para revisar antes del presente' + dePa + '</b><ul>'
     + p.items.map(x => '<li>' + e(x.txt) + ' <span class="dr-a">· ' + e(x.ayuda) + '</span></li>').join('')
     + (p.problemas.length ? '<li>Contratos que no salieron: ' + e(p.problemas.slice(0, 6).map(ctProblemaTxt).join(' · ')) + (p.problemas.length > 6 ? ' y ' + (p.problemas.length - 6) + ' más' : '') + ' <span class="dr-a">· al corregirlo, salen solos en la próxima revisión</span></li>' : '')
     + '</ul></div>';
