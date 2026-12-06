@@ -1497,6 +1497,13 @@ tr.fila-dijo-no .disp-nom{color:#71717A}
 .tg-pill.os{background:var(--tg-azul);color:#fff}
 .tg-pill.warn{background:#FFF4E5;color:#9A3412}
 .tg-aviso{background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;border-radius:8px;padding:8px 11px;font-size:12.5px;margin-bottom:12px}
+/* El grupo de WhatsApp (6-dic): una línea arriba de la grilla; en amarillo si falta. */
+.tg-grupo{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;border:1px solid var(--tg-linea);border-radius:9px;padding:8px 12px;font-size:12.5px;margin:0 0 12px;background:#fff}
+.tg-grupo.falta{background:#FFFBEB;border-color:#FDE68A;color:#92400E}
+.tg-grupo-t{flex:1 1 320px;min-width:0;line-height:1.5}
+.tg-grupo-t a{color:var(--tg-azul);word-break:break-all}
+.tg-grupo-f{display:flex;align-items:center;gap:8px;flex:1 1 380px}
+.tg-grupo-f .fi{flex:1;min-width:0;padding:7px 11px;font-size:13px;border-radius:8px;border:1px solid var(--tg-linea)}
 .tg-mails{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:6px}.tg-mails th,.tg-mails td{padding:7px 9px;border-bottom:1px solid var(--tg-linea);text-align:left;vertical-align:top;line-height:1.4}.tg-mails th{font-size:11px;color:var(--tg-gris);font-weight:600;text-transform:uppercase;letter-spacing:.3px}.tg-mails td b{font-weight:600}.tg-est{cursor:default}.tg-est:hover{border-color:transparent}.tg-mails-h{margin:18px 0 8px;font-size:13.5px;font-weight:600;color:var(--tg-tinta)}.tg-ley-fila{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 0 6px}.tg-mails-acc{margin-left:auto;display:flex;gap:12px;align-items:center}
 .tg-gris{color:var(--tg-gris);font-size:12px;font-weight:400}
 .tg-vacio{color:var(--tg-gris);font-size:13px;padding:18px 4px;text-align:center}
@@ -4326,7 +4333,7 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
@@ -12482,7 +12489,7 @@ function renderTurnosAcr() {
   if (tgVista === 'mails') { el.innerHTML = faltaSql + tgBusqHTML() + tgMailsHTML(c); tgAplicarBusq(); return; }
   if (tgVista === 'presentismo') { el.innerHTML = faltaSql + tgPresentismoHTML(c); return; }
   if (tgVista === 'liquidacion') { el.innerHTML = tgLiquidacionHTML(c); return; }
-  el.innerHTML = faltaSql + tgBusqHTML() + tgGrillaHTML(c);
+  el.innerHTML = faltaSql + tgGrupoHTML(c) + tgBusqHTML() + tgGrillaHTML(c);
   tgAplicarBusq();
 }
 // ── Buscar una persona en la grilla (1-dic) ──
@@ -13106,6 +13113,7 @@ function tgMenu(ev, postId, slotId) {
     ${tgMailLineaPop(x)}
     ${s !== 'confirmado' ? `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','confirmado')">✓ Confirmó por WhatsApp o en persona</button>` : `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','avisado')">Volver a «Falta confirmar»</button>`}
     ${conMail ? `<button type="button" class="tg-pop-b" onclick="tgAvisarUno('${postId}','${e(slotId)}')">✉ ${s === 'propuesto' ? 'Mandarle el aviso' : 'Reenviarle el aviso'}</button>` : ''}
+    ${s === 'confirmado' && tgConGrupo(c) && tgGrupoWa(c).link ? `<button type="button" class="tg-pop-b" onclick="tgGrupoMandar('${postId}')" title="Por WhatsApp Web, con el mensaje y el link ya escritos (si no tiene teléfono, se copia)">Mandarle el grupo de WhatsApp</button>` : ''}
     <button type="button" class="tg-pop-b" onclick="tgCambiar('${postId}','${e(slotId)}')">Cambiar por otra persona</button>
     <button type="button" class="tg-pop-b" onclick="tgHorario('${e(slotId)}')">Cambiar el horario de ese día</button>
     <button type="button" class="tg-pop-b peligro" onclick="tgSacar('${postId}','${e(slotId)}')">Sacar del turno</button>`;
@@ -13389,6 +13397,58 @@ async function tgEnviarLiq() {
   } catch (err) { toast('No se pudo mandar: ' + (err.message || err)); }
 }
 
+// ── Grupo de WhatsApp de acreditación (6-dic, Mercedes: que al armar el schedule recuerde crear el grupo y que,
+// cuando alguien confirma su turno, le llegue el link) ── El link va en los puestos de la grilla (puestos.datos_mail
+// → whatsapp, el mismo del mail de cada puesto); si no hay puestos, en el evento. La página «Mis turnos» lo muestra
+// al confirmar (confirmar_turno lo devuelve sólo con el turno confirmado, pedidos-mercedes-6dic.sql). El Arena no.
+function tgGrupoPuestos(c) {
+  const ids = new Set(tgTurnos(c).map(t => t.puestoId).filter(Boolean)), vistos = new Set();
+  return ((c && c.puestos) || []).filter(p => ids.has(p.id)).concat(tgPuestosAcr(c)).filter(p => !vistos.has(p.id) && vistos.add(p.id));
+}
+function tgGrupoValido(l) { return /^https?:\/\/\S+$/i.test(String(l || '').trim()); }
+function tgGrupoWa(c) {
+  const dePuesto = tgGrupoPuestos(c).map(p => String((p.datosMail || {}).whatsapp || '').trim()).find(tgGrupoValido);
+  if (dePuesto) return { link: dePuesto, origen: 'puesto' };
+  const ev = String((c && c.link_whatsapp) || '').trim();
+  return tgGrupoValido(ev) ? { link: ev, origen: 'evento' } : { link: '', origen: '' };
+}
+function tgConGrupo(c) { return !!c && normArea(c.area) !== 'movistar_arena' && tgEsGrilla(c); }
+let tgGrupoEditando = false;
+function tgGrupoHTML(c) {
+  if (!tgConGrupo(c)) return '';
+  const g = tgGrupoWa(c);
+  if (g.link && !tgGrupoEditando) return `<div class="tg-grupo ok"><span class="tg-grupo-t"><b>Grupo de WhatsApp</b> <a href="${e(g.link)}" target="_blank" rel="noopener">${e(g.link.replace(/^https?:\/\//i, ''))}</a>${g.origen === 'evento' ? ' <span class="tg-gris">(el del evento)</span>' : ''}<span class="tg-gris"> · a cada uno le aparece para sumarse cuando confirma su turno</span></span><button type="button" class="tg-link" onclick="tgGrupoCopiar()">Copiar</button><button type="button" class="tg-link" onclick="tgGrupoEditar(true)">Cambiar</button></div>`;
+  return `<div class="tg-grupo${g.link ? '' : ' falta'}"><span class="tg-grupo-t"><b>${g.link ? 'Cambiar el grupo de WhatsApp' : 'Falta el grupo de WhatsApp de acreditación'}</b>${g.link ? '' : '. Armalo en WhatsApp y pegá acá el link (en el grupo: Invitar › Copiar enlace). Cuando alguien confirma su turno, le aparece para sumarse.'}</span>
+    <span class="tg-grupo-f"><input type="text" class="fi" id="tgGrupoIn" value="${e(g.origen === 'puesto' ? g.link : '')}" placeholder="https://chat.whatsapp.com/…" onkeydown="if(event.key==='Enter')tgGrupoGuardar()" aria-label="Link del grupo de WhatsApp"><button type="button" class="btn btn-primary btn-sm" onclick="tgGrupoGuardar()">Guardar</button>${g.link ? '<button type="button" class="tg-link" onclick="tgGrupoEditar(false)">Cancelar</button>' : ''}</span></div>`;
+}
+function tgGrupoEditar(v) { tgGrupoEditando = !!v; renderTurnosAcr(); if (v) { const i = document.getElementById('tgGrupoIn'); if (i) i.focus(); } }
+async function tgGrupoCopiar() { const c = convs.find(x => x.id === tgConvId), l = c ? tgGrupoWa(c).link : ''; if (!l) return; const ok = await copiarAlPortapapeles(l); toast(ok ? 'Link del grupo copiado' : 'No se pudo copiar: ' + l); }
+async function tgGrupoGuardar() {
+  const c = convs.find(x => x.id === tgConvId); if (!c) return;
+  const v = String((document.getElementById('tgGrupoIn') || {}).value || '').trim();
+  if (v && !tgGrupoValido(v)) { toast('Pegá el link entero del grupo: empieza con https://chat.whatsapp.com/'); return; }
+  const ps = tgGrupoPuestos(c);
+  try {
+    if (ps.length) {
+      for (const p of ps) {
+        const dm = Object.assign({}, p.datosMail || {}); if (v) dm.whatsapp = v; else delete dm.whatsapp;
+        await sbUpdate('puestos', p.id, { datos_mail: Object.keys(dm).length ? dm : null }); p.datosMail = dm;
+      }
+    } else { await sbUpdate('convocatorias', c.id, { link_whatsapp: v || null }); c.link_whatsapp = v || null; }
+  } catch (err) { toast('No se pudo guardar: ' + (err.message || err)); return; }
+  tgGrupoEditando = false; renderTurnosAcr();
+  toast(v ? 'Listo: los que confirmen su turno ven el link para sumarse' : 'Sacado el link del grupo');
+}
+// Para los que confirmaron por WhatsApp o en persona (no pasan por la página): mandarle el link a mano.
+async function tgGrupoMandar(postId) {
+  const x = posts.find(p => p.id === postId), c = convs.find(z => z.id === tgConvId); if (!x || !c) return;
+  const l = tgGrupoWa(c).link; if (!l) return;
+  tgCerrarPop();
+  const wa = waNumero(telDePost(x)), pila = (tgNombreDe(x).split(/\s+/)[0] || '').trim();
+  const msg = 'Hola' + (pila ? ' ' + pila : '') + ', te paso el grupo de WhatsApp de ' + String(c.nombre || '').split(' — ')[0] + ' para tus turnos: ' + l;
+  if (wa) { window.open('https://web.whatsapp.com/send?phone=' + wa + '&text=' + encodeURIComponent(msg), '_blank', 'noopener'); return; }
+  const ok = await copiarAlPortapapeles(msg); toast(ok ? 'No tiene teléfono en la nómina: copiado el mensaje con el link' : 'No se pudo copiar: ' + l);
+}
 // ── El aviso por mail: sus turnos, con un link para confirmar cada uno ──
 function tgConBoton(html, link) {
   const boton = `<div style="margin:22px 0 6px"><a href="${link.replace(/&/g, '&amp;')}" style="display:inline-block;background:#1a1a1a;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:14px 26px;border-radius:10px;font-family:Poppins,'Segoe UI',Helvetica,Arial,sans-serif">Ver y confirmar mis turnos</a></div>`;
@@ -13406,7 +13466,9 @@ async function tgMandarAviso(x, c) {
   const pila = (tgNombreDe(x).split(/\s+/)[0] || '').trim();
   const sonDias = !ts.some(t => t.nombre);   // los servicios fijos (2-dic): días, sin nombre de turno
   const lineas = ts.map(t => '• ' + tgDiaLargo(t.fecha) + (t.nombre ? ' — ' + t.nombre : '') + (t.horario ? ' (' + t.horario + ')' : '') + (asignacionesDe(x)[t.id] === 'confirmado' ? ' · ya confirmado' : ''));
-  const cuerpo = pedido => `Hola${pila ? ', ' + pila : ''}:\n\nTe asignamos ${sonDias ? (ts.length === 1 ? 'este día' : 'estos días') : (ts.length === 1 ? 'este turno' : 'estos turnos')} en ${c.nombre}${c.venue ? ' (' + c.venue + ')' : ''}:\n\n${lineas.join('\n')}\n\n${pedido}\n\nCon el presente de cada jornada te llega el contrato para firmar.\n\nSaludos,\nShow Business Solutions`;
+  // El grupo de WhatsApp (6-dic): si ya está cargado, que sepan que les aparece al confirmar.
+  const grupo = !sonDias && tgConGrupo(c) && tgGrupoWa(c).link ? '\n\nCuando confirmes, te aparece el link para sumarte al grupo de WhatsApp.' : '';
+  const cuerpo = pedido => `Hola${pila ? ', ' + pila : ''}:\n\nTe asignamos ${sonDias ? (ts.length === 1 ? 'este día' : 'estos días') : (ts.length === 1 ? 'este turno' : 'estos turnos')} en ${c.nombre}${c.venue ? ' (' + c.venue + ')' : ''}:\n\n${lineas.join('\n')}\n\n${pedido}${grupo}\n\nCon el presente de cada jornada te llega el contrato para firmar.\n\nSaludos,\nShow Business Solutions`;
   // En el mail, el botón va justo después del pedido; el link entero, sólo en la versión de texto.
   const texto = cuerpo('Por favor, confirmá ' + (ts.length === 1 ? 'el turno' : 'cada uno') + ' (o avisanos si no podés) desde este link:\n' + link);
   const arena = c.area === 'movistar_arena', from = arena ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
@@ -13474,7 +13536,9 @@ function tgMailBotonesHTML(c) {
 async function tgAvisarTodos(modo) {
   const c = convs.find(z => z.id === tgConvId); if (!c) return;
   const lista = modo === 'reenviar' ? tgSinRespuesta(c) : tgSinMail(c); if (!lista.length) return;
-  if (!confirm(modo === 'reenviar' ? '¿Volver a mandar el mail con sus turnos a ' + (lista.length === 1 ? '1 persona' : lista.length + ' personas') + ' que lo recibieron y no respondieron?' : '¿Mandar el mail con sus turnos a ' + (lista.length === 1 ? '1 persona' : lista.length + ' personas') + ' que todavía no lo recibieron?')) return;
+  // El recordatorio del grupo (6-dic): si todavía no está, se avisa antes de mandar.
+  const sinGrupo = tgConGrupo(c) && !tgGrupoWa(c).link ? '\n\nOjo: todavía no cargaste el grupo de WhatsApp (arriba de la grilla). Si lo cargás después, lo ven cuando vuelvan a entrar a su link.' : '';
+  if (!confirm((modo === 'reenviar' ? '¿Volver a mandar el mail con sus turnos a ' + (lista.length === 1 ? '1 persona' : lista.length + ' personas') + ' que lo recibieron y no respondieron?' : '¿Mandar el mail con sus turnos a ' + (lista.length === 1 ? '1 persona' : lista.length + ' personas') + ' que todavía no lo recibieron?') + sinGrupo)) return;
   tgCerrarPop();
   const cuenta = { ok: 0, sinMail: 0, error: 0 };
   for (const x of lista) { const r = await tgMandarAviso(x, c); if (r === 'ok') { cuenta.ok++; await new Promise(ok => setTimeout(ok, 600)); } else if (r === 'sin_mail') cuenta.sinMail++; else if (r !== 'nada') cuenta.error++; }

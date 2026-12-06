@@ -34,6 +34,11 @@ body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-seri
 .btn:disabled{opacity:.5;cursor:default}
 .todos{width:100%;margin-top:16px}
 .note{font-size:12px;color:#9ca3af;margin-top:16px;text-align:center;line-height:1.5}
+/* El grupo de WhatsApp (6-dic): aparece cuando hay algún turno confirmado. */
+.grupo{border:1.5px solid #1B3A6B;border-radius:12px;padding:16px 14px;margin-top:16px;background:#fff;text-align:center}
+.grupo-t{font-weight:700;color:#111827;font-size:15.5px}
+.grupo-s{font-size:12.5px;color:#4b5563;margin-top:3px;line-height:1.5}
+.grupo .btn{display:block;width:100%;margin-top:12px;text-decoration:none;text-align:center}
 button,input,select,textarea,optgroup,option{font-family:inherit}
 .pie-rrhh{position:relative;z-index:1;text-align:center;font-size:11px;color:#9ca3af;margin-top:-28px;padding:0 16px 28px}@media print{.pie-rrhh{display:none}}
 </style>
@@ -64,6 +69,8 @@ let turnos = [], evento = '', nombre = '';
 function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function show(html){ document.getElementById('content').innerHTML = '<div class="card">' + html + '</div>'; }
 function diaLargo(f){ const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f || ''; const t = d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+// El link del grupo de WhatsApp, sólo si es un link (lo manda la base con el turno confirmado).
+function grupoDe(lista) { const t = lista.find(x => x.estado === 'confirmado' && /^https?:\/\/\S+$/i.test(String(x.whatsapp || '').trim())); return t ? String(t.whatsapp).trim() : ''; }
 const TXT = { confirmado: 'Confirmaste este turno', rechazado: 'Avisaste que no podés', avisado: 'Falta que confirmes', propuesto: 'Falta que confirmes' };
 
 async function llamar(par, resp) {
@@ -90,7 +97,7 @@ async function go() {
 }
 function pintar(msg) {
   const pila = String(nombre || '').trim().split(/\s+/)[0] || '';
-  const falta = turnos.filter(t => t.estado !== 'confirmado' && t.estado !== 'rechazado').length;
+  const falta = turnos.filter(t => t.estado !== 'confirmado' && t.estado !== 'rechazado').length, wa = grupoDe(turnos);
   show(`<div class="t">Hola${pila ? ', ' + esc(pila.charAt(0).toUpperCase() + pila.slice(1).toLowerCase()) : ''}</div>
     <div class="sub">Tus turnos en <strong>${esc(evento)}</strong>. Confirmá cada uno, o avisá si no podés.</div>
     ${turnos.map((t, i) => `<div class="turno ${t.estado === 'confirmado' ? 'si' : t.estado === 'rechazado' ? 'no' : ''}">
@@ -101,6 +108,7 @@ function pintar(msg) {
     </div>`).join('')}
     ${falta > 1 ? `<button class="btn todos" onclick="confirmarTodos()">Confirmo todos (${falta})</button>` : ''}
     ${msg ? `<div class="note" style="color:#111827">${esc(msg)}</div>` : ''}
+    ${wa ? `<div class="grupo"><div class="grupo-t">Sumate al grupo de WhatsApp</div><div class="grupo-s">Es el grupo de ${esc(evento)}: ahí van los avisos de la coordinación para tus turnos.</div><a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">Unirme al grupo</a></div>` : ''}
     <div class="note">Con el presente de cada jornada te llega por mail el contrato para firmar. Si cambiás de idea, volvé a este link.</div>`);
 }
 async function responder(i, resp) {
@@ -108,7 +116,7 @@ async function responder(i, resp) {
   document.querySelectorAll('.btn').forEach(b => b.disabled = true);
   try {
     const d = await llamar(t.par, resp);
-    if (d.ok) { t.estado = d.estado; pintar(resp === 'si' ? '¡Listo! Confirmaste el ' + diaLargo(t.fecha).toLowerCase() + '.' : 'Listo, avisamos que no podés el ' + diaLargo(t.fecha).toLowerCase() + '.'); }
+    if (d.ok) { t.estado = d.estado; t.whatsapp = d.whatsapp || null; pintar(resp === 'si' ? '¡Listo! Confirmaste el ' + diaLargo(t.fecha).toLowerCase() + '.' : 'Listo, avisamos que no podés el ' + diaLargo(t.fecha).toLowerCase() + '.'); }
     else pintar('No se pudo registrar (puede que ya no estés en ese turno). Escribile a la coordinación.');
   } catch (_) { pintar('Hubo un error. Probá de nuevo.'); }
 }
@@ -117,7 +125,7 @@ async function confirmarTodos() {
   let ok = 0;
   for (const t of turnos) {
     if (t.estado === 'confirmado' || t.estado === 'rechazado') continue;
-    try { const d = await llamar(t.par, 'si'); if (d.ok) { t.estado = d.estado; ok++; } } catch (_) {}
+    try { const d = await llamar(t.par, 'si'); if (d.ok) { t.estado = d.estado; t.whatsapp = d.whatsapp || null; ok++; } } catch (_) {}
   }
   pintar(ok ? '¡Listo! Confirmaste ' + ok + ' turno' + (ok === 1 ? '' : 's') + '.' : 'No se pudo registrar. Probá de nuevo.');
 }
