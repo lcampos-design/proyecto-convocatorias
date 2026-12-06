@@ -10,7 +10,7 @@
 // su propia firma: el link del Arena no abre el de los socios (ni al revés).
 
 import crypto from 'crypto';
-import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias } from './_lib/informe-pdf.js';
+import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias, staffDelShow } from './_lib/informe-pdf.js';
 
 export const config = { maxDuration: 60 };
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
@@ -218,7 +218,8 @@ export default async function handler(req, res) {
   // Las fotos de cada incidencia (18-nov): en la página, con su link; en el PDF, cuántas son.
   const lista = await fotosDeIncidencias(SB_URL, servicio, ri.data || [], !quierePdf);
   let html;
-  try { html = await htmlInforme(conv, tok.fecha, lista, null, notas); }
+  const staff = await staffDelShow(SB_URL, servicio, tok.fecha);
+  try { html = await htmlInforme(conv, tok.fecha, lista, null, notas, staff); }
   catch (e) { return res.status(500).send(pagina('No disponible', 'No se pudo armar el informe. Probá de nuevo en un rato.')); }
   if (tipo === 'socios') {
     // Los presentes de la planilla de su área (19-nov: también hay de Externos; sin la columna "area", todos, como antes).

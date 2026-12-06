@@ -15,7 +15,7 @@
 // Usa la misma clave que el envío de contratos (PRESENTES_CLAVE, en Vercel y en el script).
 
 import crypto from 'crypto';
-import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias } from './_lib/informe-pdf.js';
+import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias, staffDelShow } from './_lib/informe-pdf.js';
 import { linkInforme, linkSocios, linkTodos } from './informe.js';
 
 // Con pdf: true, el PDF de cada show lo imprime Chromium (el Informe de la gerencia, idéntico): hasta un minuto.
@@ -96,7 +96,8 @@ export default async function handler(req, res) {
         const notas = await notasDelShow(SB_URL, servicio, c.id, fecha, false);
         // Y cuántas fotos tiene cada incidencia (las fotos quedan en el link del informe).
         const conFotos = await fotosDeIncidencias(SB_URL, servicio, ri.data || [], false);
-        show.pdf = await pdfDeHtml(await htmlInforme({ id: c.id, nombre: c.nombre, fecha: c.fecha }, fecha, conFotos, pagina, notas));
+        const staff = await staffDelShow(SB_URL, servicio, fecha);
+        show.pdf = await pdfDeHtml(await htmlInforme({ id: c.id, nombre: c.nombre, fecha: c.fecha }, fecha, conFotos, pagina, notas, staff));
       } catch (e) { show.pdf_error = String((e && e.message) || e).slice(0, 300); }
     }
     salida.push(show);
