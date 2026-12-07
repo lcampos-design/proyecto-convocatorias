@@ -2903,7 +2903,7 @@ tr:hover td{background:#f9f9fb}
     </div>
     <div class="tge-resumen"><span id="masResumen"></span><span>Cupos libres: <strong id="masLibres">0</strong></span><span id="masAviso" style="color:#854F0B"></span></div>
     <div class="post-table-wrap" style="max-height:52vh"><table class="tge-tabla">
-      <thead><tr><th>Persona</th><th>Feedback</th><th>Dispo para este evento</th><th></th></tr></thead>
+      <thead><tr><th>Persona</th><th id="masFbTh">Feedback</th><th>Dispo para este evento</th><th></th></tr></thead>
       <tbody id="masTbody"></tbody>
     </table></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mMasiva')">Cerrar</button><button class="btn btn-primary" id="masTodosBtn" onclick="doMasiva()">Agregar a todos los que se ven</button></div>
@@ -3277,7 +3277,7 @@ tr:hover td{background:#f9f9fb}
     </div>
     <div class="tge-resumen" id="tgeResumen"></div>
     <div class="post-table-wrap" style="max-height:60vh"><table class="tge-tabla">
-      <thead><tr><th>Persona</th><th style="width:190px">Feedback</th><th style="width:110px">Nómina</th><th>Dispo para este turno</th><th style="width:110px"></th></tr></thead>
+      <thead><tr><th>Persona</th><th style="width:190px" id="tgeFbTh">Feedback</th><th style="width:110px">Nómina</th><th>Dispo para este turno</th><th style="width:110px"></th></tr></thead>
       <tbody id="tgeTbody"></tbody>
     </table></div>
     <div class="tge-pie" id="tgePie"></div>
@@ -13381,14 +13381,18 @@ function tgPintarLista() {
     const d = x.descanso > 0 ? 'Libre, con ' + x.descanso + ' día' + (x.descanso === 1 ? '' : 's') + ' de descanso' : 'Libre, sin círculo rojo';
     return '<span>' + d + (x.fuente === 'dia' ? ' · dispo del día' : '') + '</span>';
   };
-  el.innerHTML = cands.length ? cands.slice(0, 80).map(x => `<div class="tg-pc"><div class="tg-pc-d"><b><button type="button" class="tg-pc-nom" onclick="tgVerFicha('${x.per.id}')" title="Ver la ficha: CV, datos y feedback">${e(tgApNom(x.per.nombre))}</button>${tgSemHTML(x.per)}</b>${nota(x)}</div><button type="button" class="tg-asig" onclick="tgAsignar('${x.per.id}')">Asignar</button></div>`).join('')
+  el.innerHTML = cands.length ? cands.slice(0, 80).map(x => `<div class="tg-pc"><div class="tg-pc-d"><b><button type="button" class="tg-pc-nom" onclick="tgVerFicha('${x.per.id}')" title="Ver la ficha: CV, datos y feedback">${e(tgApNom(x.per.nombre))}</button>${tgSemHTML(x.per, tgParteFb(c))}</b>${nota(x)}</div><button type="button" class="tg-asig" onclick="tgAsignar('${x.per.id}')">Asignar</button></div>`).join('')
     : `<div class="tg-vacio">${tgBusca ? 'Nadie con ese nombre o CUIL.' : 'Nadie marcó este día y franja en la dispo. Con «Otra persona de la nómina» se suma a alguien igual.'}</div>`;
 }
 // El semáforo y el promedio de una persona, chiquitos (para la tarjeta y la ventana).
-function tgSemHTML(per) {
-  const s = per && evaluacionesDe(per.id) ? calcSemaforo(per.id) : 0, prom = per ? promedioDe(per.id) : null;
-  return s ? ` <span class="sem sem-${s}" title="Semáforo ${s}${prom != null ? ' · promedio ' + prom.toFixed(1) + ' de 5' : ''}">${s}</span>${prom != null ? '<span class="tg-prom">' + prom.toFixed(1) + '</span>' : ''}` : '';
+// Con las dos partes, el de Acreditaciones (7-dic).
+function tgSemHTML(per, parte) {
+  if (!per) return '';
+  const r = resumenFb(per.id, parte), de = PARTES[parte] ? 'Feedback de ' + PARTES[parte].toLowerCase() + ': semáforo ' : 'Semáforo ';
+  return r.sem ? ` <span class="sem sem-${r.sem}" title="${de}${r.sem}${r.prom != null ? ' · promedio ' + r.prom.toFixed(1) + ' de 5' : ''} · ${r.n} feedback${r.n === 1 ? '' : 's'}">${r.sem}</span>${r.prom != null ? '<span class="tg-prom">' + r.prom.toFixed(1) + '</span>' : ''}` : '';
 }
+// La parte del feedback que se mira al elegir en la grilla: Acreditaciones en los eventos con las dos partes; si no, todo.
+const tgParteFb = c => c && conPartes(c) ? 'acreditaciones' : null;
 // Al tocar la persona se cierra lo que estaba abierto (la tarjeta o la ventana con filtros) y se abre su ficha (1-dic, Thomas:
 // "tocás la persona y sigue abierta la ventana, tendría que cerrarse").
 function tgVerFicha(id) { tgCerrarPop(); const m = document.getElementById('mTgElegir'); if (m && m.style.display !== 'none') closeM('mTgElegir'); if (typeof dispVerPersona === 'function') dispVerPersona(id); }
@@ -13414,19 +13418,21 @@ function tgElegirRender(desdeBusca) {
   const q = document.getElementById('tgeBusca').value, filtro = document.getElementById('tgeFiltro').value, orden = document.getElementById('tgeOrden').value;
   // Los mismos candidatos de la tarjeta (con la búsqueda, también suma gente de la nómina sin dispo).
   const antes = tgBusca; tgBusca = q; let cands; try { cands = tgCandidatos(c, t); } finally { tgBusca = antes; }
-  const sem = x => evaluacionesDe(x.per.id) ? calcSemaforo(x.per.id) : 0;
+  // El feedback de la parte que se elige (Acreditaciones en la grilla de un evento con las dos partes; si no, todo).
+  const parteFb = tgParteFb(c), rfb = new Map(), res = id => { if (!rfb.has(id)) rfb.set(id, resumenFb(id, parteFb)); return rfb.get(id); };
+  const sem = x => res(x.per.id).sem;
+  fbTituloColumna('tgeFbTh', parteFb);
   const probar = p => p.sinNomina ? [] : aProbarDe(p);
   // Los filtros de la nómina (misma lógica que en la nómina; los que no están en la nómina no los pasan, salvo que estén en cero).
   const v = id => (document.getElementById(id) || {}).value || '';
   const nf = { sem: v('tgeSemF'), int: v('tgeIntF'), ocu: v('tgeOcuF'), pos: '', zona: v('tgeZonaF'), tag: '', shows: v('tgeShowsF') };
   const shM = showsPorPersona();
   const hayNom = Object.values(nf).some(Boolean);
-  const fbDe = ['con', 'sin', 'p4'].includes(nf.sem) ? (() => { const m = new Map(); feedbacks.forEach(f => { const r = m.get(f.persona_id) || { n: 0, s: 0, k: 0 }; r.n++; const pr = promedioFb(f); if (pr != null) { r.s += pr; r.k++; } m.set(f.persona_id, r); }); return m; })() : null;
   const pasaNomina = p => {
     if (!hayNom) return true;
     if (p.sinNomina) return false;
-    if (/^[123]$/.test(nf.sem) && String(semDe(p)) !== nf.sem) return false;
-    if (fbDe) { const r = fbDe.get(p.id); if (nf.sem === 'con' && !r) return false; if (nf.sem === 'sin' && r) return false; if (nf.sem === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
+    if (/^[123]$/.test(nf.sem) && String(parteFb ? res(p.id).sem : semDe(p)) !== nf.sem) return false;
+    if (['con', 'sin', 'p4'].includes(nf.sem)) { const r = res(p.id); if (nf.sem === 'con' && !r.n) return false; if (nf.sem === 'sin' && r.n) return false; if (nf.sem === 'p4' && !(r.prom != null && r.prom >= 4)) return false; }
     if (nf.int && !puestosDeSol(puestoDePersona(p)).includes(nf.int)) return false;
     if (nf.ocu) { const oc = ocupadosVista(p).map(z => z.nombre); if (nf.ocu === '_nunca' ? oc.length : !oc.includes(nf.ocu)) return false; }
     if (nf.pos === '_sin' && posicionesDe(p).length) return false;
@@ -13438,12 +13444,12 @@ function tgElegirRender(desdeBusca) {
     if (nf.shows && !pasaShows(shM.get(p.id) || 0, nf.shows)) return false;
     return true;
   };
-  const pasa = x => !pasaNomina(x.per) ? false : !filtro ? true : filtro === 'sinfb' ? !cuantosFb(x.per.id) : filtro === 'cv' ? tieneCv(x.per) : filtro === 'rec' ? !!x.per.recomendado : filtro === 'probar' ? probar(x.per).length > 0
+  const pasa = x => !pasaNomina(x.per) ? false : !filtro ? true : filtro === 'sinfb' ? !res(x.per.id).n : filtro === 'cv' ? tieneCv(x.per) : filtro === 'rec' ? !!x.per.recomendado : filtro === 'probar' ? probar(x.per).length > 0
     : filtro === 'nomina' ? !x.per.sinNomina : filtro === 'sinnomina' ? !!x.per.sinNomina : filtro === 'sinaviso' ? (!x.avisos.length && !x.dijoNo && x.fuente !== 'nomina' && !x.per.sinNomina) : sem(x) === { verde: 1, amarillo: 2, rojo: 3 }[filtro];
   const porNombre = (a, b) => tgApNom(a.per.nombre).localeCompare(tgApNom(b.per.nombre), 'es');
   const lista = cands.filter(pasa);
   const sn = (a, b) => (a.per.sinNomina ? 1 : 0) - (b.per.sinNomina ? 1 : 0);
-  if (orden === 'fb') lista.sort((a, b) => sn(a, b) || ((promedioDe(b.per.id) ?? -1) - (promedioDe(a.per.id) ?? -1)) || ((sem(a) || 9) - (sem(b) || 9)) || porNombre(a, b));
+  if (orden === 'fb') lista.sort((a, b) => sn(a, b) || ((res(b.per.id).prom ?? -1) - (res(a.per.id).prom ?? -1)) || ((sem(a) || 9) - (sem(b) || 9)) || porNombre(a, b));
   else if (orden === 'descanso') lista.sort((a, b) => sn(a, b) || ((b.descanso == null ? -1 : b.descanso) - (a.descanso == null ? -1 : a.descanso)) || porNombre(a, b));
   else if (orden === 'shows') lista.sort((a, b) => sn(a, b) || ((shM.get(b.per.id) || 0) - (shM.get(a.per.id) || 0)) || porNombre(a, b));
   else if (orden === 'nombre') lista.sort((a, b) => sn(a, b) || porNombre(a, b));
@@ -13457,9 +13463,7 @@ function tgElegirRender(desdeBusca) {
     return (x.descanso > 0 ? 'Libre, con ' + x.descanso + ' día' + (x.descanso === 1 ? '' : 's') + ' de descanso' : 'Libre, sin círculo rojo') + (x.fuente === 'dia' ? ' · dispo del día' : '');
   };
   tb.innerHTML = lista.length ? lista.slice(0, 300).map(x => {
-    const p = x.per, nfb = cuantosFb(p.id), s = sem(x), prom = promedioDe(p.id);
-    const fb = s ? `<button class="sem sem-${s}" onclick="openFbHistory('${p.id}')" title="Ver el feedback">${s}</button>${prom != null ? ' <b>' + prom.toFixed(1) + '</b> de 5' : ''} <span class="lr-n">${nfb} feedback${nfb === 1 ? '' : 's'}</span>`
-      : nfb ? `<button class="fb-obs" onclick="openFbHistory('${p.id}')">${nfb} observaci${nfb === 1 ? 'ón' : 'ones'}</button>` : '<span class="lr-n">sin feedback</span>';
+    const p = x.per, fb = fbCeldaHTML(p.id, parteFb);
     const chips = (p.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (probar(p).length ? `<span class="pos-chip probar">A probar: ${e(probar(p).join(', '))}</span>` : '');
     // Anotada en la dispo pero sin ficha en la nómina: se ve (y su inscripción, si la tiene), pero no se asigna hasta aprobarla.
     const nombre = p.sinNomina ? (p.sol ? `<button class="disp-nom" onclick="openSolView('${p.sol.id}')" title="Ver la inscripción">${eN(p.nombre)}</button>` : `<span class="disp-nom" style="cursor:default">${eN(p.nombre)}</span>`)
@@ -15295,10 +15299,14 @@ function openMasiva() { const c = convs.find(x => x.id === currentConvId); const
 // mejor feedback (promedio), después por nombre.
 // El feedback de todos en una pasada (cuántos, cuántos con puntaje, el promedio): con miles de personas, mirar los
 // feedbacks persona por persona en cada comparación del orden tildaba la ventana (2-dic).
-let masFb = new Map(), masBuscaT = null;
-function masIndiceFb() {
+let masFb = new Map(), masBuscaT = null, masParte = null;
+// Con las dos partes, el feedback de la parte del puesto (7-dic, Mercedes: «el feedback que resuma sea el de acreditación.
+// Y lo mismo en servicios»); si no, todo.
+function masParteFb(c) { const p = c && (c.puestos || []).find(x => x.id === currentPuestoId); return c && p && conPartes(c) ? parteDePuesto(c, p) : null; }
+const masSemDe = id => (masFb.get(id) || {}).evals ? semaforoDeLista(fbsDe(id, masParte)) : 0;
+function masIndiceFb(parte) {
   const m = new Map();
-  feedbacks.forEach(f => { const r = m.get(f.persona_id) || { n: 0, evals: 0, s: 0, k: 0 }; r.n++; if (f.puntaje != null) r.evals++; const pr = promedioFb(f); if (pr != null) { r.s += pr; r.k++; } m.set(f.persona_id, r); });
+  (PARTES[parte] ? [...fbPorParte().entries()].filter(([k]) => k.endsWith('|' + parte)).flatMap(([, l]) => l) : feedbacks).forEach(f => { const r = m.get(f.persona_id) || { n: 0, evals: 0, s: 0, k: 0 }; r.n++; if (f.puntaje != null) r.evals++; const pr = promedioFb(f); if (pr != null) { r.s += pr; r.k++; } m.set(f.persona_id, r); });
   return m;
 }
 const masPromDe = id => { const r = masFb.get(id); return r && r.k ? r.s / r.k : null; };
@@ -15322,7 +15330,7 @@ const showsTxt = n => n ? n + ' show' + (n === 1 ? '' : 's') : 'sin shows';
 function masBuscar() { clearTimeout(masBuscaT); masBuscaT = setTimeout(() => updateMasivaPreview(true), 120); }
 function masivaFiltrados() {
   const c = convs.find(x => x.id === currentConvId), puestoNom = (((c || {}).puestos || []).find(x => x.id === currentPuestoId) || {}).nombre || '';
-  masFb = masIndiceFb();
+  masParte = masParteFb(c); masFb = masIndiceFb(masParte); fbTituloColumna('masFbTh', masParte);
   const v = id => (document.getElementById(id) || {}).value || '';
   const shows = showsPorPersona(), showsF = v('masShowsF');
   const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), posF = '', zonaF = v('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
@@ -15335,7 +15343,7 @@ function masivaFiltrados() {
     if (af && x.area !== af) return false;
     if (sf && x.estado !== sf) return false;
     if (q && !x.nombre.toLowerCase().includes(q)) return false;
-    if (/^[123]$/.test(semF) && String(semDe(x)) !== semF) return false;
+    if (/^[123]$/.test(semF) && String(masParte ? masSemDe(x.id) : semDe(x)) !== semF) return false;
     if (fbDe) { const r = fbDe.get(x.id); if (semF === 'con' && !r) return false; if (semF === 'sin' && r) return false; if (semF === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
     if (intF && !puestosDeSol(puestoDePersona(x)).includes(intF)) return false;
     if (ocuF) { const oc = ocupadosVista(x).map(z => z.nombre); if (ocuF === '_nunca' ? oc.length : !oc.includes(ocuF)) return false; }
@@ -15382,11 +15390,9 @@ function updateMasivaPreview(desdeBusca) {
   document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos para sumar más.' : sumables > libres ? 'Con «Agregar a todos» entran los primeros ' + libres + ' (los cupos que quedan).' : '';
   const bt = document.getElementById('masTodosBtn'); if (bt) { bt.textContent = 'Agregar a todos los que se ven (' + Math.min(sumables, libres) + ')'; bt.disabled = !sumables || !libres; }
   const tb = document.getElementById('masTbody'); if (!tb) return;
-  const sem = x => (masFb.get(x.id) || {}).evals ? calcSemaforo(x.id) : 0, shM = showsPorPersona();
+  const shM = showsPorPersona();
   tb.innerHTML = match.length ? match.slice(0, 300).map(x => {
-    const nfb = (masFb.get(x.id) || {}).n || 0, s = sem(x), prom = masPromDe(x.id), d = dispoDe.get(x.id) || [];
-    const fb = s ? `<button class="sem sem-${s}" onclick="openFbHistory('${x.id}')" title="Ver el feedback">${s}</button>${prom != null ? ' <b>' + prom.toFixed(1) + '</b> de 5' : ''} <span class="lr-n">${nfb} feedback${nfb === 1 ? '' : 's'}</span>`
-      : nfb ? `<button class="fb-obs" onclick="openFbHistory('${x.id}')">${nfb} observaci${nfb === 1 ? 'ón' : 'ones'}</button>` : '<span class="lr-n">sin feedback</span>';
+    const d = dispoDe.get(x.id) || [], fb = fbCeldaHTML(x.id, masParte);
     const no = dijoNo.get(x.id);
     const chips = (no ? `<span class="pos-chip dijo-no" title="Ya respondió en este evento: no se la suma con «Agregar a todos»">${e(rechazoTxt(no))}</span>` : '') + (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + posicionesDe(x).map(z => `<span class="pos-chip">${e(z)}</span>`).join('');
     return `<tr${no ? ' class="fila-dijo-no"' : ''}><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${e(x.cuit || '')} · <span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span></div></td>
@@ -19082,11 +19088,13 @@ function renderDispBody() {
   const q = String(dispBusqueda || '').toLowerCase().trim(), qd = q.replace(/\D/g, '');
   // Cada respuesta con su persona de la nómina (o su inscripción, si no está), para filtrar y ordenar por feedback y CV.
   const conPersona = dispRows.map(r => { const cn = docNucleo(r.cuit); return { r, per: people.find(p => docNucleo(p.cuit) === cn), sol: solicitudes.find(s => docNucleo(s.cuit) === cn) }; });
-  const sem = x => x.per && evaluacionesDe(x.per.id) ? calcSemaforo(x.per.id) : 0;
+  // Con las dos partes, el feedback de la parte que se está mirando (7-dic); si no, todo.
+  const parteFb = PARTES[dispParte(c)] ? dispParte(c) : null, rfb = new Map(), res = id => { if (!rfb.has(id)) rfb.set(id, resumenFb(id, parteFb)); return rfb.get(id); };
+  const sem = x => x.per ? res(x.per.id).sem : 0;
   const pasa = x => !dispFiltro ? true : dispFiltro === 'fuera' ? !x.per : dispFiltro === 'nomina' ? !!x.per : !x.per ? false
-    : dispFiltro === 'sinfb' ? !cuantosFb(x.per.id) : dispFiltro === 'cv' ? tieneCv(x.per) : sem(x) === { verde: 1, amarillo: 2, rojo: 3 }[dispFiltro];
+    : dispFiltro === 'sinfb' ? !res(x.per.id).n : dispFiltro === 'cv' ? tieneCv(x.per) : sem(x) === { verde: 1, amarillo: 2, rojo: 3 }[dispFiltro];
   const porNombre = (a, b) => String(a.r.nombre || '').localeCompare(String(b.r.nombre || ''), 'es');
-  const orden = dispOrden === 'fb' ? (a, b) => ((b.per && promedioDe(b.per.id)) ?? -1) - ((a.per && promedioDe(a.per.id)) ?? -1) || (sem(a) || 9) - (sem(b) || 9) || porNombre(a, b)
+  const orden = dispOrden === 'fb' ? (a, b) => ((b.per && res(b.per.id).prom) ?? -1) - ((a.per && res(a.per.id).prom) ?? -1) || (sem(a) || 9) - (sem(b) || 9) || porNombre(a, b)
     : dispOrden === 'dias' ? (a, b) => (Array.isArray(b.r.fechas) ? b.r.fechas.length : 0) - (Array.isArray(a.r.fechas) ? a.r.fechas.length : 0) || porNombre(a, b) : porNombre;
   const visibles = conPersona.filter(({ r }) => !q || String(r.nombre || '').toLowerCase().includes(q) || (qd && normDoc(r.cuit).includes(qd))).filter(pasa).sort(orden);
   // La vista rápida del CV pasa por los de esta lista, en este orden.
@@ -19107,12 +19115,13 @@ function renderDispBody() {
       return `<td class="dp-td">${marca}</td>`;
     }).join('');
     // El nombre abre la ficha (o la inscripción, si no está en la nómina); al lado, el semáforo (abre el feedback), el promedio y el CV.
-    const nfb = per ? cuantosFb(per.id) : 0, prom = per ? promedioDe(per.id) : null, s = per && evaluacionesDe(per.id) ? calcSemaforo(per.id) : 0;
+    const rr = per ? res(per.id) : null, nfb = rr ? rr.n : 0, prom = rr ? rr.prom : null, s = rr ? rr.sem : 0, de = parteFb ? ' de ' + PARTES[parteFb].toLowerCase() : '';
     const nombre = per ? `<button class="disp-nom" onclick="dispVerPersona('${per.id}')" title="Ver la ficha: CV, datos y feedback">${eN(r.nombre || '—')}</button>`
       : sol ? `<button class="disp-nom" onclick="openSolView('${sol.id}')" title="Ver la inscripción">${eN(r.nombre || '—')}</button>` : eN(r.nombre || '—');
     const datos = per
-      ? (s ? `<button class="sem sem-${s}" onclick="openFbHistory('${per.id}')" title="Ver el feedback">${s}</button>${prom != null ? `<span>${prom.toFixed(1)} de 5</span>` : ''}<span>${nfb} feedback${nfb === 1 ? '' : 's'}</span>`
-        : nfb ? `<button class="fb-obs" onclick="openFbHistory('${per.id}')" title="Ver el feedback">${nfb} observaci${nfb === 1 ? 'ón' : 'ones'}</button>` : '<span>sin feedback</span>')
+      ? (s ? `<button class="sem sem-${s}" onclick="openFbHistory('${per.id}')" title="Ver el feedback">${s}</button>${prom != null ? `<span>${prom.toFixed(1)} de 5</span>` : ''}<span>${nfb} feedback${nfb === 1 ? '' : 's'}${de}</span>`
+        : nfb ? `<button class="fb-obs" onclick="openFbHistory('${per.id}')" title="Ver el feedback">${nfb} observaci${nfb === 1 ? 'ón' : 'ones'}${de}</button>`
+        : rr && rr.todos ? `<span>sin feedback${de}</span><button class="fb-obs" onclick="openFbHistory('${per.id}')" title="Ver el feedback de otros eventos o de la otra parte">ver ${rr.todos === 1 ? 'el otro' : 'los otros ' + rr.todos}</button>` : '<span>sin feedback</span>')
         + (tieneCv(per) ? `<button class="cv-ojo" onclick="cvRapidaOrigen='disp';cvRapida('${per.id}')" title="Vista rápida del CV, al costado (con las flechas pasás al siguiente)" aria-label="Vista rápida del CV"><i class="ic ic-ojo"></i></button>` : '')
         // 2-dic (Mercedes): lo que ocupó (con cuántas veces); si nunca trabajó, la posición que le asignó el equipo.
         + dispOcupoHTML(per)
@@ -20997,8 +21006,50 @@ async function removeOut(id) {
 }
 
 // ── SEMÁFORO Y FEEDBACKS ──
-function calcSemaforo(personaId) {
-  const myFbs = feedbacks.filter(f => f.persona_id === personaId);
+function calcSemaforo(personaId) { return semaforoDeLista(feedbacks.filter(f => f.persona_id === personaId)); }
+// ── El feedback de una parte (7-dic, Mercedes: «si estoy eligiendo un operador en turnos de acreditación, el feedback que
+// resuma sea el de acreditación. Y lo mismo en servicios») ──
+// La parte de cada feedback: la que tiene guardada; si no, la que tuvo la persona en ese evento (si estuvo en una sola);
+// si no, por el puesto (operador o acreditación: Acreditaciones). Los del Arena y los de otros eventos sin partes cuentan
+// como Servicios. Sin manera de saberlo (estuvo en las dos partes, o un feedback suelto sin evento ni puesto), en ninguna:
+// se ve igual en el historial de la persona.
+let fbParteCache = null;
+function fbPorParte() {
+  if (fbParteCache && fbParteCache.f === feedbacks && fbParteCache.n === feedbacks.length && fbParteCache.c === convs && fbParteCache.p === posts && fbParteCache.np === posts.length) return fbParteCache.m;
+  const m = new Map(), convPorId = new Map(convs.map(c => [c.id, c])), partesEn = new Map();
+  const partesDe = (c, pid) => { const k = c.id + '|' + pid; if (!partesEn.has(k)) partesEn.set(k, new Set(posts.filter(x => x.convId === c.id && x.personaId === pid && x.estado !== 'rechazado').map(x => parteDePost(c, x)))); return partesEn.get(k); };
+  feedbacks.forEach(f => {
+    let parte = PARTES[f.parte] ? f.parte : null;
+    if (!parte) {
+      const c = f.conv_id ? convPorId.get(f.conv_id) : null, pu = String(f.puesto || '');
+      if (c && conPartes(c)) { const ps = partesDe(c, f.persona_id); if (ps.size === 1) parte = [...ps][0]; }
+      if (!parte && /acredit|operador/i.test(pu)) parte = 'acreditaciones';
+      else if (!parte && ((c && !conPartes(c)) || pu)) parte = 'servicios';
+    }
+    if (!parte) return;
+    const k = f.persona_id + '|' + parte; let l = m.get(k); if (!l) m.set(k, l = []); l.push(f);
+  });
+  fbParteCache = { f: feedbacks, n: feedbacks.length, c: convs, p: posts, np: posts.length, m };
+  return m;
+}
+function fbsDe(personaId, parte) { return PARTES[parte] ? (fbPorParte().get(personaId + '|' + parte) || []) : feedbacks.filter(f => f.persona_id === personaId); }
+// Lo que se ve en chiquito: cuántos, cuántos con puntaje, el promedio y el semáforo (0 sin evaluar). Sin parte, todos.
+function resumenFb(personaId, parte) {
+  const l = fbsDe(personaId, parte), proms = l.map(promedioFb).filter(x => x != null), evals = l.filter(f => f.puntaje != null).length;
+  return { n: l.length, evals, prom: proms.length ? proms.reduce((a, b) => a + b, 0) / proms.length : null, sem: evals ? semaforoDeLista(l) : 0, todos: PARTES[parte] ? cuantosFb(personaId) : l.length };
+}
+// La miniatura de la columna Feedback (Turnos, Sumar y la dispo): con parte dice de cuál es y, si no tiene de esa parte
+// pero sí de otras, deja verlas.
+// (La parte va en el título de la columna: fbTituloColumna.)
+function fbCeldaHTML(personaId, parte) {
+  const r = resumenFb(personaId, parte), ver = `onclick="openFbHistory('${personaId}')"`;
+  if (r.sem) return `<button class="sem sem-${r.sem}" ${ver} title="Ver el feedback">${r.sem}</button>${r.prom != null ? ' <b>' + r.prom.toFixed(1) + '</b> de 5' : ''} <span class="lr-n">${r.n} feedback${r.n === 1 ? '' : 's'}</span>`;
+  if (r.n) return `<button class="fb-obs" ${ver}>${r.n} observaci${r.n === 1 ? 'ón' : 'ones'}</button>`;
+  if (r.todos) return `<span class="lr-n">sin feedback</span> <button class="fb-obs" ${ver} title="Ver el feedback de otros eventos o de la otra parte">ver ${r.todos === 1 ? 'el otro' : 'los otros ' + r.todos}</button>`;
+  return '<span class="lr-n">sin feedback</span>';
+}
+function fbTituloColumna(id, parte) { const th = document.getElementById(id); if (th) th.textContent = PARTES[parte] ? 'Feedback de ' + PARTES[parte].toLowerCase() : 'Feedback'; }
+function semaforoDeLista(myFbs) {
   if (!myFbs.length) return 1;
   // Los que tienen los cuatro criterios mandan: se promedian sus promedios y
   // de ahí sale el color. Los viejos, que sólo tienen el color, se promedian
