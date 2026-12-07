@@ -23,10 +23,13 @@
 //    tienen su contrato y lo manda; lo que no puede salir vuelve con el motivo (sin monto, sin mail, sin el modelo),
 //    para que el panel lo muestre antes de que alguien lo tenga que avisar.
 //
+// 7-dic: el pago por el total del período (un monto por todos los días, en el puesto o en la fila de la grilla): un
+// solo contrato, con la primera P, del primero al último día y con la Tercera del total. Ver "Pago por el total del período".
+//
 // Variables de entorno en Vercel: SUPABASE_SERVICE_ROLE_KEY y RESEND_API_KEY (las de siempre); CRON_SECRET si está.
 
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
-import { armarMail, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
+import { armarMail, armarMailPeriodo, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
 
 export const config = { maxDuration: 60 };
 
@@ -161,33 +164,92 @@ async function mailDeInscripcion(servicio, cuil) {
   const s = (r.ok && Array.isArray(r.data) ? r.data : []).find(x => nucleo(x.cuit) === nuc && String(x.email || '').includes('@'));
   return s ? String(s.email).trim() : '';
 }
+// ── Pago por el total del período (7-dic) ──
+// Mercedes: «agregar la opción de cargar el valor por el período COMPLETO además de por jornada» (los eventuales del
+// corporativo: coordinadores, asistentes de acreditaciones; un monto por todos sus días). Se elige en el puesto
+// (config.pago_periodo { puestos: { id del puesto: true } }) o en una fila de la grilla de turnos que tiene su monto
+// (turno.pago === 'periodo'). Sale UN contrato por el total, del primero al último día del puesto (o de la fila), con la
+// primera P; la cláusula Tercera dice el total (contrato_plantilla.tercera_periodo o, si no la cargaron, TERCERA_PERIODO).
+// Va en contratos como los de turno (origen 'turno') con turno_id 'periodo:<fila o puesto>': uno por persona y período
+// (el índice contratos_turno_unico). Si le sacan todas las P del período, el que no firmó se anula.
+export const TERCERA_PERIODO = 'Tercera: El trabajador percibirá por la totalidad de dicho período una remuneración neta TOTAL de {{monto_letras}} (${{monto_numero}}) por todo concepto.';
+// La plantilla con la Tercera del período en lugar de la de la jornada. null si la plantilla no tiene "Tercera:".
+export function conTerceraPeriodo(plantilla, propia) {
+  const re = /^[ \t]*tercera\s*:.*$/im, p = String(plantilla || '');
+  if (!re.test(p)) return null;
+  let t = String(propia || '').replace(/\r\n?/g, '\n').trim() || TERCERA_PERIODO;
+  if (!/^tercera\s*:/i.test(t)) t = 'Tercera: ' + t;
+  return p.replace(re, () => t);
+}
+// El nombre de una fila de la grilla, como la arma el panel (hiNorm): sin tildes ni signos, en minúscula.
+export const claveFila = nombre => String(nombre == null ? '' : nombre).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9@._ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const fechasLista = v => String(v || '').split(',').map(f => f.trim()).filter(f => FECHA.test(f));
+// ¿Ese turno se paga por el total del período? Sin efectos. turno: el de la grilla tal como está (antes de completarle
+// el monto) o la jornada sin grilla; puesto: el de la fila o el de la persona ({ id, fechas, remuneracion }) o null;
+// pagoPuestos: config.pago_periodo.puestos. Devuelve null (por jornada) o { clave, dias, presente, monto }.
+export function periodoDe(conv, post, turno, puesto, pagoPuestos) {
+  if (!turno) return null;
+  const turnos = Array.isArray(conv && conv.turnos) ? conv.turnos : [], pp = pagoPuestos || {};
+  const pres = (post && post.presentes) || {}, asig = (post && post.asignaciones) || {};
+  const tieneAsig = id => Object.prototype.hasOwnProperty.call(asig, id);
+  if (turno.nombre) {
+    // Una fila de la grilla: con su monto manda su selector; sin monto, el de su puesto (y el monto del puesto).
+    const propio = montoANumero(turno.monto) > 0;
+    const porPeriodo = propio ? turno.pago === 'periodo' : !!(puesto && pp[puesto.id] && montoANumero(puesto.remuneracion) > 0);
+    if (!porPeriodo) return null;
+    const clave = claveFila(turno.nombre), fila = turnos.filter(t => t && t.nombre && claveFila(t.nombre) === clave && FECHA.test(String(t.fecha || '')));
+    const dias = [...new Set(fila.map(t => t.fecha).concat(FECHA.test(String(turno.fecha || '')) ? [turno.fecha] : []))].sort();
+    return { clave: 'periodo:' + clave, dias, presente: fila.some(t => pres[t.id] === 'presente' && tieneAsig(t.id)), monto: propio ? turno.monto : puesto.remuneracion };
+  }
+  // Sin grilla (Externos): el puesto de la persona, con su monto; los días, los del puesto o, si no tiene, los del evento.
+  if (!puesto || !pp[puesto.id] || !(montoANumero(puesto.remuneracion) > 0) || montoANumero(turno.monto) > 0 && turno.monto !== puesto.remuneracion) return null;
+  const propios = fechasLista(puesto.fechas);
+  const dias = (propios.length ? propios : fechasDeConv(conv)).slice().sort();
+  const presente = Object.entries(pres).some(([id, v]) => {
+    if (v !== 'presente') return false;
+    const t = turnos.find(x => x && String(x.id) === id);
+    const f = t ? (t.nombre ? '' : String(t.fecha || '')) : (FECHA.test(id) ? id : '');
+    return !!f && dias.includes(f);
+  });
+  return { clave: 'periodo:' + puesto.id, dias: [...new Set(dias)], presente, monto: puesto.remuneracion };
+}
+
 // Arma (si hace falta) y manda el contrato de una jornada. Devuelve { status, body } (lo mismo que contesta el endpoint).
 async function procesarTurno(servicio, resend, post, turnoId, marco) {
   const R = (body, status = 200) => ({ status, body });
   const postId = post.id;
   // Lo que manda es lo que dice la base (el panel la guarda antes de llamar): presente y asignada a ese turno.
-  const [rconv, rc] = await Promise.all([
+  const [rconv, rc, rpp] = await Promise.all([
     sbJson(servicio, `convocatorias?select=id,nombre,area,venue,turnos,fecha,remuneracion&id=eq.${post.conv_id}`),
-    sbJson(servicio, `contratos?select=id,estado,token,email,nombre&postulacion_id=eq.${postId}&turno_id=eq.${encodeURIComponent(turnoId)}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado`)
+    sbJson(servicio, `contratos?select=id,estado,token,email,nombre,puesto&postulacion_id=eq.${postId}&turno_id=eq.${encodeURIComponent(turnoId)}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado`),
+    sbJson(servicio, 'config?select=value&key=eq.pago_periodo')
   ]);
   if (!rc.ok) return R({ error: 'Falta correr turnos-acreditaciones.sql en Supabase', detalle: (rc.data && rc.data.message) || '' }, 500);
   const conv = rconv.ok && Array.isArray(rconv.data) ? rconv.data[0] : null;
+  const pagoPuestos = (rpp.ok && Array.isArray(rpp.data) && rpp.data[0] && rpp.data[0].value && rpp.data[0].value.puestos) || {};
   let turno = conv && (Array.isArray(conv.turnos) ? conv.turnos : []).find(t => t && String(t.id) === turnoId);
+  let periodo = null;
   // Sin grilla (sólo Externos): la jornada de ese día, con el monto del puesto o del evento.
   if (conv && !(turno && turno.nombre) && areaDe(conv) === 'externos') {
     const rpj = UUID.test(String(post.puesto_id || '')) ? await sbJson(servicio, `puestos?select=*&id=eq.${post.puesto_id}`) : { ok: true, data: [] };
-    turno = jornadaSinGrilla(conv, turnoId, turno || null, (rpj.ok && Array.isArray(rpj.data) && rpj.data[0]) || null);
+    const pj = (rpj.ok && Array.isArray(rpj.data) && rpj.data[0]) || null;
+    turno = jornadaSinGrilla(conv, turnoId, turno || null, pj);
+    periodo = turno && periodoDe(conv, post, turno, pj, pagoPuestos);
   }
   if (!turno || !(turno.nombre || turno.jornada)) return R({ ok: false, error: 'sin_turno' });
   // Un turno de la grilla sin monto propio: el de su puesto (el del turno o el de la persona) o, si no, el del evento.
-  if (turno.nombre && !(montoANumero(turno.monto) > 0)) {
-    const pid = UUID.test(String(turno.puestoId || '')) ? turno.puestoId : post.puesto_id;
-    const ids = [...new Set([pid, post.puesto_id].filter(x => UUID.test(String(x || ''))))];
-    const rpm = ids.length ? await sbJson(servicio, `puestos?select=id,remuneracion&id=in.(${ids.join(',')})`) : { ok: true, data: [] };
+  if (turno.nombre) {
+    const ids = [...new Set([UUID.test(String(turno.puestoId || '')) ? turno.puestoId : post.puesto_id, post.puesto_id].filter(x => UUID.test(String(x || ''))))];
+    const propio = montoANumero(turno.monto) > 0;
+    // El puesto que le da el monto (sin monto propio en la fila): también dice si se paga por período.
+    const rpm = ids.length && !propio ? await sbJson(servicio, `puestos?select=id,remuneracion&id=in.(${ids.join(',')})`) : { ok: true, data: [] };
     const pus = rpm.ok && Array.isArray(rpm.data) ? rpm.data : [];
-    const rem = ids.map(id => (pus.find(p => p.id === id) || {}).remuneracion).find(m => montoANumero(m) > 0);
-    turno = Object.assign({}, turno, { monto: rem || (conv && conv.remuneracion) || '' });
+    const pDelMonto = ids.map(id => pus.find(p => p.id === id)).find(p => p && montoANumero(p.remuneracion) > 0) || null;
+    periodo = periodoDe(conv, post, turno, pDelMonto, pagoPuestos);
+    if (!propio) turno = Object.assign({}, turno, { monto: (pDelMonto && pDelMonto.remuneracion) || (conv && conv.remuneracion) || '' });
   }
+  if (periodo) return procesarPeriodo(servicio, resend, post, conv, turno, periodo, marco);
   // Lo que manda es lo que dice la base (se guarda antes de llamar): presente y, en la grilla, asignada a ese turno.
   const presente = ((post.presentes || {})[turnoId] === 'presente') && (turno.jornada || Object.prototype.hasOwnProperty.call(post.asignaciones || {}, turnoId));
   const plan = planTurno(presente, rc.data || []), ahora = new Date().toISOString();
@@ -206,23 +268,54 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
   // nombre (o por la fecha), no sale otro (4-dic).
   if (turno.jornada && !plan.mandar) {
     const rdia = await sbJson(servicio, `contratos?select=id,turno_id&postulacion_id=eq.${postId}&fecha_show=eq.${turno.fecha}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado&limit=5`);
-    if (rdia.ok && Array.isArray(rdia.data) && rdia.data.some(k => k.turno_id !== turnoId)) return R({ ok: true, ya: 'dia' });
+    if (rdia.ok && Array.isArray(rdia.data) && rdia.data.some(k => k.turno_id !== turnoId && !String(k.turno_id || '').startsWith('periodo:'))) return R({ ok: true, ya: 'dia' });
   }
-
-  // Si tiene el contrato viejo de todo el período ("contrato al confirmar", hasta el 1-dic), no lleva uno por jornada.
+  const ya = await yaTieneOtro(servicio, post, [turno.fecha]);
+  if (ya) return R({ ok: true, ya });
+  return armarYMandar(servicio, resend, { post, conv, turno, turnoId, c: plan.mandar || null, desde: turno.fecha, hasta: turno.fecha, evento });
+}
+// El contrato viejo de todo el período ("contrato al confirmar", hasta el 1-dic) o el de la planilla PRESENTISMO en
+// alguno de esos días: no lleva otro. Devuelve 'periodo', 'planilla' o null.
+async function yaTieneOtro(servicio, post, dias) {
   if (post.persona_id) {
     const rpe = await sbJson(servicio, `contratos?select=id&conv_id=eq.${post.conv_id}&persona_id=eq.${post.persona_id}&origen=eq.${ORIGEN}&estado=neq.anulado&limit=1`);
-    if (rpe.ok && Array.isArray(rpe.data) && rpe.data.length) return R({ ok: true, ya: 'periodo' });
+    if (rpe.ok && Array.isArray(rpe.data) && rpe.data.length) return 'periodo';
   }
-  // Si ese día ya le salió el de la planilla PRESENTISMO (Externos), no lleva otro.
-  const nuc = nucleo(post.cuit);
-  if (post.persona_id || nuc) {
+  const nuc = nucleo(post.cuit), fechas = (dias || []).filter(f => FECHA.test(String(f || '')));
+  if ((post.persona_id || nuc) && fechas.length) {
     const quienEs = [post.persona_id ? 'persona_id.eq.' + post.persona_id : '', nuc ? 'doc_nucleo.eq.' + nuc : ''].filter(Boolean).join(',');
-    const rpl = await sbJson(servicio, `contratos?select=id&conv_id=eq.${post.conv_id}&fecha_show=eq.${turno.fecha}&origen=eq.planilla_externos&estado=neq.anulado&or=(${quienEs})&limit=1`);
-    if (rpl.ok && Array.isArray(rpl.data) && rpl.data.length) return R({ ok: true, ya: 'planilla' });
+    const rpl = await sbJson(servicio, `contratos?select=id&conv_id=eq.${post.conv_id}&fecha_show=in.(${fechas.join(',')})&origen=eq.planilla_externos&estado=neq.anulado&or=(${quienEs})&limit=1`);
+    if (rpl.ok && Array.isArray(rpl.data) && rpl.data.length) return 'planilla';
   }
-
-  let c = plan.mandar || null;
+  return null;
+}
+// El del total del período: uno solo, con la primera P de cualquiera de sus días.
+async function procesarPeriodo(servicio, resend, post, conv, turno, per, marco) {
+  const R = (body, status = 200) => ({ status, body });
+  const rc = await sbJson(servicio, `contratos?select=id,estado,token,email,nombre,puesto&postulacion_id=eq.${post.id}&turno_id=eq.${encodeURIComponent(per.clave)}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado`);
+  if (!rc.ok) return R({ error: 'No se pudieron leer los contratos', detalle: (rc.data && rc.data.message) || '' }, 500);
+  const plan = planTurno(per.presente, rc.data || []), ahora = new Date().toISOString();
+  const desde = per.dias[0] || turno.fecha, hasta = per.dias[per.dias.length - 1] || turno.fecha;
+  const evento = (id, tipo, meta) => sbFetch(servicio, 'contrato_eventos', { method: 'POST', body: { contrato_id: id, tipo, meta: Object.assign({ origen: ORIGEN_TURNO, turno: turno.nombre || null, periodo: { desde, hasta } }, marco, meta || {}) } });
+  if (!per.presente) {
+    const motivo = 'Sin presentes en el período';
+    for (const c of plan.anular) {
+      const ra = await sbFetch(servicio, `contratos?id=eq.${c.id}&estado=neq.firmado`, { method: 'PATCH', body: { estado: 'anulado', vence_el: ahora, anulado_at: ahora, anulado_motivo: motivo } });
+      if (ra.ok) await evento(c.id, 'anulado', { motivo });
+    }
+    return R({ ok: true, periodo: true, anulados: plan.anular.length, firmado: plan.firmado });
+  }
+  if (plan.ya) return R({ ok: true, ya: true, periodo: true });
+  if (!FECHA.test(String(desde || '')) || !FECHA.test(String(hasta || ''))) return R({ ok: false, error: 'sin_dias' });
+  const ya = await yaTieneOtro(servicio, post, per.dias);
+  if (ya) return R({ ok: true, ya, periodo: true });
+  const r = await armarYMandar(servicio, resend, { post, conv, turno: Object.assign({}, turno, { monto: per.monto }), turnoId: per.clave, c: plan.mandar || null, desde, hasta, periodo: true, evento });
+  if (r.body) r.body.periodo = true;
+  return r;
+}
+// Arma el contrato (si no está) y lo manda: el de una jornada (desde = hasta) o el del total del período.
+async function armarYMandar(servicio, resend, { post, conv, turno, turnoId, c, desde, hasta, periodo, evento }) {
+  const R = (body, status = 200) => ({ status, body });
   const area = areaDe(conv), show = String(conv.nombre || '').split(' — ')[0].trim(), lugar = area === 'externos' ? String(conv.venue || '') : 'Movistar Arena';
   if (!c) {
     const monto = montoANumero(turno.monto);
@@ -236,23 +329,25 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
     // El modelo: el de LEG si el evento sale por LEG (30-nov, config.contrato_empresas); si no, el de SBS.
     const cfgs = Object.fromEntries(((rcfg.ok && Array.isArray(rcfg.data)) ? rcfg.data : []).map(x => [x.key, x.value]));
     const leg = (cfgs.contrato_empresas || {})[conv.id] === 'leg';
-    const plantilla = String(((cfgs.contrato_plantilla || {})[leg ? 'leg' : 'ar']) || '').trim();
+    let plantilla = String(((cfgs.contrato_plantilla || {})[leg ? 'leg' : 'ar']) || '').trim();
     if (!plantilla) return R({ ok: false, error: leg ? 'sin_plantilla_leg' : 'sin_plantilla' });
+    // Por el total del período: la Tercera dice el total (la de "Modelo de contrato › Pago por período" o la de siempre).
+    if (periodo) { plantilla = conTerceraPeriodo(plantilla, (cfgs.contrato_plantilla || {}).tercera_periodo); if (!plantilla) return R({ ok: false, error: 'sin_tercera' }); }
     let email = String(persona.email || '').trim();
     if (!email.includes('@')) email = await mailDeInscripcion(servicio, persona.cuit || post.cuit);
     if (!email.includes('@')) return R({ ok: false, error: 'sin_mail' });
-    const cuil = String(persona.cuit || post.cuit || '').replace(/\D/g, ''), dia = fechaLarga(turno.fecha);
+    const cuil = String(persona.cuit || post.cuit || '').replace(/\D/g, '');
     const puesto = String((rpu.ok && Array.isArray(rpu.data) && rpu.data[0] && rpu.data[0].nombre) || turno.nombre || '').trim();
     const datos = {
       nombre: String(persona.nombre || post.nombre || '').trim(), cuil, puesto, venue: lugar,
-      fecha_inicio: dia, fecha_fin: dia, anio: String(turno.fecha).slice(0, 4),
+      fecha_inicio: fechaLarga(desde), fecha_fin: fechaLarga(hasta), anio: String(hasta).slice(0, 4),
       monto_letras: numeroALetras(monto), monto_numero: montoFormateado(monto), fecha_firma_doc: hoyLarga()
     };
     const ri = await sbJson(servicio, 'contratos', {
       method: 'POST', headers: { 'Prefer': 'return=representation' },
       body: Object.assign({}, datos, { conv_id: conv.id, persona_id: post.persona_id || null, postulacion_id: post.id, puesto_id: UUID.test(String(turno.puestoId || '')) ? turno.puestoId : (post.puesto_id || null),
         doc_nucleo: nucleo(cuil) || null, email, texto_contrato: armarTexto(plantilla, datos), estado: 'pendiente', firma_empleador_img: 'firmas/firma-richard.png',
-        fecha_show: turno.fecha, origen: ORIGEN_TURNO, turno_id: turnoId })
+        fecha_show: desde, origen: ORIGEN_TURNO, turno_id: turnoId })
     });
     if (!ri.ok || !Array.isArray(ri.data) || !ri.data[0]) {
       // Otro pedido lo armó al mismo tiempo (uno por persona y turno).
@@ -267,10 +362,13 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
   // Hotmail, Outlook, Live: por Google (la fila del script), como los demás contratos.
   if (esMicrosoft(para)) {
     const ya = await sbJson(servicio, `contrato_eventos?select=id&contrato_id=eq.${c.id}&tipo=eq.${TIPO_GOOGLE}&limit=1`);
-    if (!(ya.ok && Array.isArray(ya.data) && ya.data.length)) await evento(c.id, TIPO_GOOGLE, { motivo: 'contrato', show, lugar });
+    if (!(ya.ok && Array.isArray(ya.data) && ya.data.length)) await evento(c.id, TIPO_GOOGLE, periodo ? { motivo: 'contrato', show, lugar, desde, hasta } : { motivo: 'contrato', show, lugar });
     return R({ ok: true, porGoogle: true, contrato: c.id });
   }
-  const mail = armarMail({ nombre: c.nombre, fecha: turno.fecha, show, link: `${SITIO}/contrato.html?t=${c.token}`, lugar: area === 'externos' ? lugar : undefined });
+  const link = `${SITIO}/contrato.html?t=${c.token}`;
+  const mail = periodo
+    ? armarMailPeriodo({ nombre: c.nombre, desde, hasta, show, puesto: c.puesto, link, lugar, intro: 'Gracias por trabajar con nosotros.' })
+    : armarMail({ nombre: c.nombre, fecha: desde, show, link, lugar: area === 'externos' ? lugar : undefined });
   const envio = await mandarMail(resend, para, mail, CASILLA[area]);
   if (!envio.ok) return R({ ok: false, error: envio.error, contrato: c.id });
   await sbFetch(servicio, `contratos?id=eq.${c.id}`, { method: 'PATCH', body: { estado: 'enviado', fecha_envio: new Date().toISOString() } });
@@ -293,8 +391,9 @@ export function fechasDeConv(conv) {
 // Sin efectos: qué P no tienen contrato. Cada una { post, turnoId, fecha, conv }.
 export function pendientesDeContrato(convs, posts, contratos, desde, hasta) {
   const porConv = new Map(convs.map(c => [c.id, c])), out = [];
-  const conCt = (post, turnoId, fecha) => (contratos || []).some(k => k.estado !== 'anulado' && k.conv_id === post.conv_id && (
-    (k.origen === ORIGEN_TURNO && k.postulacion_id === post.id && k.turno_id === turnoId && ['enviado', 'visto', 'firmado'].includes(k.estado))
+  // El del total del período (7-dic) cubre todas sus P: el de la fila de la grilla o el del puesto de la persona.
+  const conCt = (post, turnoId, fecha, tu) => (contratos || []).some(k => k.estado !== 'anulado' && k.conv_id === post.conv_id && (
+    (k.origen === ORIGEN_TURNO && k.postulacion_id === post.id && (k.turno_id === turnoId || (tu && tu.nombre ? k.turno_id === 'periodo:' + claveFila(tu.nombre) : !!post.puesto_id && k.turno_id === 'periodo:' + post.puesto_id)) && ['enviado', 'visto', 'firmado'].includes(k.estado))
     || (k.origen === 'planilla_externos' && String(k.fecha_show || '').slice(0, 10) === fecha && ((post.persona_id && k.persona_id === post.persona_id) || (nucleo(post.cuit) && k.doc_nucleo === nucleo(post.cuit))))
     || (k.origen === ORIGEN && post.persona_id && k.persona_id === post.persona_id)));
   (posts || []).forEach(post => {
@@ -306,7 +405,7 @@ export function pendientesDeContrato(convs, posts, contratos, desde, hasta) {
       if (tu && tu.nombre && !Object.prototype.hasOwnProperty.call(post.asignaciones || {}, turnoId)) return;
       const fecha = tu ? String(tu.fecha || '') : (FECHA.test(turnoId) ? turnoId : '');
       if (!FECHA.test(fecha) || fecha < desde || fecha > hasta) return;
-      if (!conCt(post, turnoId, fecha)) out.push({ post, turnoId, fecha, conv });
+      if (!conCt(post, turnoId, fecha, tu)) out.push({ post, turnoId, fecha, conv });
     });
   });
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha));

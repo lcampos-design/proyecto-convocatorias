@@ -158,8 +158,9 @@ export function mailContrato({ titulo, hola, parrafos, link, boton, pie }) {
 }
 
 // El mail del contrato por todo un período (Externos, contrato al confirmar: api/contrato-al-confirmar.js), del
-// primero al último día, con el puesto. Mismo diseño que el de un día.
-export function armarMailPeriodo({ nombre, desde, hasta, show, puesto, link, lugar }) {
+// primero al último día, con el puesto. Mismo diseño que el de un día. Desde el 7-dic también el del pago por el total
+// del período (sale con la primera P), con intro "Gracias por trabajar con nosotros.".
+export function armarMailPeriodo({ nombre, desde, hasta, show, puesto, link, lugar, intro }) {
   const pila = String(nombre || '').trim().split(/\s+/)[0] || '';
   const hola = pila ? 'Hola, ' + pila.charAt(0).toUpperCase() + pila.slice(1).toLowerCase() : 'Hola';
   const unDia = !hasta || hasta === desde;
@@ -168,7 +169,7 @@ export function armarMailPeriodo({ nombre, desde, hasta, show, puesto, link, lug
   const que = show ? ' en ' + show : '', donde = String(lugar || '').trim() ? ' (' + String(lugar).trim() + ')' : '';
   const rango = !desde ? '' : unDia ? fechaLarga(desde).toLowerCase() : fechaLarga(desde).toLowerCase() + ' al ' + fechaLarga(hasta).toLowerCase();
   const sub = [show, rango].filter(Boolean).join(' · '), subject = sub ? 'Contrato · ' + sub : 'Contrato de trabajo';
-  const frase = `Gracias por confirmar. Ya está tu contrato${como}${que}${donde}${cuando ? ', ' + cuando : ''}.`;
+  const frase = `${String(intro || 'Gracias por confirmar.').trim()} Ya está tu contrato${como}${que}${donde}${cuando ? ', ' + cuando : ''}.`;
   const text = `${hola}:\n\n${frase}\n\nPara firmarlo, entrá a este link:\n${link}\n\nEl link vence en 7 días. Cualquier duda, respondé este mail.\n\nSaludos,\nShow Business Solutions`;
   const html = mailContrato({ hola, parrafos: [frase, 'Para firmarlo, tocá el botón:'], link });
   return { subject, text, html };
@@ -440,7 +441,7 @@ export function decidir(fila, ctx) {
     // Externos: ya tiene el contrato de su turno, o uno viejo por todo el período ("contrato al confirmar", que
     // existió del 22-nov al 1-dic): no lleva otro por día. Desde el 1-dic todos los contratos nuevos salen por presente.
     const periodo = !contrato && periodoDe(fila, persona, ctx);
-    if (periodo) return { resultado: 'ya_tenia', contrato: periodo, detalle: periodo.origen === 'turno' ? 'Tiene el contrato de su turno (grilla de turnos del panel)' : 'Tiene el contrato por todo el período (sale al confirmar)' };
+    if (periodo) return { resultado: 'ya_tenia', contrato: periodo, detalle: periodo.origen === 'turno' ? (String(periodo.turno_id || '').startsWith('periodo:') ? 'Tiene el contrato por el total del período' : 'Tiene el contrato de su turno (grilla de turnos del panel)') : 'Tiene el contrato por todo el período (sale al confirmar)' };
     if (contrato && contrato.estado === 'firmado') return { resultado: 'firmado', contrato };
     if (contrato && contrato.estado !== 'pendiente') return { resultado: 'ya_tenia', contrato };
     // Armado en una vuelta anterior, pero el mail no salió: se vuelve a mandar (el contrato ya está hecho).
@@ -584,8 +585,11 @@ export default async function handler(req, res) {
     const rpe = await sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,cuil,estado,origen&conv_id=eq.${conv.id}&origen=eq.al_confirmar&estado=neq.anulado`);
     if (rpe.ok && Array.isArray(rpe.data)) rpe.data.forEach(c => claveMapaPeriodo(c).forEach(k => { if (!periodo.has(k)) periodo.set(k, c); }));
     // Turnos de acreditaciones (24-nov): quien tiene el contrato de su turno de esta fecha (lo manda la grilla del panel con la P).
-    const rtu = await sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,cuil,estado,origen&conv_id=eq.${conv.id}&origen=eq.turno&fecha_show=eq.${fecha}&estado=neq.anulado`);
+    const rtu = await sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,cuil,estado,origen,turno_id&conv_id=eq.${conv.id}&origen=eq.turno&fecha_show=eq.${fecha}&estado=neq.anulado`);
     if (rtu.ok && Array.isArray(rtu.data)) rtu.data.forEach(c => claveMapaPeriodo(c).forEach(k => { if (!periodo.has(k)) periodo.set(k, c); }));
+    // El del pago por el total del período (7-dic): cubre todos sus días, no sólo el primero (su fecha_show).
+    const rpt = await sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,cuil,estado,origen,turno_id&conv_id=eq.${conv.id}&origen=eq.turno&turno_id=like.periodo%3A*&estado=neq.anulado`);
+    if (rpt.ok && Array.isArray(rpt.data)) rpt.data.forEach(c => claveMapaPeriodo(c).forEach(k => { if (!periodo.has(k)) periodo.set(k, c); }));
   }
   const ctx = { personas, contratos, porId, porPersona, antes, cfg, plantilla, conv, fecha, disponibilidad: Number(cuerpo.disponibilidad) > 0, ext, tarifas, periodo };
 

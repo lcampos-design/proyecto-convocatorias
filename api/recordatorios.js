@@ -62,10 +62,12 @@ export function armarRecordatorio(c) {
   const pila = String(c.nombre || '').trim().split(/\s+/)[0] || '';
   const hola = pila ? 'Hola, ' + pila.charAt(0).toUpperCase() + pila.slice(1).toLowerCase() : 'Hola';
   const link = `${SITIO}/contrato.html?t=${c.token}`;
-  const de = fecha ? ' del ' + fechaLinda(fecha) + (show ? ' (' + show + ')' : '') : show ? ' de ' + show : '';
+  // El del pago por el total del período (7-dic): del primero al último día (como dice el contrato), no sólo el primero.
+  const rango = String(c.turno_id || '').startsWith('periodo:') && c.fecha_inicio && c.fecha_fin && c.fecha_inicio !== c.fecha_fin ? String(c.fecha_inicio).toLowerCase() + ' al ' + String(c.fecha_fin).toLowerCase() : '';
+  const de = rango ? ' del ' + rango + (show ? ' (' + show + ')' : '') : fecha ? ' del ' + fechaLinda(fecha) + (show ? ' (' + show + ')' : '') : show ? ' de ' + show : '';
   const que = doc ? 'el documento' : 'tu contrato';
   // Empieza con "Contrato ·", como el primero, así lo encuentran buscando igual.
-  const subject = `Contrato · pendiente de firma${show ? ' · ' + show : ''}${fecha ? ' · ' + fechaCorta(fecha) : ''}`;
+  const subject = `Contrato · pendiente de firma${show ? ' · ' + show : ''}${rango ? ' · ' + rango : fecha ? ' · ' + fechaCorta(fecha) : ''}`;
   const vence = c.vence_el ? fechaLinda(diaAR(new Date(c.vence_el))) : '';
   const text = `${hola}:\n\nTe recordamos que todavía no firmaste ${que}${de}.\n\nPara firmarlo, entrá a este link:\n${link}\n\n${vence ? 'El link vence el ' + vence + '. ' : ''}Cualquier duda, respondé este mail.\n\nSaludos,\nShow Business Solutions`;
   const html = armarMailSBS({ kicker: 'Contratos', titulo: 'Recordatorio', hola,
@@ -127,7 +129,7 @@ export default async function handler(req, res) {
   if (!cuerpo.simular && (hora < 9 || hora >= 21)) return res.status(200).json({ ok: true, fuera_de_hora: true, enviados: 0, pendientes: 0, problemas: 0 });
 
   const [rc, re] = await Promise.all([
-    sbJson(servicio, `contratos?select=id,nombre,email,token,estado,fecha_envio,vence_el,fecha_show,solo_documentos,convocatorias(nombre,area,fecha)&estado=in.(enviado,visto)&vence_el=gt.${encodeURIComponent(ahora.toISOString())}&fecha_envio=lt.${encodeURIComponent(inicio)}&order=fecha_envio.asc&limit=2000`),
+    sbJson(servicio, `contratos?select=id,nombre,email,token,estado,fecha_envio,vence_el,fecha_show,solo_documentos,turno_id,fecha_inicio,fecha_fin,convocatorias(nombre,area,fecha)&estado=in.(enviado,visto)&vence_el=gt.${encodeURIComponent(ahora.toISOString())}&fecha_envio=lt.${encodeURIComponent(inicio)}&order=fecha_envio.asc&limit=2000`),
     // También los que hoy quedaron en la fila para salir por Google (19-nov): ya tienen su mail del día.
     sbJson(servicio, `contrato_eventos?select=contrato_id&tipo=in.(enviado,reenviado,recordatorio,${TIPO_GOOGLE})&fecha=gte.${encodeURIComponent(inicio)}&limit=10000`)
   ]);

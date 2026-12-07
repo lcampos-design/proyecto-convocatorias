@@ -1120,6 +1120,8 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .pu-partes,.pu-dias{display:flex;gap:6px;flex-wrap:wrap}
 .pu-parte,.pu-dia{border:1px solid #d4d4d8;background:#fff;color:#3f3f46;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}
 .pu-parte.on,.pu-dia.on{background:#18181b;border-color:#18181b;color:#fff}
+.pu-pago-nota{font-size:12px;color:#52525b;margin-top:6px;line-height:1.45}
+.pu-pago-nota:empty{display:none}
 .det-parte-tag{background:#f4f4f5;color:#3f3f46}
 .sd-s{font-size:12.5px;color:#71717a;line-height:1.5;margin:-4px 0 14px}
 .sd-puestos{display:flex;flex-direction:column;gap:8px}
@@ -2786,6 +2788,7 @@ tr:hover td{background:#f9f9fb}
       <div class="fg" id="puHorarioFg"><label>Horario</label><input type="text" class="fi" id="puHorario" placeholder="Ej: 13:00 a 22:00 — si queda vacío, vale el de la convocatoria"></div>
       <div class="fg"><label id="puRemuLbl">Remuneración por jornada</label><input type="text" class="fi" id="puRemu" placeholder="Ej: $47.682 — si queda vacío, vale la de la convocatoria"></div>
     </div>
+    <div class="fg" id="puPagoFg" style="display:none"><label>Cómo se paga</label><div class="pu-partes"><button type="button" class="pu-parte" data-g="jornada" onclick="puElegirPago('jornada')">Por jornada</button><button type="button" class="pu-parte" data-g="periodo" onclick="puElegirPago('periodo')">Por el total del período</button></div><div class="pu-pago-nota" id="puPagoNota"></div></div>
     <div id="puExtMail" style="display:none">
       <div class="frow">
         <div class="fg"><label>Lugar</label><input type="text" class="fi" id="puLugar"></div>
@@ -2804,7 +2807,7 @@ tr:hover td{background:#f9f9fb}
 <div class="modal-bg" id="mMontos" style="display:none" onclick="bgClose('mMontos',event)">
   <div class="modal">
     <div class="modal-title"><span id="mtTitulo">Montos</span><button class="mclose" onclick="closeM('mMontos')">✕</button></div>
-    <div class="sd-s">Lo que cobra cada uno por jornada: así sale en el mail y en el contrato. Escribilo como sea y queda $48.200 (con centavos, $70.000,53).</div>
+    <div class="sd-s">Lo que cobra cada uno por jornada (o el total, si el puesto o la fila se paga por el total del período): así sale en el mail y en el contrato. Escribilo como sea y queda $48.200 (con centavos, $70.000,53).</div>
     <div id="mtCuerpo"></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mMontos')">Cancelar</button><button class="btn btn-primary" onclick="guardarMontos()">Guardar</button></div>
   </div>
@@ -3203,15 +3206,19 @@ tr:hover td{background:#f9f9fb}
       <button class="btn btn-sec btn-sm" id="plTabAr" onclick="setPlantillaPais('ar')">Argentina · SBS</button>
       <button class="btn btn-sec btn-sm" id="plTabLeg" onclick="setPlantillaPais('leg')" title="Para los eventos que salen por LEG (Live Entertainment Group): se elige en cada evento">Argentina · LEG</button>
       <button class="btn btn-sec btn-sm" id="plTabEs" onclick="setPlantillaPais('espana')">España</button>
+      <button class="btn btn-sec btn-sm" id="plTabPer" onclick="setPlantillaPais('tercera_periodo')" title="La cláusula Tercera de los contratos por el total del período (puestos o filas de turnos que se pagan así)">Pago por período</button>
     </div>
     <div id="plAvisoLeg" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:6px;padding:10px 14px;font-size:12px;color:#0369a1;margin-bottom:12px">
       El de LEG (Live Entertainment Group) va en los eventos que salen por LEG: se elige en cada evento (Editar → Contratos por) o en Turnos → Presentismo. Todavía no está guardado: revisalo y tocá Guardar.
+    </div>
+    <div id="plAvisoPer" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:6px;padding:10px 14px;font-size:12px;color:#0369a1;margin-bottom:12px">
+      Es sólo la cláusula Tercera de los contratos por el total del período (los puestos o las filas de Turnos que se pagan así): reemplaza a la Tercera del modelo de SBS o de LEG y lo demás del contrato queda igual. Empezala con «Tercera:».
     </div>
     <div id="plAvisoEs" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:6px;padding:10px 14px;font-size:12px;color:#0369a1;margin-bottom:12px">
       Todavía no hay modelo cargado para España. Hasta que lo haya, no se pueden generar contratos para convocatorias de ese país. Pegá acá el texto que redacte quien corresponda.
     </div>
     <div class="fg">
-      <label>Texto del contrato</label>
+      <label id="plTextoLbl">Texto del contrato</label>
       <textarea class="fi" id="plTexto" style="height:300px;font-size:12.5px;line-height:1.55;font-family:inherit;font-variant-numeric:tabular-nums" oninput="plantillaCambio()"></textarea>
     </div>
     <div class="fg">
@@ -4519,6 +4526,8 @@ async function loadAll() {
   if (plCfg && plCfg.value && typeof plCfg.value === 'object') contratoPlantillas = plCfg.value;
   const empCfg = (cfgData || []).find(c => c.key === 'contrato_empresas');
   contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
+  const ppCfg = (cfgData || []).find(c => c.key === 'pago_periodo');
+  pagoPeriodo = { puestos: Object.assign({}, (ppCfg && ppCfg.value && ppCfg.value.puestos && typeof ppCfg.value.puestos === 'object') ? ppCfg.value.puestos : {}) };
   // Las cuentas de Eventos externos ven solas todos los eventos de Externos (2-dic): se pone al día al abrir el panel.
   setTimeout(() => { try { extSincronizar(); } catch (_) {} }, 1500);
   // Los contratos de las P que no lo tienen (4-dic): salen solos; lo que no puede salir queda a la vista.
@@ -11742,7 +11751,7 @@ function puestoCardHTML(p, c) {
   const libres = Math.max(0, p.cupos - usados);
   return `<div class="puesto-card">
     <div class="puesto-info">
-      <div class="puesto-name">${eN(p.nombre)}${p.area ? ` <span class="a-badge ${areaClase(p.area)}">${areaLargo(p.area)}</span>` : ''}${alConfirmarDe(c, p.id) ? ' <span class="a-badge" style="background:#eef2ff;color:#3730a3" title="Un solo contrato por todo el período: sale solo cuando la persona toca ✓ CONFIRMO">Contrato al confirmar</span>' : ''}</div>
+      <div class="puesto-name">${eN(p.nombre)}${p.area ? ` <span class="a-badge ${areaClase(p.area)}">${areaLargo(p.area)}</span>` : ''}${alConfirmarDe(c, p.id) ? ' <span class="a-badge" style="background:#eef2ff;color:#3730a3" title="Un solo contrato por todo el período: sale solo cuando la persona toca ✓ CONFIRMO">Contrato al confirmar</span>' : ''}${esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? ` <span class="a-badge" style="background:#f4f4f5;color:#3f3f46" title="Un solo contrato por el total, con el primer presente">${e(montoTexto(p.remuneracion))} por el período</span>` : ''}</div>
       ${conPartes(c) ? '<div class="puesto-dias">' + e(diasTexto(fechasDePuesto(c, p))) + (p.horario ? ' · ' + e(p.horario) : '') + '</div>' : ''}
       ${p.desc ? `<div class="puesto-desc">${e(p.desc)}</div>` : ''}
     </div>
@@ -12030,9 +12039,9 @@ function openMontos() {
   let h = '';
   if (ps.length) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
     const n = gente(p.id), tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id), cubierto = tp.length && tp.every(x => tgMonto(x.monto) > 0);
-    return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
+    return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : '') + (esPagoPeriodo(p.id) ? ' · por el total del período' : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
   }).join('');
-  if (ts.length) h += '<div class="mt-sec">Turnos de la grilla</div>' + ts.map(r => fila('t', r.clave, r.nombre, r.turnos.length + (r.turnos.length === 1 ? ' día' : ' días') + (r.horario ? ' · ' + r.horario : ''), r.monto,
+  if (ts.length) h += '<div class="mt-sec">Turnos de la grilla</div>' + ts.map(r => fila('t', r.clave, r.nombre, r.turnos.length + (r.turnos.length === 1 ? ' día' : ' días') + (r.horario ? ' · ' + r.horario : '') + (r.turnos.some(x => x.pago === 'periodo') ? ' · por el total del período' : ''), r.monto,
     ' data-puesto="' + e(r.puestoId || '') + '"' + (r.distinto ? ' data-distinto="1"' : ''))).join('');
   document.getElementById('mtCuerpo').innerHTML = h || '<span class="cv-ayuda">' + (parte ? 'No hay puestos de ' + PARTES[parte] + ' todavía.' : 'No hay puestos todavía.') + '</span>';
   mtAvisos();
@@ -12178,7 +12187,7 @@ async function archivarConv(id, val) {
 }
 function toggleArchivar(id) { const c = convs.find(x => x.id === id); if (c) archivarConv(id, !c.archivada); }
 
-function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puCargarExt(null); puBoceto(); showM('mPuesto'); }
+function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puCargarExt(null); puCargarPago(null); puBoceto(); showM('mPuesto'); }
 // Lo de Externos en el formulario del puesto (4-dic): la parte, los días y los datos del mail, con lo del evento escrito.
 let puParteSel = 'servicios', puDiasSel = new Set(), puParteTocada = false;
 function puCargarExt(p) {
@@ -12203,18 +12212,39 @@ document.addEventListener('input', ev => {
   const c = convs.find(x => x.id === currentConvId); if (!c || !conPartes(c)) return;
   puParteSel = /acredit|operador/i.test(ev.target.value) ? 'acreditaciones' : detParte; puPintarExt();
 });
-function puTocarDia(f) { if (puDiasSel.has(f)) puDiasSel.delete(f); else puDiasSel.add(f); puPintarExt(); puBoceto(); }
+function puTocarDia(f) { if (puDiasSel.has(f)) puDiasSel.delete(f); else puDiasSel.add(f); puPintarExt(); puPintarPago(); puBoceto(); }
+// Por jornada o por el total del período (7-dic): en Externos y los servicios fijos, donde el contrato sale con la P.
+let puPagoSel = 'jornada';
+const puConPago = c => !!c && (normArea(c.area) === 'externos' || esFijo(c.area));
+function puCargarPago(p) {
+  const c = convs.find(x => x.id === currentConvId);
+  document.getElementById('puPagoFg').style.display = puConPago(c) ? '' : 'none';
+  puPagoSel = p && esPagoPeriodo(p.id) ? 'periodo' : 'jornada';
+  puPintarPago();
+}
+function puElegirPago(k) { puPagoSel = k === 'periodo' ? 'periodo' : 'jornada'; puPintarPago(); puBoceto(); }
+function puPintarPago() {
+  const c = convs.find(x => x.id === currentConvId), per = puConPago(c) && puPagoSel === 'periodo';
+  document.querySelectorAll('#puPagoFg .pu-parte').forEach(b => b.classList.toggle('on', b.dataset.g === puPagoSel));
+  document.getElementById('puRemuLbl').textContent = per ? 'Remuneración por el total del período' : 'Remuneración por jornada';
+  document.getElementById('puRemu').placeholder = per ? 'Ej: $618.980,53 — lo que cobra por todos los días' : 'Ej: $47.682 — si queda vacío, vale la de la convocatoria';
+  const nota = document.getElementById('puPagoNota'); if (!nota) return;
+  if (!per) { nota.textContent = ''; return; }
+  const dias = (c && conPartes(c) ? [...puDiasSel] : convFechasArr(c || {})).slice().sort();
+  nota.textContent = 'Sale un solo contrato por el total' + (dias.length > 1 ? ', del ' + diaCorto(dias[0]) + ' al ' + diaCorto(dias[dias.length - 1]) : '') + ', con el primer presente. La cláusula Tercera dice el total (se cambia en Modelo de contrato › Pago por período) y la Liquidación lo cuenta una vez.';
+}
 // Contrato al confirmar (22-nov, Externos): había un tilde en el puesto para que el contrato de todo el período
 // saliera con el ✓ CONFIRMO del mail. Desde el 1-dic TODOS los contratos salen por presente (con la P de la
 // planilla o del turno): el tilde se sacó y acá siempre es que no. Los que ya salieron así siguen valiendo.
 function alConfirmarDe() { return false; }
 let puestosConAlConfirmar = false;   // si la base ya tiene la columna (contrato-al-confirmar.sql)
-function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puCargarExt(p); puBoceto(); showM('mPuesto'); }
+function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puCargarExt(p); puCargarPago(p); puBoceto(); showM('mPuesto'); }
 // El boceto del mail de confirmación de este puesto (1-dic): con lo que se está escribiendo.
 function puBoceto() {
   const el = document.getElementById('puBoceto'), c = convs.find(x => x.id === currentConvId); if (!el || !c) return;
   const v = id => (document.getElementById(id) || {}).value || '';
-  const nombre = v('puNombre').trim() || 'el puesto', monto = montoTexto(v('puRemu')) || montoTexto(c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', horario = v('puHorario').trim() || c.horario || '[COMPLETAR HORARIO]';
+  const porPeriodo = puConPago(c) && puPagoSel === 'periodo' && montoTexto(v('puRemu'));
+  const nombre = v('puNombre').trim() || 'el puesto', monto = porPeriodo ? montoTexto(v('puRemu')) + ' por el total del período' : montoTexto(v('puRemu')) || montoTexto(c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', horario = v('puHorario').trim() || c.horario || '[COMPLETAR HORARIO]';
   const ext = conPartes(c), dias = ext ? [...puDiasSel].sort() : convFechasArr(c);
   const fechas = dias.length ? dias.map(f => fmtFecha(f)).join(' y ') : '[FECHA]';
   const arena = c.area === 'movistar_arena';
@@ -12228,6 +12258,9 @@ async function savePuesto() {
   const nom = document.getElementById('puNombre').value.trim(), cupos = parseInt(document.getElementById('puCupos').value); if (!nom) { toast('El nombre es obligatorio'); return; } if (!cupos || cupos < 1) { toast('Los cupos deben ser mayor a 0'); return; }
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const d = { id: editPuestoId || uid(), conv_id: currentConvId, nombre: nom, cupos, area: document.getElementById('puArea').value || null, descripcion: document.getElementById('puDesc').value.trim() || null, remuneracion: montoTexto(document.getElementById('puRemu').value) || null };
+  // Por el total del período (7-dic): el total tiene que estar en el puesto (no vale el de la convocatoria, que es por jornada).
+  const porPeriodo = puConPago(c) && puPagoSel === 'periodo';
+  if (porPeriodo && !d.remuneracion) { toast('Cargá la remuneración por el total del período'); return; }
   // Desde el 1-dic todos los contratos salen por presente: al guardar, el tilde viejo de "contrato al confirmar" se limpia.
   const alConf = false;
   if (puestosConAlConfirmar) d.contrato_al_confirmar = false;
@@ -12247,7 +12280,11 @@ async function savePuesto() {
   else { if (!c.puestos) c.puestos = []; c.puestos.push({ id: d.id, nombre: nom, cupos, area: d.area || '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', horario, alConfirmar: alConf }); }
   if (ext) { const p = c.puestos.find(x => x.id === d.id); if (p) { p.parte = ext.parte; p.fechas = ext.fechas || ''; p.datosMail = ext.datos_mail || {}; } if (PARTES[ext.parte]) detParte = ext.parte; }
   renderPuestos(); renderDetStats(); closeM('mPuesto');
-  try { await sbUpsert('puestos', d); toast(editPuestoId ? 'Puesto actualizado' : 'Puesto agregado'); } catch (_) {}
+  try { await sbUpsert('puestos', d); toast(editPuestoId ? 'Puesto actualizado' : 'Puesto agregado'); } catch (_) { return; }
+  if (puConPago(c) && porPeriodo !== esPagoPeriodo(d.id)) {
+    try { await guardarPagoPeriodo(d.id, porPeriodo); toast(porPeriodo ? nom + ': se paga por el total del período' : nom + ': se paga por jornada'); renderPuestos(); }
+    catch (err) { toast('No se pudo guardar cómo se paga: ' + ((err && err.message) || err)); }
+  }
 }
 
 async function delPuesto(pid) {
@@ -12702,7 +12739,7 @@ let tgFilasExtra = [], tgFilaEdit = null, tgRecien = null;
 // Las filas sin días se guardan en la base (7-dic, Mercedes: «al guardar "Editar convocatoria" se borran las filas de
 // turno que todavía no tienen gente asignada… perdí Operador TM, TT y TN y la de Asistente»): vivían sólo en la memoria
 // de la pantalla y se perdían al recargar. Van en config.turnos_filas: { evento: [filas] }.
-function tgFilaLimpia(f) { return { nombre: String(f.nombre || '').trim(), franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: f.puestoId || '' }; }
+function tgFilaLimpia(f) { return { nombre: String(f.nombre || '').trim(), franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: f.puestoId || '', pago: f.pago === 'periodo' ? 'periodo' : '' }; }
 function tgFilasDesdeCfg(v) {
   const out = []; if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   Object.keys(v).forEach(convId => (Array.isArray(v[convId]) ? v[convId] : []).forEach(f => { if (f && String(f.nombre || '').trim()) out.push(Object.assign({ convId }, tgFilaLimpia(f))); }));
@@ -12754,14 +12791,16 @@ function tgGrilla(c) {
   const ts = tgTurnos(c), dias = [...new Set(ts.map(t => t.fecha))].sort(), filas = [], vistas = new Set();
   ts.filter(t => t.nombre).forEach(t => { const k = tgClave(t); if (vistas.has(k)) return; vistas.add(k);
     const delTurno = ts.filter(x => x.nombre && tgClave(x) === k), hs = [...new Set(delTurno.map(x => x.horario || ''))];
-    filas.push({ clave: k, nombre: t.nombre, franja: t.franja || '', horario: t.horario || '', horarioUnico: hs.length === 1, cupo: t.cupo || '', monto: t.monto == null ? '' : t.monto, puestoId: t.puestoId || '' }); });
+    filas.push({ clave: k, nombre: t.nombre, franja: t.franja || '', horario: t.horario || '', horarioUnico: hs.length === 1, cupo: t.cupo || '', monto: t.monto == null ? '' : t.monto, puestoId: t.puestoId || '', pago: t.pago === 'periodo' ? 'periodo' : '' }); });
   tgFilasExtra.filter(f => f.convId === c.id).forEach(f => { const k = 'n:' + hiNorm(f.nombre); if (vistas.has(k)) return; vistas.add(k); filas.push(Object.assign({}, f, { clave: k, virtual: true, horarioUnico: true })); });
   filas.sort((a, b) => tgRango(a) - tgRango(b) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
   return { dias, filas, celda: (dia, clave) => ts.find(t => t.fecha === dia && t.nombre && tgClave(t) === clave) || null };
 }
 function tgEnTurno(convId, slotId) { return posts.filter(x => x.convId === convId && asignacionesDe(x)[slotId]); }
 function tgActivos(convId, slotId) { return tgEnTurno(convId, slotId).filter(x => asignacionesDe(x)[slotId] !== 'rechazado'); }
-const tgMonto = v => { const t = String(v == null ? '' : v).trim(); const n = Number(/,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/[.,](?=\d{3}(\D|$))/g, '').replace(/[^\d.]/g, '')); return n > 0 ? n : 0; };
+// El monto de un turno (7-dic: con montoANumero, la de toda la plataforma; antes "$618.980,53", con centavos y el
+// signo, daba 0 y la Liquidación de turnos lo contaba sin monto).
+const tgMonto = v => { const n = montoANumero(v); return n > 0 ? n : 0; };
 const tgPlata = n => '$' + montoFormateado(n);
 const tgIsoMas = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDe(d); };
 const tgDiasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
@@ -12954,7 +12993,7 @@ function tgGrillaHTML(c) {
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
   const cab = '<div></div>' + g.dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEtapaHTML(c, d) + '<span class="tg-sd-mas">+ showday</span>'}</button>`).join('');
-  const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span><span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
+  const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span>${f.pago === 'periodo' && tgMonto(f.monto) ? '<span class="tg-rh-h" title="Un solo contrato por el total, con el primer presente">' + e(tgPlata(tgMonto(f.monto))) + ' por el período</span>' : ''}<span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
     const ORD = { confirmado: 0, avisado: 1, propuesto: 2 };
@@ -13069,7 +13108,7 @@ async function tgCrearCelda(dia, clave) {
   // Si mientras tanto otra persona ya cargó ese día de esa fila, queda el suyo.
   if (tgTurnos(c).some(t => t.fecha === dia && t.nombre && tgClave(t) === clave)) { renderTurnosAcr(); return; }
   const ts = tgTurnos(c), viejo = ts.find(t => t.fecha === dia && !t.nombre);
-  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId) };
+  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId), pago: f.pago === 'periodo' ? 'periodo' : '' };
   const nuevos = viejo ? ts.map(t => t.id === viejo.id ? Object.assign({}, t, datos) : t) : ts.concat([Object.assign({ id: uid(), fecha: dia }, datos)]);
   try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
   renderTurnosAcr();
@@ -13173,7 +13212,7 @@ async function tgQuitarCelda(slotId) {
   if (!(await tgBorrarTurnos(c, [slotId], (t.nombre || 'este turno') + ' del ' + tgDia(t.fecha)))) return;
   // Si era el único día de esa fila, la fila queda (vacía) para volver a cargarla.
   if (fila && !tgTurnos(c).some(x => x.nombre && tgClave(x) === k) && !tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === k)) {
-    tgFilasExtra.push({ convId: c.id, nombre: fila.nombre, franja: fila.franja, horario: fila.horario, cupo: fila.cupo, monto: fila.monto, puestoId: fila.puestoId });
+    tgFilasExtra.push({ convId: c.id, nombre: fila.nombre, franja: fila.franja, horario: fila.horario, cupo: fila.cupo, monto: fila.monto, puestoId: fila.puestoId, pago: fila.pago || '' });
     tgGuardarFilas(c.id);
   }
   renderTurnosAcr();
@@ -13238,7 +13277,9 @@ function tgFila(ev, clave) {
       <label class="tg-cpo">Franja<select class="fi" id="tgfFra">${[''].concat(TG_FRANJAS).map(x => `<option value="${x}"${x === ((f && f.franja) || '') ? ' selected' : ''}>${x || '—'}</option>`).join('')}</select></label></div>
     <div class="tg-dos"><label class="tg-cpo">Horario${f && !f.virtual ? ' de todos los días' : ''}<input class="fi" id="tgfHor" value="${f && f.horarioUnico ? val('horario', '') : ''}" placeholder="${f && !f.horarioUnico ? 'Cada día tiene el suyo' : '08:00 a 17:00'}"></label>
       <label class="tg-cpo">Cupo por día<input class="fi" id="tgfCupo" type="number" min="1" value="${val('cupo', 1) || 1}"></label></div>
-    <div class="tg-dos"><label class="tg-cpo">Monto por jornada<input class="fi" id="tgfMonto" inputmode="decimal" value="${val('monto', '')}" placeholder="Según tarifario"></label>
+    <div class="tg-dos"><label class="tg-cpo" id="tgfMontoLbl">${f && f.pago === 'periodo' ? 'Monto por el total del período' : 'Monto por jornada'}<input class="fi" id="tgfMonto" inputmode="decimal" value="${val('monto', '')}" placeholder="Según tarifario"></label>
+      <label class="tg-cpo">Cómo se paga<select class="fi" id="tgfPago" onchange="document.getElementById('tgfMontoLbl').firstChild.textContent = this.value ? 'Monto por el total del período' : 'Monto por jornada'" title="Por el total del período: un solo contrato por todos los días de la fila, con el primer presente"><option value="">Por jornada</option><option value="periodo"${f && f.pago === 'periodo' ? ' selected' : ''}>Total del período</option></select></label></div>
+    <div class="tg-dos">
       <label class="tg-cpo">Puesto (contrato)<select class="fi" id="tgfPue">${pues.length ? pues.map(p => `<option value="${p.id}"${p.id === tgPuestoDef(c, f && f.puestoId) ? ' selected' : ''}>${e(p.nombre)}</option>`).join('') : '<option value="">—</option>'}</select></label></div>
     ${pues.length ? '' : conPartes(c) ? '<div class="tg-aviso" style="margin:0">Todavía no hay un puesto de Acreditaciones: al asignar a alguien se crea solo "Operador de acreditaciones" (es el que dice el contrato). Los de Servicios no se usan acá.</div>' : '<div class="tg-aviso" style="margin:0">El evento no tiene puestos: creá uno (por ejemplo, "Operador de acreditaciones") para que el contrato diga el puesto.</div>'}
     <div class="tg-acc">${f ? `<button type="button" class="tg-link peligro" onclick="tgFilaSacar()" title="Borrar esta fila con todos sus días">Borrar este turno</button>` : ''}<span style="flex:1"></span>
@@ -13249,24 +13290,25 @@ function tgFila(ev, clave) {
 async function tgFilaGuardar() {
   const c = convs.find(x => x.id === tgConvId), st = tgFilaEdit; if (!c || !st) return;
   const v = id => (document.getElementById(id) || {}).value || '';
-  const nombre = v('tgfNom').trim(), franja = v('tgfFra'), horario = v('tgfHor').trim(), cupo = Math.max(1, Number(v('tgfCupo')) || 1), monto = montoTexto(v('tgfMonto')), puestoId = v('tgfPue');
+  const nombre = v('tgfNom').trim(), franja = v('tgfFra'), horario = v('tgfHor').trim(), cupo = Math.max(1, Number(v('tgfCupo')) || 1), monto = montoTexto(v('tgfMonto')), puestoId = v('tgfPue'), pago = v('tgfPago') === 'periodo' ? 'periodo' : '';
   if (!nombre) { toast('Ponele un nombre al turno (por ejemplo, Operador TM)'); return; }
+  if (pago && !tgMonto(monto)) { toast('Para pagar por el total del período, cargá el monto total en la fila'); return; }
   const k = 'n:' + hiNorm(nombre);
   if (k !== st.clave && tgGrilla(c).filas.some(f => f.clave === k)) { toast('Ya hay un turno con ese nombre'); return; }
   if (st.virtual) {
     const i = tgFilasExtra.findIndex(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave);
-    const fila = { convId: c.id, nombre, franja, horario: horario || (i >= 0 ? tgFilasExtra[i].horario : ''), cupo, monto, puestoId };
+    const fila = { convId: c.id, nombre, franja, horario: horario || (i >= 0 ? tgFilasExtra[i].horario : ''), cupo, monto, puestoId, pago };
     if (i >= 0) tgFilasExtra[i] = fila; else tgFilasExtra.push(fila);
     await tgGuardarFilas(c.id);
   } else {
     await tgTurnosAlDia(c);
     const antesDe = {}; if (horario) tgTurnos(c).forEach(t => { if (t.nombre && tgClave(t) === st.clave && (t.horario || '') !== horario) antesDe[t.id] = t.horario || ''; });
-    const nuevos = tgTurnos(c).map(t => t.nombre && tgClave(t) === st.clave ? Object.assign({}, t, { nombre, franja, cupo, monto, puestoId }, horario ? { horario } : {}) : t);
+    const nuevos = tgTurnos(c).map(t => t.nombre && tgClave(t) === st.clave ? Object.assign({}, t, { nombre, franja, cupo, monto, puestoId, pago }, horario ? { horario } : {}) : t);
     try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
     if (Object.keys(antesDe).length) setTimeout(() => tgPreguntarHorario(c, antesDe), 50);
     // Si era una de las filas que arrancaron vacías, cambia con ella (si no, volvería a aparecer con el nombre viejo).
     const eraVacia = tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave);
-    tgFilasExtra = tgFilasExtra.map(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave ? Object.assign({}, f, { nombre, franja, cupo, monto, puestoId }, horario ? { horario } : {}) : f);
+    tgFilasExtra = tgFilasExtra.map(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave ? Object.assign({}, f, { nombre, franja, cupo, monto, puestoId, pago }, horario ? { horario } : {}) : f);
     if (eraVacia) tgGuardarFilas(c.id);
   }
   tgFilaEdit = null; tgCerrarPop(); renderTurnosAcr();
@@ -13570,7 +13612,8 @@ async function tgQuitar(x, slotId) {
   const a = Object.assign({}, asignacionesDe(x)); delete a[slotId];
   const pr = Object.assign({}, presentesDe(x)), teniaP = pr[slotId] === 'presente'; delete pr[slotId];
   try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
-  if (teniaP || contratos.some(z => z.postulacion_id === x.id && z.turno_id === slotId && z.estado !== 'anulado')) await tgContrato(x, slotId);
+  const cq = convs.find(z => z.id === x.convId);
+  if (teniaP || tgContratoDe(x, cq && tgSlot(cq, slotId))) await tgContrato(x, slotId);
   if (tgRecien && tgRecien.post === x.id && tgRecien.slot === slotId) tgRecien = null;
   return true;
 }
@@ -13598,7 +13641,9 @@ function tgPresentismoHTML(c) {
   const filas = [];
   delDia.forEach(t => tgActivos(c.id, t.id).sort((a, b) => tgApNom(tgNombreDe(a)).localeCompare(tgApNom(tgNombreDe(b)), 'es')).forEach(x => filas.push({ x, t })));
   const pill = (x, t) => {
-    const k = contratos.find(z => z.postulacion_id === x.id && z.turno_id === t.id && z.estado !== 'anulado'), err = tgErrores[x.id + '|' + t.id];
+    const k = tgContratoDe(x, t), err = tgErrores[x.id + '|' + t.id];
+    // El del total del período (7-dic) es uno solo para todos sus días: se ve en cada día de la fila.
+    if (k && esContratoPeriodo(k)) return { firmado: '<span class="tg-pill os">Contrato del período firmado</span>', visto: '<span class="tg-pill">Contrato del período abierto, sin firmar</span>', enviado: '<span class="tg-pill">Contrato del período enviado</span>' }[k.estado] || '<span class="tg-pill">Contrato del período saliendo (Hotmail, por Google)</span>';
     if (k) return { firmado: '<span class="tg-pill os">Contrato firmado</span>', visto: '<span class="tg-pill">Contrato abierto, sin firmar</span>', enviado: '<span class="tg-pill">Contrato de la jornada enviado</span>' }[k.estado] || '<span class="tg-pill">Contrato saliendo (Hotmail, por Google)</span>';
     if (err) return '<span class="tg-pill warn">' + e(err) + '</span>';
     return presentesDe(x)[t.id] === 'presente' ? '<span class="tg-pill">Saliendo…</span>' : '';
@@ -13638,13 +13683,14 @@ async function tgContrato(x, slotId, callado) {
     d = await r.json().catch(() => ({})); if (!r.ok && !d.error) d.error = 'El servidor contestó ' + r.status;
   } catch (err) { d = { error: err.message }; }
   const k = x.id + '|' + slotId, quien = tgNombreCorto(x);
-  const msj = d.error === 'sin_monto' ? (grilla ? 'Sin monto: cargalo tocando el nombre del turno' : 'Sin monto: cargá la Remuneración por jornada del puesto') : d.ya === 'planilla' ? '' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? 'Ya lo había firmado' : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
+  const msj = d.error === 'sin_monto' ? (grilla ? 'Sin monto: cargalo tocando el nombre del turno' : 'Sin monto: cargá la Remuneración por jornada del puesto') : d.ya === 'planilla' ? '' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)'
+    : d.error === 'sin_tercera' ? 'El modelo de contrato no tiene la cláusula «Tercera:» para cambiarla por la del total' : d.error === 'sin_dias' ? 'El período no tiene días: cargalos en el puesto o en la fila' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? (d.periodo ? 'Ya había firmado el del período' : 'Ya lo había firmado') : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
   if (msj) tgErrores[k] = msj; else delete tgErrores[k];
   await tgRefrescarContratos(x.id);
   if (callado) return d;
-  if (d.enviado) toast('Contrato de la jornada enviado a ' + quien);
-  else if (d.porGoogle) toast('Contrato de ' + quien + ': sale por Google (Hotmail/Outlook) en unos minutos');
-  else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien);
+  if (d.enviado) toast((d.periodo ? 'Contrato del período (por el total) enviado a ' : 'Contrato de la jornada enviado a ') + quien);
+  else if (d.porGoogle) toast('Contrato ' + (d.periodo ? 'del período ' : '') + 'de ' + quien + ': sale por Google (Hotmail/Outlook) en unos minutos');
+  else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien + (d.periodo ? ' (no le queda ningún presente en el período)' : ''));
   else if (msj) toast(quien + ': ' + msj);
   return d;
 }
@@ -13710,9 +13756,13 @@ function liqServFilas(c) {
     const pu = (c.puestos || []).find(p => p.id === x.puestoId), dias = [...new Set(Object.entries(presentesDe(x)).filter(([, v]) => v === 'presente').map(([k]) => liqServFechaDe(c, k)).filter(Boolean))].sort();
     const ex = extrasDe(c.id, x.id);
     if (!dias.length && !ex.lista.length) return;
-    const porDia = montoANumero(remuneracionDe(c, x.puestoId)), hs = horasDeHorario((pu && pu.horario) || c.horario), valorHora = porDia && hs ? Math.round(porDia / hs) : 0;
-    const pers = personaPorId(x.personaId), sub = porDia * dias.length, extraH = Math.round(ex.horas * valorHora);
-    out.push({ x, cuil: (pers && pers.cuit) || x.cuit || '', apNom: tgNombreCorto(x), puesto: (pu && pu.nombre) || 'Sin puesto', dias, porDia, sub, hs, valorHora, horas: ex.horas, extraH, ajuste: ex.monto, total: sub + extraH + ex.monto, coms: ex.lista, sinMonto: !porDia && dias.length > 0, sinHora: ex.horas > 0 && !valorHora, ct: liqServContratos(x, dias, porDia) });
+    const porDia = montoANumero(remuneracionDe(c, x.puestoId)), hs = horasDeHorario((pu && pu.horario) || c.horario);
+    // Por el total del período (7-dic): el total una vez (con algún presente); la hora extra, el total dividido los días
+    // del período y las horas de su horario.
+    const periodo = !!(pu && esPagoPeriodo(pu.id) && montoANumero(pu.remuneracion) > 0), diasPer = periodo ? Math.max(1, fechasDePuesto(c, pu).length) : 1;
+    const valorHora = porDia && hs ? Math.round(porDia / diasPer / hs) : 0;
+    const pers = personaPorId(x.personaId), sub = periodo ? (dias.length ? porDia : 0) : porDia * dias.length, extraH = Math.round(ex.horas * valorHora);
+    out.push({ x, cuil: (pers && pers.cuit) || x.cuit || '', apNom: tgNombreCorto(x), puesto: (pu && pu.nombre) || 'Sin puesto', dias, porDia, periodo, sub, hs, valorHora, horas: ex.horas, extraH, ajuste: ex.monto, total: sub + extraH + ex.monto, coms: ex.lista, sinMonto: !porDia && dias.length > 0, sinHora: ex.horas > 0 && !valorHora, ct: liqServContratos(x, dias, porDia, periodo ? 'periodo:' + pu.id : null) });
   });
   return out.sort((a, b) => a.puesto.localeCompare(b.puesto, 'es') || a.apNom.localeCompare(b.apNom, 'es'));
 }
@@ -13728,8 +13778,14 @@ async function openLiqServicios(c) {
   renderLiqServicios();
 }
 // Los contratos de una persona en el evento: cuántos de sus días tienen, cuántos firmó y los que dicen otro monto.
-function liqServContratos(x, dias, porDia) {
+function liqServContratos(x, dias, porDia, clavePeriodo) {
   if (!Array.isArray(liqContratos)) return null;
+  // El del total del período cubre todos sus días (su fecha es la del primero).
+  if (clavePeriodo) {
+    const kp = liqContratos.filter(k => (k.postulacion_id ? k.postulacion_id === x.id : (x.personaId && k.persona_id === x.personaId)) && k.turno_id === clavePeriodo);
+    return { periodo: true, con: kp.length ? dias.length : 0, firmados: kp.filter(k => k.estado === 'firmado').length, faltan: kp.length || !dias.length ? [] : dias,
+      otroMonto: porDia ? kp.filter(k => { const m = montoANumero(k.monto_numero); return m && Math.abs(m - porDia) >= 1; }) : [] };
+  }
   const ks = liqContratos.filter(k => (k.postulacion_id ? k.postulacion_id === x.id : (x.personaId && k.persona_id === x.personaId)) && dias.includes(k.fecha_show));
   return { con: dias.filter(f => ks.some(k => k.fecha_show === f)).length, firmados: ks.filter(k => k.estado === 'firmado').length,
     faltan: dias.filter(f => !ks.some(k => k.fecha_show === f)), otroMonto: porDia ? ks.filter(k => { const m = montoANumero(k.monto_numero); return m && Math.abs(m - porDia) >= 1; }) : [] };
@@ -13740,10 +13796,10 @@ function renderLiqServicios() {
   const sinSql = appComs[c.id] === null;
   const ayuda = `<div class="liq-ayuda">Cada día con presente vale lo que cobra su puesto (si el puesto no tiene monto, el del evento). Las horas extra salen de los comentarios de liquidación de la app y de los ajustes que cargues acá, al valor de la hora de su jornada (el monto dividido las horas de su horario).${filas.some(r => r.sinMonto) ? ' <b>*</b> Algún puesto no tiene monto: cargalo en «Montos».' : ''}${sinSql ? ' <b>Para ver las horas extra y cargar ajustes falta correr pedidos-mercedes-6dic.sql.</b>' : ''}</div>`;
   if (!filas.length) { document.getElementById('liqBody').innerHTML = ayuda + '<div class="empty">Todavía no hay presentes en Servicios.</div>'; return; }
-  const ctHTML = r => !r.ct ? '<span class="tg-gris">—</span>' : r.ct.con + ' de ' + r.dias.length + (r.ct.firmados ? '<div class="tg-gris">' + r.ct.firmados + (r.ct.firmados === 1 ? ' firmado' : ' firmados') + '</div>' : '')
-    + (r.ct.faltan.length ? '<div class="liq-warn">Sin contrato: ' + e(r.ct.faltan.map(diaCorto).join(', ')) + '</div>' : '')
+  const ctHTML = r => !r.ct ? '<span class="tg-gris">—</span>' : (r.ct.periodo ? (r.ct.con ? 'Del período' : '') : r.ct.con + ' de ' + r.dias.length) + (r.ct.firmados ? '<div class="tg-gris">' + (r.ct.periodo ? 'firmado' : r.ct.firmados + (r.ct.firmados === 1 ? ' firmado' : ' firmados')) + '</div>' : '')
+    + (r.ct.faltan.length ? '<div class="liq-warn">' + (r.ct.periodo ? 'Sin el contrato del período' : 'Sin contrato: ' + e(r.ct.faltan.map(diaCorto).join(', '))) + '</div>' : '')
     + (r.ct.otroMonto.length ? '<div class="liq-warn">El contrato dice ' + [...new Set(r.ct.otroMonto.map(k => tgPlata(montoANumero(k.monto_numero))))].join(', ') + '</div>' : '');
-  const fila = r => `<tr><td><b>${e(r.apNom)}</b><div class="tg-gris">${e(tgCuil(r.cuil))}</div></td><td>${e(r.puesto)}</td><td><b>${r.dias.length}</b><div class="tg-gris">${e(r.dias.map(f => diaCorto(f)).join(', '))}</div></td><td>${r.porDia ? tgPlata(r.porDia) : '<span class="tg-gris">*</span>'}</td><td>${tgPlata(r.sub)}</td>
+  const fila = r => `<tr><td><b>${e(r.apNom)}</b><div class="tg-gris">${e(tgCuil(r.cuil))}</div></td><td>${e(r.puesto)}</td><td><b>${r.dias.length}</b><div class="tg-gris">${e(r.dias.map(f => diaCorto(f)).join(', '))}</div></td><td>${r.porDia ? tgPlata(r.porDia) + (r.periodo ? '<div class="tg-gris">total del período</div>' : '') : '<span class="tg-gris">*</span>'}</td><td>${tgPlata(r.sub)}</td>
       <td>${r.horas ? horasTxt(r.horas) + ' h' + (r.valorHora ? '<div class="tg-gris">' + tgPlata(r.extraH) + '</div>' : '<div class="tg-gris" title="Sin el horario del puesto o sin monto no se puede calcular la hora">sin valor hora</div>') : ''}${r.ajuste ? '<div>' + (r.ajuste < 0 ? '−' : '+') + tgPlata(Math.abs(r.ajuste)) + '</div>' : ''}</td>
       <td><b>${tgPlata(r.total)}</b></td>
       <td>${ctHTML(r)}</td>
@@ -13794,7 +13850,8 @@ async function liqServHojas(c) {
   filas.forEach(r => {
     negritas.push(hoja.length);
     hoja.push([String(r.cuil || '').replace(/\D/g, ''), r.apNom.replace(',', ''), cbuDe(r), 'Eventos externos · Servicios', cuando, r.dias.length, r.horas || '', r.total, '', '', '', '', '']);
-    r.dias.forEach(f => hoja.push(['', '', '', '', '', '', '', '', fechaDMA(f), show, r.puesto, r.porDia || '', '']));
+    // Por el total del período (7-dic): el total en el primer día, los demás en $0, con la aclaración.
+    r.dias.forEach((f, i) => hoja.push(['', '', '', '', '', '', '', '', fechaDMA(f), show, r.puesto, r.periodo ? (i ? 0 : r.porDia) : (r.porDia || ''), r.periodo && !i ? 'Pago por el total del período' : '']));
     if (r.horas) hoja.push(['', '', '', '', '', '', '', '', '', show, 'Horas extra (' + horasTxt(r.horas) + ' h' + (r.valorHora ? ' × ' + tgPlata(r.valorHora) : '') + ')', r.extraH || '', '']);
     r.coms.forEach(k => { if (k.monto) hoja.push(['', '', '', '', '', '', '', '', '', show, 'Ajuste', Number(k.monto), comTexto(k)]); else hoja.push(['', '', '', '', '', '', '', '', '', '', '', '', comTexto(k)]); });
   });
@@ -13883,7 +13940,7 @@ async function adExcelElementos() {
 // de turnos la tienen en Turnos › Liquidación (por turno y presente): ahí se va directo.
 let liqConvId = null, liqContratos = [], liqModo = 'evento', liqQ = '';
 const LIQ_ESTADOS = { pendiente: 'Sin enviar', enviado: 'Enviado', visto: 'Lo abrió', firmado: 'Firmado' };
-const LIQ_COLS = 'id,conv_id,persona_id,postulacion_id,puesto_id,nombre,cuil,puesto,estado,fecha_show,origen,monto_numero,fecha_firma';
+const LIQ_COLS = 'id,conv_id,persona_id,postulacion_id,puesto_id,nombre,cuil,puesto,estado,fecha_show,origen,monto_numero,fecha_firma,turno_id';
 const LIQ_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 // La quincena de una fecha ("2026-11-2"), su rango y su texto ("2da quincena de Noviembre").
 const liqQDe = f => f.slice(0, 7) + '-' + (Number(f.slice(8, 10)) <= 15 ? '1' : '2');
@@ -13991,10 +14048,17 @@ function tgLiqFilas(c) {
   posts.filter(x => x.convId === c.id).forEach(x => ts.forEach(t => {
     const est = asignacionesDe(x)[t.id], pr = presentesDe(x)[t.id]; if ((!est || est === 'rechazado') && pr !== 'presente') return;
     const pers = personaPorId(x.personaId), k = docNucleo((pers && pers.cuit) || x.cuit) || x.personaId || x.id;
-    const r = porPersona.get(k) || { cuil: (pers && pers.cuit) || x.cuit || '', nombre: tgNombreDe(x), apNom: tgNombreCorto(x), jornadas: 0, presentes: 0, total: 0, sinMonto: false, detalle: [] };
+    const r = porPersona.get(k) || { cuil: (pers && pers.cuit) || x.cuit || '', nombre: tgNombreDe(x), apNom: tgNombreCorto(x), jornadas: 0, presentes: 0, total: 0, sinMonto: false, detalle: [], periodos: new Set() };
     r.jornadas++;
-    if (pr === 'presente') { r.presentes++; const m = tgMonto(t.monto); r.total += m; if (!m) r.sinMonto = true; }
-    r.detalle.push({ x, t, est, pr });
+    const pg = tgPagoDe(c, t);
+    let monto = 0;
+    if (pr === 'presente') {
+      r.presentes++;
+      // Por el total del período (7-dic): el total una sola vez por fila, en su primer presente; los otros días, $0.
+      if (pg.periodo) { const kp = tgClave(t); if (!r.periodos.has(kp)) { r.periodos.add(kp); monto = pg.monto; r.total += monto; } }
+      else { monto = tgMonto(t.monto); r.total += monto; if (!monto) r.sinMonto = true; }
+    }
+    r.detalle.push({ x, t, est, pr, monto, periodo: pg.periodo });
     porPersona.set(k, r);
   }));
   return [...porPersona.values()].sort((a, b) => a.apNom.localeCompare(b.apNom, 'es'));
@@ -14006,7 +14070,7 @@ function tgLiqComsHTML(c) {
   return '<div class="tg-liq-coms"><b>Comentarios de liquidación desde la app</b>' + l.map(k => { const x = k.post_id ? posts.find(p => p.id === k.post_id) : null; return '<div>' + e(adSlotTexto(c, k.slot)) + ' · <b>' + e(x ? tgNombreCorto(x) : 'Todo el turno') + '</b>: ' + e(comTexto(k)) + '</div>'; }).join('') + '</div>';
 }
 function tgLiquidacionHTML(c) {
-  const filas = tgLiqFilas(c), sinTarifa = !tgTurnos(c).some(t => tgMonto(t.monto));
+  const filas = tgLiqFilas(c), sinTarifa = !tgTurnos(c).some(t => tgPagoDe(c, t).monto);
   const total = filas.reduce((s, r) => s + r.total, 0);
   const tot = r => sinTarifa ? '<span class="tg-gris">Según tarifario</span>' : tgPlata(r.total) + (r.sinMonto ? ' <span class="tg-gris" title="Algún turno presente no tiene monto">*</span>' : '');
   return `${filas.length ? `<table class="tg-tabla liq"><tr><th>Apellido y nombre</th><th>CUIL</th><th>Jornadas</th><th>Presentes</th><th>Total</th></tr>
@@ -14025,8 +14089,8 @@ async function tgHojasLiq(c) {
   const resumen = [['cuil', 'apellido y nombre', 'cbu', 'jornadas', 'presentes', 'total']].concat(filas.map(r => [tgCuil(r.cuil), r.apNom, cbuDe(r), r.jornadas, r.presentes, r.total]));
   resumen.push(['', 'Total', '', filas.reduce((s, r) => s + r.jornadas, 0), filas.reduce((s, r) => s + r.presentes, 0), filas.reduce((s, r) => s + r.total, 0)]);
   const detalle = [['cuil', 'apellido y nombre', 'cbu', 'lugar', 'fecha', 'turno', 'horario', 'puesto', 'turno asignado', 'asistencia', 'monto']];
-  filas.forEach(r => r.detalle.forEach(({ x, t, est, pr }) => detalle.push([tgCuil(r.cuil), r.apNom, cbuDe(r), c.venue || '', t.fecha, t.nombre || '', t.horario || '',
-    ((c.puestos || []).find(p => p.id === (t.puestoId || x.puestoId)) || {}).nombre || '', TG_ESTADOS[est] || '—', rotulo[pr] || 'Sin marcar', pr === 'presente' ? (tgMonto(t.monto) || '') : ''])));
+  filas.forEach(r => r.detalle.forEach(({ x, t, est, pr, monto, periodo }) => detalle.push([tgCuil(r.cuil), r.apNom, cbuDe(r), c.venue || '', t.fecha, (t.nombre || '') + (periodo ? ' (por el total del período)' : ''), t.horario || '',
+    ((c.puestos || []).find(p => p.id === (t.puestoId || x.puestoId)) || {}).nombre || '', TG_ESTADOS[est] || '—', rotulo[pr] || 'Sin marcar', pr === 'presente' ? (monto || (periodo ? 0 : '')) : ''])));
   return { archivo: 'liquidacion-' + String(c.nombre || 'evento').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.xlsx', hojas: [{ nombre: 'Resumen', filas: resumen }, { nombre: 'Detalle por turno', filas: detalle }], filas };
 }
 async function tgCambiarLiqPara() {
@@ -15931,7 +15995,7 @@ function prepMailTemplate(area) {
   } else {
     document.getElementById('mailSubject').value = `Confirmación - ${convNombre}`;
     document.getElementById('mailFHorario').value = horarioMail || '[COMPLETAR HORARIO]';
-    document.getElementById('mailFMonto').value = montoMail || '[COMPLETAR REMUNERACIÓN]';
+    document.getElementById('mailFMonto').value = (puestoDeMail && montoMailDe(conv, puestoDeMail.id)) || montoMail || '[COMPLETAR REMUNERACIÓN]';
     document.getElementById('mailFVenue').value = conv?.venue || '[COMPLETAR VENUE]';
     document.getElementById('mailFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
     mailExtraCtx = null;
@@ -16246,6 +16310,11 @@ function remuneracionDe(conv, puestoId) {
   const p = (conv?.puestos || []).find(x => x.id === puestoId);
   return montoTexto((p && p.remuneracion) || (conv && conv.remuneracion) || '');
 }
+// Para el mail de confirmación (7-dic): si el puesto se paga por el total del período, lo dice al lado del monto.
+function montoMailDe(conv, puestoId) {
+  const p = (conv?.puestos || []).find(x => x.id === puestoId), m = remuneracionDe(conv, puestoId);
+  return m && p && esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? m + ' por el total del período' : m;
+}
 // ¿Esta postulación ya tiene contrato en la convocatoria? (uno anulado no cuenta)
 function tieneContrato(post) {
   return (contratos || []).some(ct => ct.conv_id === post.convId && !ct.solo_documentos && !/anulad|borrad/.test(String(ct.estado || ''))
@@ -16335,7 +16404,7 @@ function prepBulkTemplate(area) {
   } else {
     document.getElementById('bmSubject').value = `Confirmación - ${convNombre}`;
     document.getElementById('bmFHorario').value = (!bmModoConv && puestoObj && puestoObj.horario) || conv?.horario || '[COMPLETAR HORARIO]';
-    document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (remuneracionDe(conv, currentPuestoId) || conv?.remuneracion || '[COMPLETAR REMUNERACIÓN]');
+    document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (montoMailDe(conv, currentPuestoId) || conv?.remuneracion || '[COMPLETAR REMUNERACIÓN]');
     document.getElementById('bmFVenue').value = conv?.venue || '[COMPLETAR VENUE]';
     document.getElementById('bmFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
     bmExtraCtx = null;
@@ -16411,7 +16480,7 @@ async function sendBulkMail() {
     const puestoDeR = (conv?.puestos || []).find(x => x.id === r.puestoId);
     let body = bodyTpl.replace(/\{nombre\}/g, r.nombre || '')
       .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
-      .replace(/\{monto\}/g, remuneracionDe(conv, r.puestoId) || v('bmFMonto'));
+      .replace(/\{monto\}/g, montoMailDe(conv, r.puestoId) || v('bmFMonto'));
     if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
       const md = mailDatosPuesto(conv, r.puestoId);
       body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
@@ -16656,6 +16725,9 @@ Séptima: LIVE ENTERTAINMENT GROUP prohíbe estrictamente cualquier forma de aco
 NO se pueden sacar fotos ni generar contenido en/con/durante la convocatoria ni lugar de trabajo.
 
 En expresión de conformidad y previa lectura de ratificación de las partes firman el presente ejemplar el día {{fecha_firma_doc}} de {{anio}}.`;
+// La Tercera de los contratos por el total del período (7-dic), la de siempre: la misma que TERCERA_PERIODO de
+// api/contrato-al-confirmar.js (cambiar juntas). Se cambia en Modelo de contrato › Pago por período.
+const TERCERA_PERIODO = 'Tercera: El trabajador percibirá por la totalidad de dicho período una remuneración neta TOTAL de {{monto_letras}} (${{monto_numero}}) por todo concepto.';
 // La empresa de cada evento (30-nov, Mercedes: "los eventos de externos salen por SBS, pero uno de Pegsa sale por LEG"):
 // config.contrato_empresas { id del evento: 'leg' }; sin marca, SBS. La leen también los que arman contratos en el
 // servidor (contrato al confirmar, turnos y la planilla de presentes).
@@ -16674,6 +16746,39 @@ async function guardarEmpresaContrato(convId, emp) {
   if (r.error) throw r.error;
   contratoEmpresas = mapa;
 }
+// ── Pago por el total del período (7-dic, Mercedes: «agregar la opción de cargar el valor por el período COMPLETO
+// además de por jornada»: los eventuales del corporativo, coordinadores, asistentes de acreditaciones). En el puesto
+// (config.pago_periodo { puestos: { id: true } }) o en una fila de la grilla con su monto (turno.pago = 'periodo'). Sale
+// UN contrato por el total, del primero al último día, con la primera P, y la Tercera dice el total (Modelo de contrato
+// › Pago por período). Lo arma api/contrato-al-confirmar.js; la Liquidación cuenta el total una vez.
+let pagoPeriodo = { puestos: {} };
+const esPagoPeriodo = pid => !!(pid && pagoPeriodo.puestos && pagoPeriodo.puestos[pid]);
+async function guardarPagoPeriodo(pid, si) {
+  const { data, error } = await sb.from('config').select('value').eq('key', 'pago_periodo').maybeSingle();
+  if (error) throw error;
+  const v = (data && data.value && typeof data.value === 'object') ? Object.assign({}, data.value) : {};
+  const puestos = Object.assign({}, (v.puestos && typeof v.puestos === 'object') ? v.puestos : {});
+  if (si) puestos[pid] = true; else delete puestos[pid];
+  const r = await sb.from('config').upsert({ key: 'pago_periodo', value: Object.assign(v, { puestos }), updated_at: new Date().toISOString() });
+  if (r.error) throw r.error;
+  pagoPeriodo = { puestos };
+}
+// El monto de un turno de la grilla y si es por el total del período: el suyo (con su selector) o, sin monto propio, el
+// de su puesto si el puesto es por período. Sin monto propio y con el puesto por jornada, 0 (como antes: «según tarifario»).
+function tgPagoDe(c, t) {
+  if (!t) return { monto: 0, periodo: false };
+  const propio = tgMonto(t.monto);
+  if (propio) return { monto: propio, periodo: t.pago === 'periodo' };
+  const pu = ((c && c.puestos) || []).find(p => p.id === t.puestoId);
+  return pu && esPagoPeriodo(pu.id) && tgMonto(pu.remuneracion) ? { monto: tgMonto(pu.remuneracion), periodo: true } : { monto: 0, periodo: false };
+}
+// El contrato de esa persona en ese turno: el de la jornada o el del total del período (de la fila o de su puesto).
+function tgContratoDe(x, t) {
+  if (!x || !t) return null;
+  const claves = [t.id, t.nombre ? 'periodo:' + hiNorm(t.nombre) : '', !t.nombre && x.puestoId ? 'periodo:' + x.puestoId : ''].filter(Boolean);
+  return contratos.find(z => z.postulacion_id === x.id && claves.includes(z.turno_id) && z.estado !== 'anulado') || null;
+}
+const esContratoPeriodo = k => !!k && String(k.turno_id || '').startsWith('periodo:');
 // Cambiarla desde el panel (el evento o la barra de Presentismo): se avisa si todavía no se guardó el modelo de LEG.
 async function cambiarEmpresaContrato(convId, emp) {
   const c = convs.find(x => x.id === convId); if (!c || empresaContrato(c) === emp) return true;
@@ -17212,7 +17317,7 @@ let plPais = 'ar', plBorradores = {};
 
 function openPlantilla() {
   const guardadas = contratoPlantillas;
-  plBorradores = { ar: String(guardadas.ar || CONTRATO_TEMPLATE), leg: String(guardadas.leg || CONTRATO_TEMPLATE_LEG), espana: String(guardadas.espana || '') };
+  plBorradores = { ar: String(guardadas.ar || CONTRATO_TEMPLATE), leg: String(guardadas.leg || CONTRATO_TEMPLATE_LEG), espana: String(guardadas.espana || ''), tercera_periodo: String(guardadas.tercera_periodo || TERCERA_PERIODO) };
   document.getElementById('plCampos').innerHTML = CONTRATO_CAMPOS.map(([k, ayuda]) =>
     `<button type="button" class="pos-elegir" title="${e(ayuda)}" onclick="insertarCampo('${k}')">{{${k}}}</button>`).join('');
   // Al abrir no hay solapa anterior que guardar: si no, el cuadro todavía vacío pisaba el modelo y se veía en blanco (26-nov).
@@ -17230,6 +17335,10 @@ function setPlantillaPais(pais) {
   document.getElementById('plTabAr').className = 'btn btn-sm ' + (pais === 'ar' ? 'btn-primary' : 'btn-sec');
   document.getElementById('plTabEs').className = 'btn btn-sm ' + (pais === 'espana' ? 'btn-primary' : 'btn-sec');
   document.getElementById('plTabLeg').className = 'btn btn-sm ' + (pais === 'leg' ? 'btn-primary' : 'btn-sec');
+  document.getElementById('plTabPer').className = 'btn btn-sm ' + (pais === 'tercera_periodo' ? 'btn-primary' : 'btn-sec');
+  document.getElementById('plAvisoPer').style.display = pais === 'tercera_periodo' ? 'block' : 'none';
+  document.getElementById('plTextoLbl').textContent = pais === 'tercera_periodo' ? 'Cláusula Tercera · pago por el total del período' : 'Texto del contrato';
+  ta.style.height = pais === 'tercera_periodo' ? '110px' : '300px';
   document.getElementById('plAvisoEs').style.display = (pais === 'espana' && !ta.value.trim()) ? 'block' : 'none';
   document.getElementById('plAvisoLeg').style.display = (pais === 'leg' && !String(contratoPlantillas.leg || '').trim()) ? 'block' : 'none';
   plantillaCambio();
@@ -17251,9 +17360,13 @@ function plantillaCambio() {
   const validos = CONTRATO_CAMPOS.map(c => c[0]);
   const usados = [...new Set((t.match(/\{\{(\w+)\}\}/g) || []).map(x => x.slice(2, -2)))];
   const raros = usados.filter(k => !validos.includes(k));
-  const faltan = ['nombre', 'cuil'].filter(k => !usados.includes(k));
+  const per = plPais === 'tercera_periodo';
+  const faltan = (per ? ['monto_numero'] : ['nombre', 'cuil']).filter(k => !usados.includes(k));
   const av = document.getElementById('plAviso');
-  if (raros.length) {
+  if (per && t.trim() && !/^\s*tercera\s*:/i.test(t)) {
+    av.style.color = '#92400e';
+    av.textContent = '⚠ Empezala con «Tercera:» (si no, se agrega sola al armar el contrato).';
+  } else if (raros.length) {
     av.style.color = 'var(--alerta)';
     av.textContent = '⚠ Esto no existe y va a salir en blanco: ' + raros.map(k => '{{' + k + '}}').join(', ');
   } else if (faltan.length) {
@@ -17261,10 +17374,10 @@ function plantillaCambio() {
     av.textContent = '⚠ Falta poner ' + faltan.map(k => '{{' + k + '}}').join(' y ') + ' en el texto.';
   } else if (!t.trim()) {
     av.style.color = '#9ca3af';
-    av.textContent = 'Sin texto, no se pueden generar contratos de este país.';
+    av.textContent = per ? 'Sin texto, va la de siempre: ' + TERCERA_PERIODO : 'Sin texto, no se pueden generar contratos de este país.';
   } else {
     av.style.color = '#0f6e56';
-    av.textContent = '✓ ' + t.trim().split(/\n\s*\n/).length + ' párrafos · ' + usados.length + ' campos';
+    av.textContent = per ? '✓ ' + usados.length + ' campos · va en lugar de la Tercera de la jornada' : '✓ ' + t.trim().split(/\n\s*\n/).length + ' párrafos · ' + usados.length + ' campos';
   }
 }
 
@@ -17275,7 +17388,10 @@ async function guardarPlantilla() {
   btn.disabled = true; btn.textContent = 'Guardando...';
   try {
     // Con el de LEG (30-nov): si no, guardar el de SBS lo borraba.
+    // Con la Tercera del pago por período (7-dic): sin texto, la de siempre (la arma el servidor).
     const valor = { ar: String(plBorradores.ar || '').trim(), leg: String(plBorradores.leg || '').trim(), espana: String(plBorradores.espana || '').trim() };
+    const tper = String(plBorradores.tercera_periodo || '').trim();
+    if (tper && tper !== TERCERA_PERIODO) valor.tercera_periodo = tper;
     if (!valor.ar) { toast('El modelo argentino no puede quedar vacío'); return; }
     await sb.from('config').upsert({ key: 'contrato_plantilla', value: valor, updated_at: new Date().toISOString() });
     contratoPlantillas = valor;
@@ -18865,7 +18981,7 @@ function mailDatosPuesto(c, pid) {
   const p = ((c && c.puestos) || []).find(x => x.id === pid) || null, dm = (p && p.datosMail) || {}, def = mailDefEvento(c);
   const fs = p ? fechasDePuesto(c, p) : convFechasArr(c);
   return { fecha: fs.length ? fs.map(f => fmtFecha(f)).join(' y ') : '[COMPLETAR FECHA]', horario: (p && p.horario) || (c && c.horario) || '[COMPLETAR HORARIO]',
-    venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: remuneracionDe(c, pid) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
+    venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: montoMailDe(c, pid) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
     pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: dm.vestimenta || def.vestimenta, puesto: p ? p.nombre : '' };
 }
 // Acreditaciones: si lo dice el nombre, un turno o un puesto (operador, acreditación), o si tiene la grilla de Turnos.

@@ -1364,7 +1364,9 @@ function svPintarContratos() {
       const sec = svCtGrupo(p) || (SV_APP_EXT ? 'Sin puesto' : 'Sin sector');
       if (!svCtSector && sec !== sector) { sector = sec; filas += '<div class="ct-pend-sector">' + esc(sec) + '</div>'; }
       const [cl, txt] = svEstadoContrato(p);
-      filas += '<div class="person-row" style="cursor:default"><div style="flex:1;min-width:0"><div class="person-name">' + esc(p.nombre || '') + '</div>' + (SV_APP_EXT ? '' : '<div class="person-meta">' + esc(p.puesto || '') + '</div>') + '</div><span class="ct-pend-est ' + cl + '">' + txt + '</span></div>';
+      // El del total del período (7-dic) va en su primer día: se aclara hasta cuándo vale.
+      const per = p.periodo ? '<div class="person-meta">Por el total del período' + (p.fin ? ', hasta el ' + esc(String(p.fin).toLowerCase()) : '') + '</div>' : '';
+      filas += '<div class="person-row" style="cursor:default"><div style="flex:1;min-width:0"><div class="person-name">' + esc(p.nombre || '') + '</div>' + (SV_APP_EXT ? '' : '<div class="person-meta">' + esc(p.puesto || '') + '</div>') + per + '</div><span class="ct-pend-est ' + cl + '">' + txt + '</span></div>';
     });
     return cab + '<div class="persona-lista" style="margin:0">' + filas + '</div>';
   }).join('');
@@ -2166,18 +2168,36 @@ var svCtListo = false;
 async function svCargarCtLista() {
   const convId = currentConvId, r = await svCargarContratos(convId); if (convId !== currentConvId) return;
   svListaCt = {}; svCtListo = !!(r && r.ok);
-  if (r && r.ok) (r.fechas || []).forEach(f => (f.personas || []).forEach(p => { svListaCt[(f.fecha || '') + '|' + svCtClave(p.nombre)] = p; }));
+  if (r && r.ok) (r.fechas || []).forEach(f => (f.personas || []).forEach(p => {
+    svListaCt[(f.fecha || '') + '|' + svCtClave(p.nombre)] = p;
+    // El del total del período (7-dic, pago-periodo.sql) vale para todos sus días: del primero (su fecha) al último.
+    if (p.periodo && /^\d{4}-\d{2}-\d{2}$/.test(String(f.fecha || ''))) svDiasHasta(f.fecha, svIsoDeLarga(p.fin, f.fecha)).forEach(d => { const k = d + '|' + svCtClave(p.nombre); if (!svListaCt[k]) svListaCt[k] = p; });
+  }));
+}
+// "18 DE DICIEMBRE" (como lo dice el contrato) a "2026-12-18", con el año del primer día (o el siguiente si el mes es
+// anterior). Si no se entiende, el primer día. Igual que isoDeLarga de api/correo-google.js.
+function svIsoDeLarga(texto, desde) {
+  const m = String(texto || '').toLowerCase().match(/(\d{1,2})\s+de\s+([a-záéíóú]+)/), mes = m ? SV_MESES.map(x => x.toLowerCase()).indexOf(m[2].replace('setiembre', 'septiembre')) + 1 : 0;
+  if (!m || !mes) return desde;
+  const anio = Number(desde.slice(0, 4)) + (mes < Number(desde.slice(5, 7)) ? 1 : 0);
+  return anio + '-' + String(mes).padStart(2, '0') + '-' + String(Number(m[1])).padStart(2, '0');
+}
+function svDiasHasta(desde, hasta) {
+  const out = []; let d = new Date(desde + 'T12:00:00Z');
+  for (let i = 0; i < 92; i++) { const iso = d.toISOString().slice(0, 10); if (iso > hasta) break; out.push(iso); d = new Date(d.getTime() + 864e5); }
+  return out;
 }
 function svCtDeFila(x, sl) {
   const err = svListaCtErr[listaSlotId + '|' + x.post_id];
   if (err) return '<div class="pl-ct mal">Contrato: ' + esc(err) + '</div>';
   const p = sl && svListaCt[(sl.fecha || '') + '|' + svCtClave(x.nombre)];
   if (!p) return (x.presentes || {})[listaSlotId] === 'presente' && svCtListo ? '<div class="pl-ct mal">Sin contrato todavía <button type="button" class="pl-ct-btn" onclick="svReintentarCt(\'' + esc(x.post_id) + '\')">Mandarlo</button></div>' : '';
-  if (p.estado === 'firmado') return '<div class="pl-ct ok">Contrato firmado</div>';
-  if (p.vence && new Date(p.vence) < new Date()) return '<div class="pl-ct mal">Contrato: venció el link</div>';
-  if (p.estado === 'visto') return '<div class="pl-ct ok">Contrato enviado · lo abrió</div>';
-  if (p.estado === 'pendiente') return '<div class="pl-ct">Contrato: sale en unos minutos</div>';
-  return '<div class="pl-ct ok">Contrato enviado</div>';
+  const del = p.periodo ? 'Contrato del período' : 'Contrato';
+  if (p.estado === 'firmado') return '<div class="pl-ct ok">' + del + ' firmado</div>';
+  if (p.vence && new Date(p.vence) < new Date()) return '<div class="pl-ct mal">' + del + ': venció el link</div>';
+  if (p.estado === 'visto') return '<div class="pl-ct ok">' + del + ' enviado · lo abrió</div>';
+  if (p.estado === 'pendiente') return '<div class="pl-ct">' + del + ': sale en unos minutos</div>';
+  return '<div class="pl-ct ok">' + del + ' enviado</div>';
 }
 function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
@@ -2619,10 +2639,11 @@ async function svContratoTurno(postId, slotId, quien, sinGrilla, enTanda) {
     else if (!r.ok && !d.error) msj = 'no salió (el servidor contestó ' + r.status + '; avisale a RR. HH.)';
     else if (!r.ok && /Falta|No se pudo/.test(String(d.error || ''))) msj = 'no salió: ' + String(d.error).slice(0, 120) + ' (avisale a RR. HH.)';
     if (msj) {}
-    else if (d.enviado) toast('Le salió el contrato de ese día a ' + quien);
-    else if (d.porGoogle) toast('Le sale el contrato de ese día a ' + quien + ' (Hotmail/Outlook: en unos minutos)');
+    else if (d.enviado) toast(d.periodo ? 'Le salió el contrato del período (por el total) a ' + quien : 'Le salió el contrato de ese día a ' + quien);
+    else if (d.porGoogle) toast('Le sale el contrato ' + (d.periodo ? 'del período' : 'de ese día') + ' a ' + quien + ' (Hotmail/Outlook: en unos minutos)');
     else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien);
-    else if (d.firmado) toast(quien + ' ya había firmado el contrato de ese día: queda');
+    else if (d.firmado) toast(quien + ' ya había firmado el contrato ' + (d.periodo ? 'del período' : 'de ese día') + ': queda');
+    else if (d.ya && d.periodo) toast(quien + ' ya tiene el contrato del período');
     else if (d.ya === 'planilla' || d.ya === 'periodo') toast(quien + ' ya tiene el contrato de ese día');
     else if (d.error === 'sin_monto') msj = sinGrilla ? 'no salió, el puesto no tiene monto (avisale a RR. HH.)' : 'no salió, el turno no tiene monto (avisale a RR. HH.)';
     else if (d.error === 'sin_mail') msj = 'no salió, no tiene mail (avisale a RR. HH.)';

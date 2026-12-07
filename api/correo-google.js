@@ -43,6 +43,15 @@ function fechaDe(c) {
   return fs.length === 1 ? fs[0] : '';
 }
 
+// "18 DE DICIEMBRE" (como lo escribe el contrato) a "2026-12-18", con el año del primer día (o el siguiente si el mes
+// es anterior). Si no se entiende, el primer día.
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+export function isoDeLarga(texto, desde) {
+  const m = String(texto || '').toLowerCase().match(/(\d{1,2})\s+de\s+([a-záéíóú]+)/), mes = m ? MESES.indexOf(m[2].replace('setiembre', 'septiembre')) + 1 : 0;
+  if (!m || !mes || !/^\d{4}-\d{2}-\d{2}$/.test(String(desde || ''))) return desde;
+  const anio = Number(desde.slice(0, 4)) + (mes < Number(desde.slice(5, 7)) ? 1 : 0);
+  return anio + '-' + String(mes).padStart(2, '0') + '-' + String(Number(m[1])).padStart(2, '0');
+}
 // El mail de cada pedido: el mismo que hubiera salido por Resend.
 export function mailDelPedido(motivo, meta, c) {
   const area = areaDe(c), link = `${SITIO}/contrato.html?t=${c.token}`, fecha = fechaDe(c);
@@ -53,6 +62,12 @@ export function mailDelPedido(motivo, meta, c) {
   if (c.origen === 'al_confirmar') {
     const fs = String((c.convocatorias && c.convocatorias.fecha) || '').split(',').map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
     const m = armarMailPeriodo({ nombre: c.nombre, desde: fs[0], hasta: fs[fs.length - 1], show, puesto: c.puesto, link, lugar: area === 'externos' ? lugar : 'Movistar Arena' });
+    return { subject: (motivo === 'reenvio' ? 'Reenvío — ' : '') + m.subject, text: m.text, html: m.html, responder: CASILLA[area] };
+  }
+  // Pago por el total del período (7-dic): del primero al último día. El último, del pedido o del texto del contrato.
+  if (String(c.turno_id || '').startsWith('periodo:') && fecha) {
+    const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String((meta && meta.hasta) || '')) ? meta.hasta : isoDeLarga(c.fecha_fin, fecha);
+    const m = armarMailPeriodo({ nombre: c.nombre, desde: fecha, hasta, show, puesto: c.puesto, link, lugar: area === 'externos' ? lugar : 'Movistar Arena', intro: 'Gracias por trabajar con nosotros.' });
     return { subject: (motivo === 'reenvio' ? 'Reenvío — ' : '') + m.subject, text: m.text, html: m.html, responder: CASILLA[area] };
   }
   if (fecha) {
@@ -75,7 +90,7 @@ export default async function handler(req, res) {
   let cuerpo;
   try { cuerpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (_) { return res.status(400).json({ error: 'El pedido no es JSON' }); }
   const hace = dias => encodeURIComponent(new Date(Date.now() - dias * 864e5).toISOString());
-  const colsC = 'id,nombre,email,token,estado,fecha_show,fecha_envio,vence_el,solo_documentos,origen,puesto,convocatorias(nombre,area,fecha,venue)';
+  const colsC = 'id,nombre,email,token,estado,fecha_show,fecha_envio,vence_el,solo_documentos,origen,puesto,turno_id,fecha_inicio,fecha_fin,convocatorias(nombre,area,fecha,venue)';
 
   if (cuerpo.accion === 'demorados') {
     const or = 'or=(' + ['hotmail', 'outlook', 'live', 'msn'].map(d => `email.ilike.*@${d}.*`).join(',') + ')';
