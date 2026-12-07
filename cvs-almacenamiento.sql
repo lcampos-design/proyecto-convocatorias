@@ -7,7 +7,7 @@
 --  y 1,3 GB en la nómina, de 5,7 GB, con un tope de 8 GB. Pasan a una carpeta privada del almacenamiento de Supabase
 --  («cvs»), que es aparte y trae 100 GB en el plan. En la base queda sólo la referencia («ruta»).
 --  - El formulario de inscripción y Mis datos siguen igual: el CV entra a la base y después se muda solo.
---  - La mudanza la hace el servidor (api/cvs.js), de a pocos: sube cada archivo, lo vuelve a bajar y lo compara, y
+--  - La mudanza la hace el servidor (api/_lib/cvs.js, por api/contratos-firmados?cvs=1), de a pocos: sube cada archivo, lo vuelve a bajar y lo compara, y
 --    recién ahí lo saca de la base. Si la fila cambió mientras tanto, no la toca (la próxima vuelta la vuelve a tomar).
 --  - El panel baja cada CV del almacenamiento al abrirlo, igual que antes.
 --  Este SQL no mueve nada: prepara la carpeta, la marca de qué falta mudar y las funciones del servidor.

@@ -6,6 +6,9 @@
 // el «datos» por la «ruta». Si la fila cambió mientras tanto (alguien subió otro CV), no se toca: queda marcada y la
 // próxima vuelta la vuelve a tomar.
 //
+// Vercel (plan Hobby) admite hasta 12 funciones y ya estaban las 12: esto no es una función aparte, lo atiende
+// api/contratos-firmados.js cuando la dirección trae ?cvs=1 (POST /api/contratos-firmados?cvs=1).
+//
 // Lo llama el panel con la sesión de admin:
 //   { accion: 'estado' }                → cuántas inscripciones y fichas faltan
 //   { accion: 'mover', cantidad }       → muda una tanda (hasta ~40 s o ~40 MB) y devuelve lo hecho y lo que falta
@@ -14,8 +17,6 @@
 // Variables de entorno en Vercel: SUPABASE_SERVICE_ROLE_KEY (la de siempre).
 
 import crypto from 'node:crypto';
-
-export const config = { maxDuration: 60 };
 
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const SB_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rbW1pZnl6bGlpaW1tdGx6ZXFvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMjM0MTAsImV4cCI6MjA5NjY5OTQxMH0.QU5JBRH_rbTzUu12oeWmCDmJv6B3UUVKPA5HyeuuzSg';
@@ -151,7 +152,7 @@ export async function mover(servicio, cantidad) {
   return salida;
 }
 
-export default async function handler(req, res) {
+export async function cvsHandler(req, res) {
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'Método no permitido' }); }
   const servicio = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   if (!servicio) return res.status(500).json({ error: 'Falta configurar en Vercel la clave de Supabase' });

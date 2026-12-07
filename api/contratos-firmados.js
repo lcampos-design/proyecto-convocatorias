@@ -16,6 +16,7 @@
 // Arena son los de los shows del Arena y de "ambas áreas" (como el mail del contrato); Externos y España, los suyos.
 
 import crypto from 'crypto';
+import { cvsHandler } from './_lib/cvs.js';
 
 export const config = { maxDuration: 60 };
 
@@ -68,6 +69,8 @@ async function sb(servicio, ruta) {
 }
 
 export default async function handler(req, res) {
+  // 7-dic: la mudanza de los CV al almacenamiento (api/_lib/cvs.js) va por acá, con ?cvs=1: Vercel no deja más de 12 funciones.
+  if (/[?&]cvs=/.test(String(req.url || '')) || (req.query && req.query.cvs !== undefined)) return cvsHandler(req, res);
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'Método no permitido' }); }
   const servicio = process.env.SUPABASE_SERVICE_ROLE_KEY || '', clave = process.env.PRESENTES_CLAVE || '';
   if (!clave) return res.status(500).json({ error: 'Falta configurar PRESENTES_CLAVE en Vercel' });
