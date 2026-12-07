@@ -1345,6 +1345,8 @@ button.tg-dh:hover .tg-sd-mas,button.tg-dh:focus-visible .tg-sd-mas{visibility:v
 button.tg-dh.sd{color:#111827}
 .tg-sd{display:inline-block;width:max-content;font-size:10px;font-weight:600;background:#111827;color:#fff;border-radius:999px;padding:2px 8px;margin-left:0}
 .tg-pl th .tg-sd{display:block;margin-top:3px}
+.tg-pre{display:inline-block;width:max-content;font-size:10px;font-weight:600;background:#f3f4f6;color:#374151;border:1px solid #d1d5db;border-radius:999px;padding:1px 7px}
+.tg-pl th .tg-pre{display:block;margin-top:3px}
 .fbx-lista{display:flex;flex-direction:column}
 .fbx-item{padding:14px 0!important}
 .fbx-item-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
@@ -12738,12 +12740,16 @@ async function tgToggleShowday(d) {
   toast(marcar ? '✓ ' + tgDia(d) + ' quedó como showday' : tgDia(d) + ' ya no es showday');
   renderTurnosAcr();
 }
+// 7-dic, Mercedes: «que diga pre show, showday en el schedule»: los días antes del primer showday son de pre show.
+function tgEsPreshow(c, d) { const l = c && Array.isArray(showDays[c.id]) ? showDays[c.id] : []; return !!l.length && d < l.slice().sort()[0]; }
+const tgEtapa = (c, d) => tgEsShowday(c, d) ? 'Showday' : tgEsPreshow(c, d) ? 'Pre show' : '';
+const tgEtapaHTML = (c, d) => tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEsPreshow(c, d) ? '<span class="tg-pre">Pre show</span>' : '';
 const tgShowdayTit = (c, d) => tgEsShowday(c, d) ? 'Showday: el día del evento. Tocá para sacarlo' : 'Tocá para marcar el ' + tgDia(d) + ' como showday (el día del evento)';
 function tgGrillaHTML(c) {
   const g = tgGrilla(c), nd = g.dias.length, delConv = posts.filter(x => x.convId === c.id);
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
-  const cab = '<div></div>' + g.dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : '<span class="tg-sd-mas">+ showday</span>'}</button>`).join('');
+  const cab = '<div></div>' + g.dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEtapaHTML(c, d) + '<span class="tg-sd-mas">+ showday</span>'}</button>`).join('');
   const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span><span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
@@ -12802,7 +12808,7 @@ function tgPlanillaHTML(c) {
   const m = tgPlSeleccion(todo);
   const chips = '<div class="tg-pl-dias"><span>Días:</span><button type="button" class="turno-chip chico' + (tgPlDias.size ? '' : ' on') + '" onclick="tgPlToggleDia(\'*\')">Todos</button>'
     + todo.dias.map(d => '<button type="button" class="turno-chip chico' + (tgPlDias.has(d) ? ' on' : '') + '" onclick="tgPlToggleDia(\'' + e(d) + '\')">' + e(tgDia(d)) + '</button>').join('') + '</div>';
-  const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th' + (tgEsShowday(c, d) ? ' class="sd"' : '') + '>' + e(tgDia(d)) + (tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : '') + '</th>').join('');
+  const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th' + (tgEsShowday(c, d) ? ' class="sd"' : '') + '>' + e(tgDia(d)) + tgEtapaHTML(c, d) + '</th>').join('');
   const filas = m.filas.map(f => '<tr><td class="tg-pl-c"><b>' + e(f.nombre) + '</b>' + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>'
     + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : x.estado === 'avisado' ? 'tg-pl-falta' : 'tg-pl-prop') + '" data-pid="' + e(x.x.personaId || '') + '" title="' + (TG_ESTADOS[x.estado] || '') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + '</td>').join('') + '</tr>').join('');
   return `<div class="tg-pl-acc">${chips}<span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()" title="Baja en Excel los días elegidos, con los colores">↓ Excel</button> <button type="button" class="btn btn-sec btn-sm" onclick="tgPdfGrilla()" title="Abre la planilla de los días elegidos para guardarla en PDF o imprimirla">↓ PDF</button></span></div>
@@ -12813,7 +12819,7 @@ function tgPlanillaHTML(c) {
 function tgPlFilas(c) {
   const m = tgPlSeleccion(tgMatriz(c));
   const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('es-AR', { weekday: 'long' }).toUpperCase() + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
-  const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(d => dia(d) + (tgEsShowday(c, d) ? ' · SHOWDAY' : '')))], celdas = {};
+  const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(d => dia(d) + (tgEtapa(c, d) ? ' · ' + tgEtapa(c, d).toUpperCase() : '')))], celdas = {};
   m.filas.forEach((f, i) => {
     filas.push([f.nombre, f.horario].concat(f.celdas.map(x => !x ? '' : x.libre ? x.texto : x.texto + (x.conf ? '' : x.estado === 'avisado' ? ' (falta confirmar)' : ' (sin mail)'))));
     f.celdas.forEach((x, j) => { if (x) celdas[(i + 1) + ',' + (j + 2)] = TG_PL_COLOR[tgPlEstado(x)]; });
@@ -12842,7 +12848,7 @@ function tgPdfGrilla() {
     .ley{display:flex;gap:14px;font-size:10px;color:#333;margin:10px 0 0} .ley i{display:inline-block;width:14px;height:10px;border:1px solid #D4D4D8;vertical-align:middle;margin-right:4px}
     @media print{body{padding:0}}
   </style></head><body><h1>Grilla de turnos · ${e(nombre)}</h1><div class="sub">${c.venue ? e(c.venue) + ' · ' : ''}${m.dias.length} día${m.dias.length === 1 ? '' : 's'} · Show Business Solutions · ${new Date().toLocaleDateString('es-AR')}</div>
-  <table><thead><tr><th>Cargo</th>${m.dias.map(d => '<th>' + e(tgDia(d)) + (tgEsShowday(c, d) ? ' · Showday' : '') + '</th>').join('')}</tr></thead><tbody>
+  <table><thead><tr><th>Cargo</th>${m.dias.map(d => '<th>' + e(tgDia(d)) + (tgEtapa(c, d) ? ' · ' + tgEtapa(c, d) : '') + '</th>').join('')}</tr></thead><tbody>
   ${m.filas.map(f => '<tr><td class="c">' + e(f.nombre) + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>' + f.celdas.map(x => !x ? '<td class="v"></td>' : '<td style="' + col[tgPlEstado(x)] + '">' + e(x.libre ? x.texto : tgApellido(x.x) + (x.presente ? ' · P' : '')) + '</td>').join('') + '</tr>').join('')}
   </tbody></table>
   <div class="ley"><span><i style="background:#1B3A6B"></i>Confirmó</span><span><i style="background:#FBE6C9"></i>Mail enviado</span><span><i style="background:#fff"></i>Sin mail</span><span><i style="background:#F7F7F8"></i>Libre (horario)</span></div>
@@ -20265,7 +20271,9 @@ function fbCuerpoHTML(f, conv, sinCargo) {
   const p = fbPartes(f), prom = promedioFb(f);
   const evento = conv ? conv.nombre : fbEventoTxt(p.evento);
   const crit = prom != null ? FB_CRITERIOS.map(c => [c.titulo, f[c.id]]) : p.crit;
-  return (evento || p.puesto ? '<div class="fbx-t">' + e(evento || 'Sin show') + (p.puesto ? '<span> · ' + e(p.puesto) + '</span>' : '') + '</div>' : '')
+  // 7-dic (Mercedes): en Externos, de qué parte del evento es (Acreditaciones o Servicios), para no mezclarlos si estuvo en las dos.
+  const parte = f && PARTES[f.parte] ? PARTES[f.parte] : '';
+  return (evento || p.puesto || parte ? '<div class="fbx-t">' + e(evento || 'Sin show') + (parte ? '<span> · ' + e(parte) + '</span>' : '') + (p.puesto ? '<span> · ' + e(p.puesto) + '</span>' : '') + '</div>' : '')
     + (crit.length ? '<div class="fbx-crit">' + crit.map(([n, v]) => '<span>' + e(n) + ' <b>' + e(v) + '</b></span>').join('') + '</div>' : '')
     + (p.fortalezas ? '<div class="fbx-l"><span>Fortalezas</span>' + e(p.fortalezas) + '</div>' : '')
     + (p.mejorar ? '<div class="fbx-l"><span>A mejorar</span>' + e(p.mejorar) + '</div>' : '')
@@ -20430,8 +20438,8 @@ function renderFbsFalta(cont) {
 }
 function fbsExcel() {
   const l = fbsFiltradas(fbsFilas());
-  const filas = [['Fecha', 'Persona', 'CUIL', 'Área', 'Show', 'Quién lo hizo', 'Nuevo'].concat(FB_CRITERIOS.map(c => c.titulo), ['Promedio', 'Color', 'Comentario'])]
-    .concat(l.map(x => [fechaDMA(x.fecha), x.p ? x.p.nombre : '', x.p ? x.p.cuit || '' : '', areaLargo(x.area), x.conv ? x.conv.nombre : '', x.sup, fbsNuevo(x)]
+  const filas = [['Fecha', 'Persona', 'CUIL', 'Área', 'Show', 'Parte', 'Quién lo hizo', 'Nuevo'].concat(FB_CRITERIOS.map(c => c.titulo), ['Promedio', 'Color', 'Comentario'])]
+    .concat(l.map(x => [fechaDMA(x.fecha), x.p ? x.p.nombre : '', x.p ? x.p.cuit || '' : '', areaLargo(x.area), x.conv ? x.conv.nombre : '', PARTES[x.f.parte] || '', x.sup, fbsNuevo(x)]
       .concat(FB_CRITERIOS.map(c => x.prom != null ? x.f[c.id] : ''), [x.prom != null ? Number(x.prom.toFixed(2)) : '', x.prom != null ? NOMBRE_COLOR[colorDePromedio(x.prom)] : esFbOps(x.f) ? 'Operaciones' + (x.f.puntaje_ops ? ' ' + x.f.puntaje_ops + '/5' : '') : x.f.puntaje ? NOMBRE_COLOR[x.f.puntaje] : 'Comentario', [x.f.comentario, x.f.tener_en_cuenta && 'A tener en cuenta: ' + x.f.tener_en_cuenta].filter(Boolean).join(' · ')])));
   descargarLibro('feedbacks-' + hoyLocalISO() + '.xlsx', [{ nombre: 'Feedbacks', titulo: 'Feedbacks', subtitulo: l.length + ' feedback' + (l.length === 1 ? '' : 's') + ' · lo más nuevo arriba', filas }]);
 }

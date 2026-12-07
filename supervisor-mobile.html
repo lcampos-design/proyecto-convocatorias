@@ -272,6 +272,9 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .sch-tabla tbody th b{display:block;font-size:13px}.sch-tabla tbody th span{color:var(--gris)}
 .sch-tabla .sch-c{display:inline-block;margin:0 0 4px}.pl-tel a{white-space:nowrap}.sch-tabla .sch-p{padding:4px 0}.sch-tabla .sch-pn{font-size:12px}
 .sch-tabla td.sch-nada{background:none}
+.sch-etapa{display:inline-block;margin-left:8px;font:600 10.5px var(--inc-fuente);padding:1px 8px;border-radius:999px;border:1px solid var(--linea);color:var(--tinta);vertical-align:middle}
+.sch-etapa.sd{background:var(--tinta);color:var(--fondo);border-color:var(--tinta)}
+.sch-tabla thead th .sch-etapa{display:table;margin:4px 0 0}
 .lista-sin-turno{margin-bottom:8px}
 .pl-btn{min-height:40px;font:600 13px var(--inc-fuente);background:var(--tarjeta);border:0;color:var(--tinta);border-radius:999px;padding:0 14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pl-btn:active{transform:scale(.96)}
@@ -1790,35 +1793,63 @@ async function openConv(convId) {
   svEqDia = dia;
   // En Externos, Feedback también abre en el área que eligió al entrar (3-dic): el área de cada uno sale de la lista
   // de Presentismo (la de feedback no la trae).
-  svEqConArea = false; svEqArea = '';
-  if (SV_APP_EXT && (c.puestos || []).length > 1) {
+  // 7-dic (Mercedes: «que separe o diferencie el feedback de acreditaciones o de servicios, porque los vincula si ocupó
+  // ambos»): de cada uno, en qué parte estuvo y con qué puesto. Quien estuvo en las dos aparece en las dos, cada una con su feedback.
+  svEqConArea = false; svEqArea = ''; svEqPartes = false;
+  if (SV_APP_EXT) {
     try {
       const r = await sb.rpc('sup_lista', { p_conv_id: convId });
-      const m = new Map(((r && !r.error && r.data) || []).map(x => [x.persona_id, x.puesto_id]));
-      people.forEach(p => { p.puesto_id = m.get(p.id) || ''; });
-      svEqConArea = m.size > 0;
+      const m = new Map();
+      ((r && !r.error && r.data) || []).filter(x => x.persona_id && x.estado !== 'rechazado').forEach(x => {
+        const k = svParteDe(c, x), o = m.get(x.persona_id) || {}; if (!(k in o)) o[k] = x.puesto_id || ''; m.set(x.persona_id, o);
+      });
+      people.forEach(p => { p.partes = m.get(p.id) || {}; p.puesto_id = Object.values(p.partes)[0] || ''; });
+      svEqConArea = (c.puestos || []).length > 1 && m.size > 0;
+      svEqPartes = people.some(p => svEnParte(p, 'acreditaciones')) && people.some(p => svEnParte(p, 'servicios'));
     } catch (_) {}
-    const tA = svTurnoDe(convId); if (svEqConArea && tA && tA.area && c.puestos.some(p => p.id === tA.area)) svEqArea = tA.area;
+    if (!svEqPartes) svEqParte = null; else if (svEqParteConv !== convId || !svEqParte) { svEqParteConv = convId; svEqParte = svEqParteInicial(c); }
+    const tA = svTurnoDe(convId); if (svEqConArea && tA && tA.area && c.puestos.some(p => p.id === tA.area) && people.some(p => svPuestoEnEq(p) === tA.area)) svEqArea = tA.area;
   }
   renderEquipo(c);
 }
 var svEqArea = '', svEqConArea = false;
+// Las dos partes en Feedback (7-dic): la elegida, de qué evento, y si el evento tiene gente en las dos.
+var svEqParte = null, svEqParteConv = null, svEqPartes = false;
+const svEnParte = (p, k) => !!(p && p.partes) && Object.prototype.hasOwnProperty.call(p.partes, k);
+const svPuestoEnEq = p => svEqParte && p.partes ? p.partes[svEqParte] : p.puesto_id;
+function svEqParteInicial(c) {
+  const tA = svTurnoDe(c.id), conA = tA && tA.area ? people.find(p => Object.values(p.partes || {}).includes(tA.area)) : null;
+  if (conA) { const k = Object.keys(conA.partes).find(k => conA.partes[k] === tA.area); if (k) return k; }
+  if (svZona === 'servicios') return 'servicios';
+  if (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') return 'acreditaciones';
+  const n = k => people.filter(p => svEnParte(p, k)).length;
+  return n('servicios') >= n('acreditaciones') ? 'servicios' : 'acreditaciones';
+}
+function svEqElegirParte(k) { if (!SV_PARTES[k]) return; svEqParte = k; svEqArea = ''; renderEquipo(convs.find(x => x.id === currentConvId)); }
+// Los feedbacks de otras cuentas ese día, en la parte abierta (sin pedidos-mercedes-7dic.sql, todos, como antes).
+function svFbOtros(p) {
+  const n = Array.isArray(p.partes_dia) ? p.partes_dia.filter(x => !svEqParte || !x || x === svEqParte).length : (p.feedbacks_dia || 0);
+  return Math.max(0, n - svFbDelDia(p).length);
+}
 // El feedback de esta cuenta para el día abierto (los de antes del 22-nov no tienen fecha: cuentan en cualquier día).
 var svEqDia = '';
-function svFbDelDia(p) { return (p.mis_feedbacks || []).filter(f => !f.fecha || !svEqDia || f.fecha === svEqDia); }
+function svFbDelDia(p) { return (p.mis_feedbacks || []).filter(f => (!f.fecha || !svEqDia || f.fecha === svEqDia) && (!svEqParte || !f.parte || f.parte === svEqParte)); }
 function svConTrayectoria() { return people.some(p => p && 'nuevo' in p); }
 function svQueEs(p) { return !svConTrayectoria() ? '' : p.primera_vez ? 'Primera vez' : p.nuevo ? 'Nuevo' : ''; }
 // 22-nov (Mercedes): a los nuevos el feedback era obligatorio y a los que ya vinieron, opcional. Desde el 3-dic (Thomas:
 // "que todos sean obligatorios, por más que ya hayan venido"), a todos; los nuevos van primero y con su marca.
 function renderEquipo(c) {
   const cont = document.getElementById('convPersonList');
-  const selArea = svEqConArea ? '<select class="lista-sector eq-area" aria-label="Área" onchange="svEqArea = this.value; renderEquipo(convs.find(x => x.id === currentConvId))"><option value="">Todas las áreas</option>'
-    + (c.puestos || []).map(p => '<option value="' + esc(p.id) + '"' + (p.id === svEqArea ? ' selected' : '') + '>' + esc(p.nombre) + '</option>').join('') + '</select>' : '';
-  const gente = svEqConArea && svEqArea ? people.filter(p => p.puesto_id === svEqArea) : people;
-  if (svEqConArea && !gente.length && people.length) { cont.innerHTML = selArea + '<div class="persona-lista"><div class="empty-state"><div class="empty-title">Nadie en esta área</div></div></div>'; return; }
+  const segPartes = svEqPartes ? '<div class="sv-seg sv-partes">' + Object.entries(SV_PARTES).map(([k, n]) => '<button type="button" class="' + (k === svEqParte ? 'on' : '') + '" onclick="svEqElegirParte(\'' + k + '\')">' + n + '</button>').join('') + '</div>' : '';
+  const enParte = people.filter(p => !svEqParte || svEnParte(p, svEqParte));
+  const puestosVis = svEqParte ? (c.puestos || []).filter(q => enParte.some(p => svPuestoEnEq(p) === q.id)) : (c.puestos || []);
+  const selArea = segPartes + (svEqConArea && puestosVis.length > 1 ? '<select class="lista-sector eq-area" aria-label="Área" onchange="svEqArea = this.value; renderEquipo(convs.find(x => x.id === currentConvId))"><option value="">Todas las áreas</option>'
+    + puestosVis.map(p => '<option value="' + esc(p.id) + '"' + (p.id === svEqArea ? ' selected' : '') + '>' + esc(p.nombre) + '</option>').join('') + '</select>' : '');
+  const gente = svEqConArea && svEqArea ? enParte.filter(p => svPuestoEnEq(p) === svEqArea) : enParte;
+  if (!gente.length && people.length) { cont.innerHTML = selArea + '<div class="persona-lista"><div class="empty-state"><div class="empty-title">' + (svEqConArea && svEqArea ? 'Nadie en esta área' : 'Nadie en esta parte') + '</div></div></div>'; return; }
   if (!people.length) { cont.innerHTML = `<div class="persona-lista"><div class="empty-state"><div class="empty-title">Sin personas asignadas</div></div></div>`; return; }
   const fila = p => {
-    const sem = p.semaforo || 0, mios = svFbDelDia(p), otros = (p.feedbacks_dia || 0) - mios.length, que = svQueEs(p);
+    const sem = p.semaforo || 0, mios = svFbDelDia(p), otros = svFbOtros(p), que = svQueEs(p);
     const initials = p.nombre.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
     const trayecto = !svConTrayectoria() ? '' : p.primera_vez ? 'Su primer show' : (p.antes === 1 ? '1 show antes' : p.antes + ' shows antes');
     const estado = mios.length ? '<span style="color:var(--tinta);font-weight:600">Feedback dado</span>'
@@ -1838,8 +1869,8 @@ function renderEquipo(c) {
   // Primero los nuevos (los de primera vez arriba); después los que ya vinieron.
   const nuevos = gente.filter(p => p.nuevo).sort((a, b) => (b.primera_vez ? 1 : 0) - (a.primera_vez ? 1 : 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
   const resto = gente.filter(p => !p.nuevo);
-  const hechos = nuevos.filter(p => svFbDelDia(p).length || (p.feedbacks_dia || 0) > 0).length;
-  const todos = nuevos.concat(resto), hechosT = todos.filter(p => svFbDelDia(p).length || (p.feedbacks_dia || 0) > 0).length;
+  const hechos = nuevos.filter(p => svFbDelDia(p).length || svFbOtros(p) > 0).length;
+  const todos = nuevos.concat(resto), hechosT = todos.filter(p => svFbDelDia(p).length || svFbOtros(p) > 0).length;
   cont.innerHTML = selArea + `<div class="eq-grupo"><span><b>Feedback obligatorio</b> para todos</span><span><b>${hechosT} de ${todos.length}</b> con feedback</span></div><div class="persona-lista">${todos.map(fila).join('')}</div>`;
 }
 
@@ -1888,7 +1919,10 @@ function openFbSheet(personaId, convId) {
   svFbLibre = null;
   fbPersonId = personaId; fbConvId = convId; fbValores = {};
   const p = people.find(x => x.id === personaId);
-  document.getElementById('fbPersonName').textContent = p?.nombre || '';
+  // La parte del feedback (7-dic): la abierta; si el evento no tiene las dos, la única en la que estuvo.
+  const ks = p && p.partes ? Object.keys(p.partes) : [];
+  fbParte = !SV_APP_EXT ? null : svEqParte && ks.includes(svEqParte) ? svEqParte : ks.length === 1 ? ks[0] : null;
+  document.getElementById('fbPersonName').textContent = (p?.nombre || '') + (fbParte && svEqPartes ? ' · ' + SV_PARTES[fbParte] : '');
   // Qué se pide: a los nuevos, los cuatro criterios; a los que ya vinieron, es opcional y alcanza con un comentario.
   const que = p ? svQueEs(p) : '', opcional = false;
   document.getElementById('fbSub').textContent = que === 'Primera vez' ? 'Es su primer show: el feedback es obligatorio. Puntuá del 1 al 5 en cada cosa; el color sale solo.'
@@ -1909,6 +1943,7 @@ function openFbSheet(personaId, convId) {
   document.getElementById('fbSheet').classList.remove('hidden');
   setTimeout(() => document.getElementById('fbComentario').blur(), 10);
 }
+var fbParte = null;
 function closeFbSheet() { document.getElementById('fbSheet').classList.add('hidden'); svFbLibre = null; }
 
 // Los mismos cuatro criterios que usa el panel. Si cambian allá, cambian acá.
@@ -1988,7 +2023,9 @@ async function sendFeedback() {
     let data, error;
     if (svFbLibre) ({ data, error } = await sb.rpc('sup_feedback_libre', { p_persona_id: fbPersonId, p_conv_id: fbConvId, p_actitud: fbValores.actitud, p_consignas: fbValores.consignas, p_presencia: fbValores.presencia, p_iniciativa: fbValores.iniciativa, p_comentario: comentario || null }));
     else {
-      ({ data, error } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null }, args)));
+      // Con la parte (pedidos-mercedes-7dic.sql); sin ese SQL, como antes.
+      if (fbParte) ({ data, error } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null, p_parte: fbParte }, args)));
+      if (!fbParte || error) ({ data, error } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null }, args)));
       // Sin historial-feedback.sql, la de antes (sin fecha y siempre con los cuatro).
       if (error && !soloComentario) ({ data, error } = await sb.rpc('sup_feedback', args));
     }
@@ -2368,7 +2405,11 @@ function renderLista() {
 // ── Turnos de acreditaciones (6-dic, Mercedes: «no se ve bien la parte de acreditación, ni el schedule de turnos»; «que
 // puedan ver el schedule completo, al menos el encargado de acreditación»): la grilla entera, sólo para mirar. En el
 // celular, un día por vez (o todos, uno abajo del otro); en la compu, la tabla días × turnos.
-let schDia = '', schLista = [];
+let schDia = '', schLista = [], schShowdays = [];
+// 7-dic, Mercedes: «que diga pre show, showday en el schedule». Los showdays los marca RR. HH. en el panel (Turnos); los
+// días antes del primero son de pre show. Sin pedidos-mercedes-7dic.sql, sin las marcas.
+function schEtapa(f) { return schShowdays.includes(f) ? 'Showday' : schShowdays.length && f < schShowdays[0] ? 'Pre show' : ''; }
+function schEtapaHTML(f) { const t = schEtapa(f); return t ? '<span class="sch-etapa' + (t === 'Showday' ? ' sd' : '') + '">' + t + '</span>' : ''; }
 const schAncho = () => window.innerWidth >= 900;
 function schTurnos(c) { return (c.turnos || []).filter(t => t.nombre && t.fecha); }
 function schDeTurno(t) { return schLista.filter(x => { const a = (x.asignaciones || {})[t.id]; return a && a !== 'rechazado'; }); }
@@ -2378,8 +2419,9 @@ async function openSchedule() {
   document.getElementById('schSub').textContent = c.nombre || '';
   document.getElementById('schBody').innerHTML = '<div class="empty-state"><div class="empty-title">Cargando...</div></div>';
   showScreen('screenSched');
-  const { data, error } = await sb.rpc('sup_lista', { p_conv_id: currentConvId });
-  schLista = svConNom((!error && data) || []);
+  const [r1, r2] = await Promise.all([sb.rpc('sup_lista', { p_conv_id: currentConvId }), sb.rpc('sup_showdays', { p_conv_id: currentConvId }).then(x => x, () => null)]);
+  schLista = svConNom((r1 && !r1.error && r1.data) || []);
+  schShowdays = r2 && !r2.error && Array.isArray(r2.data) ? r2.data.filter(f => /^\d{4}-\d{2}-\d{2}$/.test(String(f))).sort() : [];
   const dias = [...new Set(schTurnos(c).map(t => t.fecha))].sort(), hoy = svHoyISO();
   schDia = schAncho() ? '' : dias.includes(hoy) ? hoy : dias.find(f => f >= hoy) || dias[dias.length - 1] || '';
   renderSchedule();
@@ -2402,7 +2444,7 @@ function renderSchedule() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const ts = schTurnos(c).slice().sort((a, b) => a.fecha.localeCompare(b.fecha) || svRango(a) - svRango(b)), dias = [...new Set(ts.map(t => t.fecha))];
   document.getElementById('schDias').innerHTML = dias.length > 1 ? '<button class="turno-chip' + (!schDia ? ' on' : '') + '" onclick="schElegirDia(\'\')">Todos los días</button>'
-    + dias.map(f => '<button class="turno-chip' + (f === schDia ? ' on' : '') + '" onclick="schElegirDia(\'' + esc(f) + '\')">' + esc(svDiaCorto(f)) + '</button>').join('') : '';
+    + dias.map(f => '<button class="turno-chip' + (f === schDia ? ' on' : '') + '" onclick="schElegirDia(\'' + esc(f) + '\')">' + esc(svDiaCorto(f)) + (schEtapa(f) ? '<small>' + schEtapa(f) + '</small>' : '') + '</button>').join('') : '';
   const body = document.getElementById('schBody');
   if (!ts.length) { body.innerHTML = '<div class="empty-state"><div class="empty-title">Este evento todavía no tiene turnos armados</div></div>'; return; }
   const sinT = schSinTurno(c);
@@ -2411,7 +2453,7 @@ function renderSchedule() {
   // En la compu y con «Todos los días»: la tabla, una fila por turno (por nombre) y una columna por día.
   if (schAncho() && !schDia && dias.length > 1) {
     const filas = [...new Map(ts.map(t => [String(t.nombre).trim().toLowerCase(), t])).values()].sort((a, b) => svRango(a) - svRango(b));
-    body.innerHTML = '<div class="sch-tabla-w"><table class="sch-tabla"><thead><tr><th>Turno</th>' + dias.map(f => '<th>' + esc(svDiaCorto(f)) + '</th>').join('') + '</tr></thead><tbody>'
+    body.innerHTML = '<div class="sch-tabla-w"><table class="sch-tabla"><thead><tr><th>Turno</th>' + dias.map(f => '<th>' + esc(svDiaCorto(f)) + schEtapaHTML(f) + '</th>').join('') + '</tr></thead><tbody>'
       + filas.map(r => '<tr><th><b>' + esc(r.nombre) + '</b><span>' + esc(r.horario || '') + '</span></th>' + dias.map(f => {
         const t = ts.find(z => z.fecha === f && String(z.nombre).trim().toLowerCase() === String(r.nombre).trim().toLowerCase()); if (!t) return '<td class="sch-nada"></td>';
         const g = schDeTurno(t), cupo = Number(t.cupo) || 0;
@@ -2420,7 +2462,7 @@ function renderSchedule() {
     return;
   }
   const verDias = schDia ? [schDia] : dias;
-  body.innerHTML = verDias.map(f => (verDias.length > 1 ? '<div class="sch-dia">' + esc(svDiaCorto(f)) + '</div>' : '') + ts.filter(t => t.fecha === f).map(t => schTurnoHTML(t, true)).join('')).join('') + pie;
+  body.innerHTML = verDias.map(f => (verDias.length > 1 || schEtapa(f) ? '<div class="sch-dia">' + esc(svDiaCorto(f)) + schEtapaHTML(f) + '</div>' : '') + ts.filter(t => t.fecha === f).map(t => schTurnoHTML(t, true)).join('')).join('') + pie;
 }
 window.addEventListener('resize', () => { if (document.body && document.body.dataset.pantalla === 'screenSched') renderSchedule(); });
 async function marcar(postId, valor) {
