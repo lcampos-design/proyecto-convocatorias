@@ -11756,6 +11756,31 @@ function puestoCardHTML(p, c) {
 
 // ── FECHAS MÚLTIPLES ──
 let convTurnos = [];  // [{id, fecha, horario}] — la misma fecha puede repetirse (turnos)
+// Cómo estaban los turnos al abrir «Editar convocatoria» (7-dic): para guardar sólo lo que se cambió en la ventana.
+let convTurnosAntes = [], convTurnosAntesReales = false;
+// 7-dic (Mercedes: «al guardar "Editar convocatoria" se borran las filas de turno que todavía no tienen gente asignada»):
+// la ventana guardaba la lista de turnos que tenía al abrirse, y pisaba lo que se había cargado mientras tanto en la
+// grilla de Turnos (otra persona, otra pestaña o la misma antes de recargar). Ahora se lee la base y se le aplica sólo
+// lo que se tocó acá: lo agregado, lo sacado y lo cambiado (horario, cupo, nombre). Sin poder leer, como antes.
+async function cvMezclarTurnos(convId, form) {
+  let enBase;
+  try { const { data, error } = await sb.from('convocatorias').select('turnos').eq('id', convId).maybeSingle(); if (error || !data) return form; enBase = (Array.isArray(data.turnos) ? data.turnos : []).filter(t => t && t.id && t.fecha); } catch (_) { return form; }
+  const enForm = new Set(form.map(t => t.id));
+  // Un evento viejo sin turnos (los días salían de la fecha): lo de la ventana, más lo que se haya cargado en la base.
+  if (!convTurnosAntesReales) return form.concat(enBase.filter(t => !enForm.has(t.id)));
+  const antes = new Map(convTurnosAntes.map(t => [t.id, t])), base = new Map(enBase.map(t => [t.id, t]));
+  const igual = (a, b) => JSON.stringify(a == null ? '' : a) === JSON.stringify(b == null ? '' : b);
+  const out = [];
+  form.forEach(t => {
+    const a = antes.get(t.id), b = base.get(t.id);
+    if (!a || !b) { if (!a || Object.keys(t).some(k => !igual(t[k], a[k]))) out.push(t); return; }   // nuevo acá; o borrado en la base y vuelve sólo si se tocó acá
+    const cambios = {}; Object.keys(t).forEach(k => { if (!igual(t[k], a[k])) cambios[k] = t[k]; });
+    out.push(Object.assign({}, b, cambios));
+  });
+  // Lo que se cargó en la base después de abrir la ventana.
+  enBase.forEach(t => { if (!antes.has(t.id) && !enForm.has(t.id)) out.push(t); });
+  return out;
+}
 function migrarTurnos(c) {
   // Con todo lo del turno (nombre, franja, cupo, monto y puesto de la grilla de turnos): editar el evento no lo borra.
   if (Array.isArray(c.turnos) && c.turnos.length) return c.turnos.map(t => Object.assign({}, t, { id: t.id || uid(), fecha: t.fecha, horario: t.horario || '' }));
@@ -11950,7 +11975,7 @@ function cvModo(nueva) {
   setTimeout(() => { const c = document.querySelector('#mConv .cv-cuerpo'); if (c) c.scrollTop = 0; }, 0);
 }
 function openAddConv() { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : cvArea === 'fijos' ? (cvFijo || 'campo_polo') : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = false; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); cvRotulos(false); showM('mConv'); }
-function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); cvRotulos(false); showM('mConv'); }
+function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); convTurnosAntes = convTurnos.map(t => Object.assign({}, t)); convTurnosAntesReales = Array.isArray(c.turnos) && c.turnos.length > 0; document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } document.getElementById('cArea').value = c.area; document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); cvRotulos(false); showM('mConv'); }
 function editCurrentConv(parte, titulo) {
   if (!currentConvId) return; openEditConv(currentConvId);
   if (parte !== 'acreditaciones') return;
@@ -12042,6 +12067,7 @@ async function guardarMontos() {
   const ts = filas.filter(f => f.dataset.tipo === 't' && cambio(f) && (String(f.querySelector('.mt-in').value).trim() || !f.dataset.distinto));
   if (ts.length) {
     const nuevo = new Map(ts.map(f => [f.dataset.id, montoTexto(f.querySelector('.mt-in').value)]));
+    await tgTurnosAlDia(c);
     const turnos = tgTurnos(c).map(x => x.nombre && nuevo.has(tgClave(x)) ? Object.assign({}, x, { monto: nuevo.get(tgClave(x)) }) : x);
     try { await sbUpdate('convocatorias', c.id, { turnos }); c.turnos = turnos; } catch (_) { return; }
     n += ts.length;
@@ -12102,7 +12128,8 @@ async function guardarServDias() {
 async function saveConv() {
   const nom = document.getElementById('cNombre').value.trim(); if (!nom) { toast('El nombre es obligatorio'); return; }
   // Con lo de la grilla de turnos de cada uno (nombre, franja, cupo, monto y puesto): si no, editar el evento la borraba.
-  const turnos = convTurnos.filter(t => t.fecha).map(t => Object.assign({}, t, { id: t.id, fecha: t.fecha, horario: (t.horario || '').trim() }));
+  let turnos = convTurnos.filter(t => t.fecha).map(t => Object.assign({}, t, { id: t.id, fecha: t.fecha, horario: (t.horario || '').trim() }));
+  if (editConvId) turnos = await cvMezclarTurnos(editConvId, turnos);
   const fechasUnicas = [...new Set(turnos.map(t => t.fecha))].sort();
   const d = { id: editConvId || uid(), nombre: nom, fecha: fechasUnicas.length ? fechasUnicas.join(',') : null, area: document.getElementById('cArea').value, descripcion: document.getElementById('cDesc').value.trim() || null, horario: document.getElementById('cHorario').value.trim() || null, turnos, venue: document.getElementById('cVenue').value.trim() || null, remuneracion: montoTexto(document.getElementById('cRemuneracion').value) || null, fecha_limite: document.getElementById('cFechaLimite').value.trim() || null, link_whatsapp: document.getElementById('cWhatsapp').value.trim() || null, contratos_habilitados: document.getElementById('cContratosHab').checked };
   // La marca de disponibilidad general (disponibilidad-general.sql): sin la columna, no se manda (si no, no se guardaría nada).
@@ -12667,6 +12694,36 @@ let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrore
 // Las filas que todavía no tienen ningún día cargado (las tres de un evento nuevo y las de "+ Turno"), la que se está
 // editando, y la tarjeta recién asignada o confirmada (se marca con el filo naranja, como en el video).
 let tgFilasExtra = [], tgFilaEdit = null, tgRecien = null;
+// Las filas sin días se guardan en la base (7-dic, Mercedes: «al guardar "Editar convocatoria" se borran las filas de
+// turno que todavía no tienen gente asignada… perdí Operador TM, TT y TN y la de Asistente»): vivían sólo en la memoria
+// de la pantalla y se perdían al recargar. Van en config.turnos_filas: { evento: [filas] }.
+function tgFilaLimpia(f) { return { nombre: String(f.nombre || '').trim(), franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: f.puestoId || '' }; }
+function tgFilasDesdeCfg(v) {
+  const out = []; if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  Object.keys(v).forEach(convId => (Array.isArray(v[convId]) ? v[convId] : []).forEach(f => { if (f && String(f.nombre || '').trim()) out.push(Object.assign({ convId }, tgFilaLimpia(f))); }));
+  return out;
+}
+// Las de un evento, como están en la base (por si otra persona agregó o sacó alguna). Sin poder leer, quedan las de acá.
+async function tgFilasAlDia(convId) {
+  try {
+    const { data, error } = await sb.from('config').select('value').eq('key', 'turnos_filas').maybeSingle(); if (error) return;
+    tgFilasExtra = tgFilasExtra.filter(f => f.convId !== convId).concat(tgFilasDesdeCfg(data && data.value).filter(f => f.convId === convId));
+  } catch (_) {}
+}
+async function tgGuardarFilas(convId) {
+  const mias = tgFilasExtra.filter(f => f.convId === convId).map(tgFilaLimpia);
+  try {
+    const { data, error } = await sb.from('config').select('value').eq('key', 'turnos_filas').maybeSingle(); if (error) throw error;
+    const base = data && data.value && typeof data.value === 'object' && !Array.isArray(data.value) ? Object.assign({}, data.value) : {};
+    if (mias.length) base[convId] = mias; else delete base[convId];
+    const r = await sb.from('config').upsert({ key: 'turnos_filas', value: base, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
+  } catch (_) { toast('No se pudo guardar la fila del turno: reintentá'); }
+}
+// Los turnos del evento como están en la base, antes de cambiarlos desde la grilla: si otra persona (u otra pestaña)
+// cargó o cambió algo mientras tanto, no se pisa. Sin poder leer, sigue con lo de acá.
+async function tgTurnosAlDia(c) {
+  try { const { data, error } = await sb.from('convocatorias').select('turnos').eq('id', c.id).maybeSingle(); if (!error && data && Array.isArray(data.turnos)) c.turnos = data.turnos; } catch (_) {}
+}
 
 function asignacionesDe(post) { return post && post.asignaciones && typeof post.asignaciones === 'object' ? post.asignaciones : {}; }
 function tgTurnos(c) { return (Array.isArray(c && c.turnos) ? c.turnos : []).filter(t => t && t.id && t.fecha); }
@@ -12739,13 +12796,17 @@ async function openTurnosAcr() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   tgConvId = c.id; tgSlotElegido = null; tgBusca = ''; tgVista = 'turnos'; tgAviso = null; tgJornada = ''; tgEnviada = ''; tgRecien = null; tgFilaEdit = null;
   tgCerrarPop();
-  // Un evento sin la grilla arranca con las tres filas del video, vacías: se cargan tocando las celdas.
+  document.getElementById('tgCuerpo').innerHTML = '<div class="empty">Cargando…</div>';
+  showM('mTurnosAcr');
+  // Lo último de la base: los turnos y las filas que todavía no tienen días.
+  await Promise.all([tgTurnosAlDia(c), tgFilasAlDia(c.id)]);
+  // Un evento sin la grilla arranca con las tres filas del video, vacías: se cargan tocando las celdas. Se guardan ya,
+  // así no se pierden cuando una de ellas tiene días y las otras todavía no.
   if (!tgEsGrilla(c) && !tgFilasExtra.some(f => f.convId === c.id)) {
     const pid = tgPuestoDef(c, '');
     TG_FILAS_BASE.forEach(f => tgFilasExtra.push(Object.assign({ convId: c.id, cupo: 1, monto: '', puestoId: pid }, f)));
+    tgGuardarFilas(c.id);
   }
-  document.getElementById('tgCuerpo').innerHTML = '<div class="empty">Cargando…</div>';
-  showM('mTurnosAcr');
   await tgCargarDispo(c);
   renderTurnosAcr();
   tgCargarMails(c);
@@ -12791,6 +12852,11 @@ async function tgRefrescar() {
       });
       if (JSON.stringify(antes) !== JSON.stringify(ahora)) { x.asignaciones = ahora; cambio = true; }
     });
+    // Y los turnos (7-dic): lo que carga otra persona en la grilla aparece acá.
+    try {
+      const { data: cv } = await sb.from('convocatorias').select('turnos').eq('id', c.id).maybeSingle();
+      if (cv && Array.isArray(cv.turnos) && JSON.stringify(cv.turnos) !== JSON.stringify(c.turnos || [])) { c.turnos = cv.turnos; cambio = true; }
+    } catch (_) {}
     if (tgVista === 'mails') tgCargarMails(c);
     // Sin pisar lo que se está escribiendo (un horario) ni la tarjeta abierta.
     if (cambio && !document.querySelector('.tg-hor-in') && document.getElementById('tgPop').style.display === 'none') renderTurnosAcr();
@@ -12994,6 +13060,9 @@ function tgPdfGrilla() {
 async function tgCrearCelda(dia, clave) {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   const f = tgGrilla(c).filas.find(x => x.clave === clave); if (!f) return;
+  await tgTurnosAlDia(c);
+  // Si mientras tanto otra persona ya cargó ese día de esa fila, queda el suyo.
+  if (tgTurnos(c).some(t => t.fecha === dia && t.nombre && tgClave(t) === clave)) { renderTurnosAcr(); return; }
   const ts = tgTurnos(c), viejo = ts.find(t => t.fecha === dia && !t.nombre);
   const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId) };
   const nuevos = viejo ? ts.map(t => t.id === viejo.id ? Object.assign({}, t, datos) : t) : ts.concat([Object.assign({ id: uid(), fecha: dia }, datos)]);
@@ -13006,6 +13075,7 @@ async function tgCrearCelda(dia, clave) {
 // Un día que se queda sin turnos sigue en el evento (vuelve a ser el día del calendario): la columna queda y se puede
 // volver a cargar tocando la celda.
 async function tgBorrarTurnos(c, ids, titulo) {
+  await tgTurnosAlDia(c);
   const set = new Set(ids);
   const conP = posts.some(x => x.convId === c.id && ids.some(k => presentesDe(x)[k] === 'presente'));
   const conCt = contratos.some(z => z.conv_id === c.id && set.has(z.turno_id) && z.estado !== 'anulado');
@@ -13097,8 +13167,10 @@ async function tgQuitarCelda(slotId) {
   const k = t.nombre ? tgClave(t) : '', fila = k ? tgGrilla(c).filas.find(f => f.clave === k) : null;
   if (!(await tgBorrarTurnos(c, [slotId], (t.nombre || 'este turno') + ' del ' + tgDia(t.fecha)))) return;
   // Si era el único día de esa fila, la fila queda (vacía) para volver a cargarla.
-  if (fila && !tgTurnos(c).some(x => x.nombre && tgClave(x) === k) && !tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === k))
+  if (fila && !tgTurnos(c).some(x => x.nombre && tgClave(x) === k) && !tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === k)) {
     tgFilasExtra.push({ convId: c.id, nombre: fila.nombre, franja: fila.franja, horario: fila.horario, cupo: fila.cupo, monto: fila.monto, puestoId: fila.puestoId });
+    tgGuardarFilas(c.id);
+  }
   renderTurnosAcr();
 }
 // Un lugar más o uno menos en un día (2-dic): el cupo de ese turno ese día. Sin nadie y con un solo lugar, quitarlo es
@@ -13109,6 +13181,7 @@ async function tgCambiarCupoDia(slotId, delta) {
   const cupo = Math.max(1, Number(t.cupo) || 1), act = tgActivos(c.id, slotId).length, nuevo = cupo + delta;
   if (nuevo < 1 && !act) { await tgQuitarCelda(slotId); return; }
   if (nuevo < act || nuevo < 1) { toast('Ese día ya tiene ' + act + (act === 1 ? ' persona' : ' personas') + ': no quedan lugares libres para quitar'); return; }
+  await tgTurnosAlDia(c);
   const nuevos = tgTurnos(c).map(x => x.id === slotId ? Object.assign({}, x, { cupo: nuevo }) : x);
   try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
   renderTurnosAcr();
@@ -13130,6 +13203,7 @@ function tgEditarHor(ev, slotId) {
 }
 async function tgGuardarHorario(slotId, v) {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
+  await tgTurnosAlDia(c);
   const antes = (tgSlot(c, slotId) || {}).horario || '';
   const nuevos = tgTurnos(c).map(x => x.id === slotId ? Object.assign({}, x, { horario: v }) : x);
   try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { renderTurnosAcr(); return; }
@@ -13178,13 +13252,17 @@ async function tgFilaGuardar() {
     const i = tgFilasExtra.findIndex(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave);
     const fila = { convId: c.id, nombre, franja, horario: horario || (i >= 0 ? tgFilasExtra[i].horario : ''), cupo, monto, puestoId };
     if (i >= 0) tgFilasExtra[i] = fila; else tgFilasExtra.push(fila);
+    await tgGuardarFilas(c.id);
   } else {
+    await tgTurnosAlDia(c);
     const antesDe = {}; if (horario) tgTurnos(c).forEach(t => { if (t.nombre && tgClave(t) === st.clave && (t.horario || '') !== horario) antesDe[t.id] = t.horario || ''; });
     const nuevos = tgTurnos(c).map(t => t.nombre && tgClave(t) === st.clave ? Object.assign({}, t, { nombre, franja, cupo, monto, puestoId }, horario ? { horario } : {}) : t);
     try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
     if (Object.keys(antesDe).length) setTimeout(() => tgPreguntarHorario(c, antesDe), 50);
     // Si era una de las filas que arrancaron vacías, cambia con ella (si no, volvería a aparecer con el nombre viejo).
+    const eraVacia = tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave);
     tgFilasExtra = tgFilasExtra.map(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave ? Object.assign({}, f, { nombre, franja, cupo, monto, puestoId }, horario ? { horario } : {}) : f);
+    if (eraVacia) tgGuardarFilas(c.id);
   }
   tgFilaEdit = null; tgCerrarPop(); renderTurnosAcr();
 }
@@ -13192,7 +13270,9 @@ async function tgFilaSacar() {
   const c = convs.find(x => x.id === tgConvId), st = tgFilaEdit; if (!c || !st) return;
   const ts = tgTurnos(c).filter(t => t.nombre && tgClave(t) === st.clave);
   if (ts.length && !(await tgBorrarTurnos(c, ts.map(t => t.id), ts[0].nombre + (ts.length === 1 ? ' (su único día)' : ' de los ' + ts.length + ' días')))) return;
+  const eraVacia = tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave);
   tgFilasExtra = tgFilasExtra.filter(f => !(f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave));
+  if (eraVacia) await tgGuardarFilas(c.id);
   tgFilaEdit = null; tgCerrarPop(); renderTurnosAcr();
 }
 
@@ -20602,6 +20682,8 @@ function cfTurnoDe(c, dia) { return tgTurnos(c).find(t => t.fecha === dia && !t.
 // Si a un día le falta su turno (una convocatoria armada a mano), se crea.
 async function cfAsegurarTurno(c, dia) {
   let t = cfTurnoDe(c, dia); if (t) return t;
+  await tgTurnosAlDia(c);
+  t = cfTurnoDe(c, dia); if (t) return t;
   t = { id: uid(), fecha: dia, horario: c.horario || '' };
   const nuevos = tgTurnos(c).concat([t]);
   try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return null; }
