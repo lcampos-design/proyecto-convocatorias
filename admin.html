@@ -6334,7 +6334,11 @@ function leerBancoPersona() {
   const v = id => document.getElementById(id).value.trim();
   const d = b.esEs ? { iban: normalizarIban(v('pIban')), titular_cuenta: v('pTitular') }
                    : { cbu: v('pCbu').replace(/\D/g, ''), numero_cuenta: v('pNroCuenta'), banco: v('pBanco') };
-  const cambios = Object.keys(d).filter(k => d[k] !== b.antes[k]);
+  // Cambió lo que se tocó: el campo distinto de como llegó (7-dic). Antes se comparaba el CBU ya sin espacios ni guiones
+  // con el guardado tal cual: un CBU guardado con espacios (o un alias) contaba como cambiado aunque nadie lo tocara, y
+  // si no daba, la ficha entera no se guardaba (ni las etiquetas); con un alias, hasta podía borrarlo.
+  const campo = { cbu: 'pCbu', numero_cuenta: 'pNroCuenta', banco: 'pBanco', iban: 'pIban', titular_cuenta: 'pTitular' };
+  const cambios = Object.keys(d).filter(k => v(campo[k]) !== String(b.antes[k] || '').trim());
   if (!cambios.length) return null;
   if (b.esEs) {
     if (d.iban && !ibanValido(d.iban)) { toast('El IBAN no es válido: revisalo'); return false; }
@@ -6346,7 +6350,8 @@ function leerBancoPersona() {
     const m = d.cbu ? cbuMotivo(d.cbu) : '';
     if (!confirm((m ? '⚠ ' + m + '\n\n' : '') + '¿Cambiar el CBU?\n\nAntes: ' + (b.antes.cbu || '(sin CBU)') + '\nAhora: ' + (d.cbu || '(vacío)'))) return false;
   }
-  const out = {}; Object.keys(d).forEach(k => { out[k] = d[k] || null; });
+  // Sólo lo que cambió: si se corrige el banco, el CBU queda como estaba.
+  const out = {}; cambios.forEach(k => { out[k] = d[k] || null; });
   // Viaja con de quién es: si mientras se guarda abren a otra persona, no se mezcla.
   return { b, d: out };
 }
