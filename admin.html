@@ -1335,6 +1335,16 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .fbx-resumen-t b{font-size:14px;color:var(--r-ink)}
 .fbx-resumen-t span{font-size:12.5px;color:var(--r-muted)}
 .fbx-acc{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--r-line);margin-bottom:4px}
+.fbx-acc .fbx-out-box{margin-left:auto}
+.fbx-out-box{display:inline-flex;align-items:center;gap:8px}
+.fbx-out{background:#111827;color:#fff;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;white-space:nowrap}
+.fbx-cargo{font-size:12px;color:#374151}
+button.tg-dh{border:0;font:inherit;font-size:13px;font-weight:600;color:var(--tg-gris);text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+button.tg-dh .tg-sd-mas{font-size:10px;font-weight:500;color:#9ca3af;visibility:hidden}
+button.tg-dh:hover .tg-sd-mas,button.tg-dh:focus-visible .tg-sd-mas{visibility:visible}
+button.tg-dh.sd{color:#111827}
+.tg-sd{display:inline-block;width:max-content;font-size:10px;font-weight:600;background:#111827;color:#fff;border-radius:999px;padding:2px 8px;margin-left:0}
+.tg-pl th .tg-sd{display:block;margin-top:3px}
 .fbx-lista{display:flex;flex-direction:column}
 .fbx-item{padding:14px 0!important}
 .fbx-item-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
@@ -4424,6 +4434,8 @@ async function loadAll() {
   gerenciaExt = new Set(Array.isArray(geCfg && geCfg.value) ? geCfg.value : []);
   const dtCfg = (cfgData || []).find(c => c.key === 'dispo_tipo');
   dispoTipos = (dtCfg && dtCfg.value && typeof dtCfg.value === 'object') ? dtCfg.value : {};
+  const sdCfg = (cfgData || []).find(c => c.key === 'showdays');
+  showDays = (sdCfg && sdCfg.value && typeof sdCfg.value === 'object') ? sdCfg.value : {};
   const vincCfg = (cfgData || []).find(c => c.key === 'dispo_vinculos');
   dispoVinculos = (vincCfg && vincCfg.value && typeof vincCfg.value === 'object') ? vincCfg.value : {};
   const docsCfg = (cfgData || []).find(c => c.key === 'documentos_firma');
@@ -7432,8 +7444,8 @@ const INC_CATALOGO = [
     acciones: ['Se consultó a boletería', 'Se le negó el ingreso', 'Se habilitó el ingreso', 'Se avisó a coordinación'] },
   { cat: 'Ubicación', tipos: [['Cambio de ubicación', 1], ['Ubicación ocupada', 1], ['Entrada duplicada', 2], ['Persona fuera de su sector', 1], ['Visión obstruida', 1]],
     acciones: ['Se reubicó a la persona', 'Se verificó la entrada', 'Se consultó a boletería', 'Se acompañó a su ubicación', 'Se avisó a producción'] },
-  { cat: 'Infraestructura', tipos: [['Derrame / piso resbaladizo', 1], ['Butaca o baranda rota', 1], ['Baño fuera de servicio', 1], ['Falla eléctrica o de iluminación', 2], ['Salida obstruida', 3]],
-    acciones: ['Se avisó a mantenimiento', 'Se señalizó o se cerró el paso', 'Se limpió', 'Se liberó el paso'] },
+  { cat: 'Infraestructura', tipos: [['Derrame / piso resbaladizo', 1], ['Butaca o baranda rota', 1], ['Baño fuera de servicio', 1], ['Falla eléctrica o de iluminación', 2], ['Alarma u olor a quemado', 2], ['Salida obstruida', 3]],
+    acciones: ['Se avisó a mantenimiento', 'Se señalizó o se cerró el paso', 'Se limpió', 'Se liberó el paso', 'Se llamó a los bomberos', 'Se derivó a la gente a otra concesión'] },
   { cat: 'Personal', tipos: [['Falta personal en el sector', 2], ['Personal descompuesto', 2], ['Problema de conducta o uniforme', 1]],
     acciones: ['Se cubrió con otra persona', 'Se avisó a coordinación', 'Se relevó a la persona'] },
   // Las asistencias a personas con discapacidad (la propuesta AX las informa aparte). Las ubicaciones accesibles, por silla de
@@ -7452,7 +7464,7 @@ function incCategoria(cat) { return INC_CATALOGO.find(c => c.cat === cat) || INC
 function incNivelDe(cat, tipo) { const t = incCategoria(cat).tipos.find(x => x[0] === tipo); return t ? t[1] : 1; }
 // La criticidad con un criterio fijo (Thomas, 15-nov): la del tipo, y Grave si se derivó en ambulancia o se avisó a la
 // policía. No se elige a mano; la base hace lo mismo (incidencias-criterio.sql).
-const INC_SUBEN_A_GRAVE = ['Se derivó en ambulancia (SAME)', 'Se dio aviso a la policía'];
+const INC_SUBEN_A_GRAVE = ['Se derivó en ambulancia (SAME)', 'Se dio aviso a la policía', 'Se llamó a los bomberos'];
 function incSubeAGrave(acciones) { return (acciones || []).some(a => INC_SUBEN_A_GRAVE.includes(a)); }
 // Lugares que no están dibujados en el plano (el anillo, con sus puertas,
 // la gastronomía y los baños, y las calles de afuera, sí lo están).
@@ -12701,11 +12713,30 @@ function tgAplicarBusq() {
   res.innerHTML = lineas.length ? lineas.slice(0, 4).join('<br>') + (lineas.length > 4 ? '<br>… y ' + (lineas.length - 4) + ' más' : '') : ids.size ? (ids.size === 1 ? 'Está en la nómina, pero sin turnos en este evento' : ids.size + ' en la nómina, sin turnos en este evento') : 'Nadie con ese nombre o CUIL';
   if (primera && primera.scrollIntoView) primera.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+// ── Showday (7-dic, Mercedes: «que figure en los turnos de acreditaciones el día showday») ── El día del evento, en la
+// grilla y en la planilla (los demás son de armado o de acreditación). Se marca tocando el día; queda en config.showdays.
+function tgEsShowday(c, d) { return !!c && Array.isArray(showDays[c.id]) && showDays[c.id].includes(d); }
+async function tgToggleShowday(d) {
+  const c = convs.find(x => x.id === tgConvId); if (!c || !/^\d{4}-\d{2}-\d{2}$/.test(String(d))) return;
+  let marcar;
+  try {
+    const { data, error } = await sb.from('config').select('value').eq('key', 'showdays').maybeSingle(); if (error) throw error;
+    const base = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {});
+    const l = new Set(Array.isArray(base[c.id]) ? base[c.id] : []);
+    marcar = !l.has(d); if (marcar) l.add(d); else l.delete(d);
+    if (l.size) base[c.id] = [...l].sort(); else delete base[c.id];
+    const r = await sb.from('config').upsert({ key: 'showdays', value: base, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
+    showDays = base;
+  } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); return; }
+  toast(marcar ? '✓ ' + tgDia(d) + ' quedó como showday' : tgDia(d) + ' ya no es showday');
+  renderTurnosAcr();
+}
+const tgShowdayTit = (c, d) => tgEsShowday(c, d) ? 'Showday: el día del evento. Tocá para sacarlo' : 'Tocá para marcar el ' + tgDia(d) + ' como showday (el día del evento)';
 function tgGrillaHTML(c) {
   const g = tgGrilla(c), nd = g.dias.length, delConv = posts.filter(x => x.convId === c.id);
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
-  const cab = '<div></div>' + g.dias.map(d => `<div class="tg-dh">${e(tgDia(d))}</div>`).join('');
+  const cab = '<div></div>' + g.dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : '<span class="tg-sd-mas">+ showday</span>'}</button>`).join('');
   const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span><span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
@@ -12764,7 +12795,7 @@ function tgPlanillaHTML(c) {
   const m = tgPlSeleccion(todo);
   const chips = '<div class="tg-pl-dias"><span>Días:</span><button type="button" class="turno-chip chico' + (tgPlDias.size ? '' : ' on') + '" onclick="tgPlToggleDia(\'*\')">Todos</button>'
     + todo.dias.map(d => '<button type="button" class="turno-chip chico' + (tgPlDias.has(d) ? ' on' : '') + '" onclick="tgPlToggleDia(\'' + e(d) + '\')">' + e(tgDia(d)) + '</button>').join('') + '</div>';
-  const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th>' + e(tgDia(d)) + '</th>').join('');
+  const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th' + (tgEsShowday(c, d) ? ' class="sd"' : '') + '>' + e(tgDia(d)) + (tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : '') + '</th>').join('');
   const filas = m.filas.map(f => '<tr><td class="tg-pl-c"><b>' + e(f.nombre) + '</b>' + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>'
     + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : x.estado === 'avisado' ? 'tg-pl-falta' : 'tg-pl-prop') + '" data-pid="' + e(x.x.personaId || '') + '" title="' + (TG_ESTADOS[x.estado] || '') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + '</td>').join('') + '</tr>').join('');
   return `<div class="tg-pl-acc">${chips}<span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()" title="Baja en Excel los días elegidos, con los colores">↓ Excel</button> <button type="button" class="btn btn-sec btn-sm" onclick="tgPdfGrilla()" title="Abre la planilla de los días elegidos para guardarla en PDF o imprimirla">↓ PDF</button></span></div>
@@ -12775,7 +12806,7 @@ function tgPlanillaHTML(c) {
 function tgPlFilas(c) {
   const m = tgPlSeleccion(tgMatriz(c));
   const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('es-AR', { weekday: 'long' }).toUpperCase() + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
-  const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(dia))], celdas = {};
+  const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(d => dia(d) + (tgEsShowday(c, d) ? ' · SHOWDAY' : '')))], celdas = {};
   m.filas.forEach((f, i) => {
     filas.push([f.nombre, f.horario].concat(f.celdas.map(x => !x ? '' : x.libre ? x.texto : x.texto + (x.conf ? '' : x.estado === 'avisado' ? ' (falta confirmar)' : ' (sin mail)'))));
     f.celdas.forEach((x, j) => { if (x) celdas[(i + 1) + ',' + (j + 2)] = TG_PL_COLOR[tgPlEstado(x)]; });
@@ -12804,7 +12835,7 @@ function tgPdfGrilla() {
     .ley{display:flex;gap:14px;font-size:10px;color:#333;margin:10px 0 0} .ley i{display:inline-block;width:14px;height:10px;border:1px solid #D4D4D8;vertical-align:middle;margin-right:4px}
     @media print{body{padding:0}}
   </style></head><body><h1>Grilla de turnos · ${e(nombre)}</h1><div class="sub">${c.venue ? e(c.venue) + ' · ' : ''}${m.dias.length} día${m.dias.length === 1 ? '' : 's'} · Show Business Solutions · ${new Date().toLocaleDateString('es-AR')}</div>
-  <table><thead><tr><th>Cargo</th>${m.dias.map(d => '<th>' + e(tgDia(d)) + '</th>').join('')}</tr></thead><tbody>
+  <table><thead><tr><th>Cargo</th>${m.dias.map(d => '<th>' + e(tgDia(d)) + (tgEsShowday(c, d) ? ' · Showday' : '') + '</th>').join('')}</tr></thead><tbody>
   ${m.filas.map(f => '<tr><td class="c">' + e(f.nombre) + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>' + f.celdas.map(x => !x ? '<td class="v"></td>' : '<td style="' + col[tgPlEstado(x)] + '">' + e(x.libre ? x.texto : tgApellido(x.x) + (x.presente ? ' · P' : '')) + '</td>').join('') + '</tr>').join('')}
   </tbody></table>
   <div class="ley"><span><i style="background:#1B3A6B"></i>Confirmó</span><span><i style="background:#FBE6C9"></i>Mail enviado</span><span><i style="background:#fff"></i>Sin mail</span><span><i style="background:#F7F7F8"></i>Libre (horario)</span></div>
@@ -18516,7 +18547,7 @@ function esGeneral(c) { return !!c && (c.disp_general === true || (c.disp_genera
 // noche). Cada evento de Externos toma la gente de una de las dos: acreditaciones (por el nombre, los turnos o los puestos
 // de operador) o servicios (el resto: hidratación, boletería…); se cambia en el evento (config.dispo_tipo).
 const DISPO_TIPOS = { servicios: 'Servicios', acreditaciones: 'Acreditaciones' };
-let dispoTipos = {};
+let dispoTipos = {}, showDays = {};
 function tipoDeGeneral(g) { if (!esGeneral(g)) return ''; const n = String(g.nombre || ''); return /acreditaciones/i.test(n) ? 'acreditaciones' : /servicios/i.test(n) ? 'servicios' : ''; }
 function esEventoExt(c) { const a = normArea(c && c.area); return !!c && !esGeneral(c) && (a === 'externos' || a === 'ambas'); }
 // ── LAS DOS PARTES DE UN EVENTO DE EXTERNOS (4-dic) ──
@@ -19598,7 +19629,7 @@ function openHistorial(personaId) {
   const misHist = historialDePersona(p).slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
   const primero = eventos.map(x => x.fecha).filter(f => f && f <= hoyIso).sort()[0];
   if (primero) document.getElementById('mHistStats').insertAdjacentHTML('beforeend', `<div><div style="font-size:15px;font-weight:700;color:#374151;padding-top:4px">${e(fechaDMA(primero))}</div><div style="font-size:11px;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px">Primer show</div></div>`);
-  const barraHist = `<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="btn btn-sec btn-xs" onclick="closeM('mHistorial');openHiCargar('${p.id}')" title="Un show que pasó y no está acá (queda en el historial)">+ Cargar un show</button></div>`;
+  const barraHist = `<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:10px">${outBotonHTML(p, true)}<button class="btn btn-sec btn-xs" onclick="closeM('mHistorial');openHiCargar('${p.id}')" title="Un show que pasó y no está acá (queda en el historial)">+ Cargar un show</button></div>`;
   const histHTML = misHist.map(h => `
     <div class="hist-item">
       <div class="hist-dot confirmado"></div>
@@ -20223,19 +20254,28 @@ function fbPartes(f) {
 // Un evento en mayúsculas ("KORN @PARQUE SARMIENTO") se lee mejor con la inicial.
 function fbEventoTxt(s) { const t = String(s || '').trim(); return t && t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s@(-])([a-záéíóúñü])/g, (x, a, b) => a + b.toUpperCase()) : t; }
 // El cuerpo de un feedback (en la tabla y en la ventana de la persona).
-function fbCuerpoHTML(f, conv) {
+function fbCuerpoHTML(f, conv, sinCargo) {
   const p = fbPartes(f), prom = promedioFb(f);
   const evento = conv ? conv.nombre : fbEventoTxt(p.evento);
   const crit = prom != null ? FB_CRITERIOS.map(c => [c.titulo, f[c.id]]) : p.crit;
-  const quien = supDeFeedback(f);
   return (evento || p.puesto ? '<div class="fbx-t">' + e(evento || 'Sin show') + (p.puesto ? '<span> · ' + e(p.puesto) + '</span>' : '') + '</div>' : '')
     + (crit.length ? '<div class="fbx-crit">' + crit.map(([n, v]) => '<span>' + e(n) + ' <b>' + e(v) + '</b></span>').join('') + '</div>' : '')
     + (p.fortalezas ? '<div class="fbx-l"><span>Fortalezas</span>' + e(p.fortalezas) + '</div>' : '')
     + (p.mejorar ? '<div class="fbx-l"><span>A mejorar</span>' + e(p.mejorar) + '</div>' : '')
     + (p.resto ? '<div class="fbx-c">' + e(p.resto) + '</div>' : '')
     + (f.tener_en_cuenta ? '<div class="fbx-l aviso"><span>A tener en cuenta</span>' + e(f.tener_en_cuenta) + '</div>' : '')
-    + (quien ? '<div class="fbx-por">Por ' + e(quien) + '</div>' : '');
+    + (sinCargo ? '' : '<div class="fbx-por">Cargó ' + e(fbCargoTxt(f)) + '</div>');
 }
+// Quién cargó cada feedback (7-dic, Mercedes: «que figure también quién lo carga, por si no son objetivos»): el nombre
+// que dejó la app (el supervisor del día, con su cuenta) o el panel; si no lo hay, el usuario que lo guardó.
+function fbCargoTxt(f) {
+  const n = String((f && f.supervisor_nombre) || '').replace(/\s+/g, ' ').trim();
+  if (/^planilla de feedback$/i.test(n)) return 'Planilla (importado)';
+  if (n) return n;
+  const u = f && f.supervisor_id && typeof userProfiles !== 'undefined' ? (userProfiles || []).find(x => x.id === f.supervisor_id) : null;
+  return (u && (u.nombre || u.email)) || 'Sin dato';
+}
+const quienPanel = () => ((document.getElementById('userEmail') || {}).textContent || '').trim().split('@')[0];
 // El resultado: el color con el promedio, Operaciones, o "Comentario" (sin puntaje, no cuenta para el semáforo).
 function fbResultadoHTML(f) {
   const prom = promedioFb(f);
@@ -20342,14 +20382,15 @@ function renderFeedbacksSec() {
       const nv = fbsNuevo(x);
       return `<tr onclick="${x.p ? `openFbHistory('${x.p.id}')` : ''}" title="${x.p ? 'Ver todos sus feedbacks' : ''}"><td class="fbx-fecha">${fechaDMA(x.fecha)}</td>
         <td><div class="fbv-nom">${x.p ? eN(x.p.nombre) : 'Persona borrada'}</div>${nv ? `<span class="sv-nuevo-panel fbx-nv">${nv}</span>` : ''}</td>
-        <td class="fbx-cuerpo">${fbCuerpoHTML(x.f, x.conv)}</td>
+        <td class="fbx-cuerpo">${fbCuerpoHTML(x.f, x.conv, true)}</td>
+        <td class="fbx-cargo">${e(fbCargoTxt(x.f))}</td>
         <td>${fbResultadoHTML(x.f)}</td></tr>`;
     };
   cont.innerHTML = chips + [...porMes.entries()].map(([m, xs]) => {
     const abierto = todoAbierto || fbsMesesAbiertos.has(m), boton = hiMesBoton('fbs', m, abierto, xs.length.toLocaleString('es-AR') + ' feedback' + (xs.length === 1 ? '' : 's'));
     if (!abierto) return boton;
     const cuantos = (fbsMesPag[m] || 1) * FBS_POR_PAGINA, vista = xs.slice(0, cuantos);
-    return boton + `<div class="fbv-tabla hi-tabla fbx-tabla hi-mes-cuerpo"><table><thead><tr><th style="width:96px">Fecha</th><th style="width:220px">Persona</th><th>Feedback</th><th style="width:120px">Resultado</th></tr></thead><tbody>`
+    return boton + `<div class="fbv-tabla hi-tabla fbx-tabla hi-mes-cuerpo"><table><thead><tr><th style="width:96px">Fecha</th><th style="width:220px">Persona</th><th>Feedback</th><th style="width:160px">Cargó</th><th style="width:120px">Resultado</th></tr></thead><tbody>`
       + vista.map(fila).join('') + '</tbody></table></div>'
       + (xs.length > vista.length ? `<div style="text-align:center;margin:-4px 0 14px"><button class="btn btn-sec btn-sm" onclick="fbsMesPag['${m}']=(fbsMesPag['${m}']||1)+1;renderFeedbacksSec()">Mostrar ${Math.min(FBS_POR_PAGINA, xs.length - vista.length)} más (quedan ${xs.length - vista.length})</button></div>` : '');
   }).join('');
@@ -20696,14 +20737,29 @@ async function saveOut() {
   }
   const p = people.find(x => x.id === outTargetId); if (!p) return;
   p.out_flag = true; p.out_categoria = document.getElementById('outCat').value; p.out_nota = document.getElementById('outNota').value.trim();
-  nomRefresh(); closeM('mOut');
+  nomRefresh(); closeM('mOut'); outRefrescarVentanas(p.id);
   try { await sbUpdate('personas', outTargetId, { out_flag: true, out_categoria: p.out_categoria, out_nota: p.out_nota }); toast('Persona marcada como OUT'); } catch (_) {}
+}
+// OUT desde los feedbacks y el historial (7-dic, Mercedes: «que cuando estás en feedbacks y seleccionás a alguien puedas
+// ponerlo out de ser necesario»): el mismo OUT de la nómina, con su motivo; si ya está, se ve y se puede quitar.
+const OUT_CAT_TXT = { comportamiento: 'Comportamiento', situacion: 'Situación personal', legal: 'Caso legal' };
+function outBotonHTML(p, chico) {
+  if (!p) return '';
+  const t = chico ? 'btn-xs' : 'btn-sm';
+  return '<span class="fbx-out-box">' + (p.out_flag
+    ? `<span class="fbx-out" title="${e(p.out_nota || '')}">OUT${OUT_CAT_TXT[p.out_categoria] ? ' · ' + OUT_CAT_TXT[p.out_categoria] : ''}</span><button class="btn btn-sec ${t}" onclick="removeOut('${p.id}')">Quitar el OUT</button>`
+    : `<button class="btn btn-sec ${t}" onclick="openOutModal('${p.id}')" title="Que no se la vuelva a convocar (con el motivo)">Marcar OUT</button>`) + '</span>';
+}
+function outRefrescarVentanas(id) {
+  const abierta = m => { const x = document.getElementById(m); return !!x && x.style.display === 'flex'; };
+  if (abierta('mFbHistory')) openFbHistory(id);
+  if (abierta('mHistorial')) openHistorial(id);
 }
 async function removeOut(id) {
   if (!confirm('¿Quitar el OUT de esta persona?')) return;
   const p = people.find(x => x.id === id); if (!p) return;
   p.out_flag = false; p.out_categoria = null; p.out_nota = null;
-  nomRefresh();
+  nomRefresh(); outRefrescarVentanas(id);
   try { await sbUpdate('personas', id, { out_flag: false, out_categoria: null, out_nota: null }); toast('OUT removido'); } catch (_) {}
 }
 
@@ -20800,7 +20856,7 @@ async function saveFeedback() {
   const puntaje = colorDePromedio(prom);
   const comentario = document.getElementById('fbComentario').value.trim();
   const p = people.find(x => x.id === fbTargetId); if (!p) return;
-  const fb = { id: uid(), persona_id: fbTargetId, conv_id: fbTargetConvId || null, ...(fbTargetFecha ? { fecha: fbTargetFecha } : {}), supervisor_id: currentUserId, supervisor_nombre: currentUserName || '', puntaje, comentario: comentario || null, created_at: new Date().toISOString(),
+  const fb = { id: uid(), persona_id: fbTargetId, conv_id: fbTargetConvId || null, ...(fbTargetFecha ? { fecha: fbTargetFecha } : {}), supervisor_id: currentUserId, supervisor_nombre: currentUserName || quienPanel(), puntaje, comentario: comentario || null, created_at: new Date().toISOString(),
     actitud: fbValores.actitud, consignas: fbValores.consignas, presencia: fbValores.presencia, iniciativa: fbValores.iniciativa };
   feedbacks.push(fb);
   const newSem = calcSemaforo(fbTargetId);
@@ -20823,7 +20879,7 @@ function openFbHistory(personaId) {
     <div class="fbx-resumen-t"><b>${prom != null ? 'Promedio ' + prom.toFixed(2).replace('.', ',') + ' de 5' : 'Todavía sin evaluaciones'}</b>
       <span>${evals} evaluaci${evals === 1 ? 'ón' : 'ones'} · ${myFbs.length - evals} comentario${myFbs.length - evals === 1 ? '' : 's'}${o ? ' · Operaciones ' + o.prom.toFixed(1).replace('.', ',') + '/5 (' + o.n + ')' : ''}</span></div>
   </div>
-  <div class="fbx-acc"><button class="btn btn-primary btn-sm" onclick="closeM('mFbHistory');openFeedback('${personaId}',null)">+ Nuevo feedback</button><button class="btn btn-sec btn-sm" onclick="openFbOps('${personaId}')">+ Feedback de Operaciones</button></div>`;
+  <div class="fbx-acc"><button class="btn btn-primary btn-sm" onclick="closeM('mFbHistory');openFeedback('${personaId}',null)">+ Nuevo feedback</button><button class="btn btn-sec btn-sm" onclick="openFbOps('${personaId}')">+ Feedback de Operaciones</button>${outBotonHTML(p)}</div>`;
   if (!myFbs.length) { html += '<div class="empty">Sin feedbacks todavía</div>'; }
   else html += '<div class="fbx-lista">' + myFbs.map(fbItemHTML).join('') + '</div>';
   document.getElementById('fbHistBody').innerHTML = html;

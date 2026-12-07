@@ -8,8 +8,9 @@
 --     · opciones: las casillas de Tickets (Ya utilizada, Código inexistente, Menores);
 --     · sin_staff: "No intervino nuestro staff" (para reportar también lo que resolvió otro).
 --     Lo guarda la app al cargarla (sup_incidencia_extra, cualquier cuenta del show) y el panel.
---  2) Los tipos nuevos con su criticidad fija (todos Leve): los de Tickets, Visión obstruida y las
---     ubicaciones accesibles (silla de ruedas y movilidad reducida, aparte de vértigo).
+--  2) Los tipos nuevos con su criticidad fija: los de Tickets, Visión obstruida y las ubicaciones accesibles (silla de
+--     ruedas y movilidad reducida, aparte de vértigo), todos Leve; y Alarma u olor a quemado (Luca, 6-dic), Media, que
+--     pasa a Grave si se llamó a los bomberos (como la ambulancia y la policía).
 --  3) El parte del cierre y las novedades operativas: notas del show con su tipo (notas_show.tipo =
 --     'parte' o 'novedad'; las de antes quedan como 'nota'). El parte puede ser "Sin novedades".
 --  4) El personal del día para el informe: cuántos con presente y ausentes por sector, de la planilla
@@ -70,7 +71,7 @@ language sql immutable set search_path = public as $$
         ('Demora en la apertura de puertas', 2), ('Amontonamiento o empujones en el ingreso', 3),
         ('Ya utilizada', 1), ('Código inexistente', 1), ('Menores', 1), ('Otro problema con la entrada', 1),
         ('Cambio de ubicación', 1), ('Ubicación ocupada', 1), ('Entrada duplicada', 2), ('Persona fuera de su sector', 1), ('Visión obstruida', 1),
-        ('Derrame / piso resbaladizo', 1), ('Butaca o baranda rota', 1), ('Baño fuera de servicio', 1), ('Falla eléctrica o de iluminación', 2),
+        ('Derrame / piso resbaladizo', 1), ('Butaca o baranda rota', 1), ('Baño fuera de servicio', 1), ('Falla eléctrica o de iluminación', 2), ('Alarma u olor a quemado', 2),
         ('Salida obstruida', 3),
         ('Falta personal en el sector', 2), ('Personal descompuesto', 2), ('Problema de conducta o uniforme', 1),
         ('Ubicación accesible: silla de ruedas', 1), ('Ubicación accesible: movilidad reducida', 1),
@@ -79,7 +80,7 @@ language sql immutable set search_path = public as $$
         ('Otra incidencia', 1)
       ) t(tipo, n) where t.tipo = btrim(coalesce(p_tipo, ''))),
       least(greatest(coalesce(p_actual, 1), 1), 3)),
-    case when coalesce(p_acciones, '[]'::jsonb) ?| array['Se derivó en ambulancia (SAME)', 'Se dio aviso a la policía'] then 3 else 1 end
+    case when coalesce(p_acciones, '[]'::jsonb) ?| array['Se derivó en ambulancia (SAME)', 'Se dio aviso a la policía', 'Se llamó a los bomberos'] then 3 else 1 end
   )::smallint
 $$;
 revoke execute on function public.incidencia_nivel(text, jsonb, int) from public, anon;
@@ -147,6 +148,7 @@ revoke execute on function public.informe_staff(uuid) from anon, public;
 -- ── CÓMO QUEDÓ ── tiene que dar true en las cinco.
 select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'incidencias' and column_name = 'extra') as incidencias_con_extra,
        has_function_privilege('authenticated', 'public.sup_incidencia_extra(uuid, jsonb)', 'execute') as guardar_extra,
-       public.incidencia_nivel('Visión obstruida', '[]'::jsonb, 3) = 1 and public.incidencia_nivel('Ya utilizada', '[]'::jsonb, 2) = 1 as tipos_nuevos,
+       public.incidencia_nivel('Visión obstruida', '[]'::jsonb, 3) = 1 and public.incidencia_nivel('Ya utilizada', '[]'::jsonb, 2) = 1
+          and public.incidencia_nivel('Alarma u olor a quemado', '["Se llamó a los bomberos"]'::jsonb, 1) = 3 as tipos_nuevos,
        exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'notas_show' and column_name = 'tipo') as partes_y_novedades,
        not has_function_privilege('anon', 'public.informe_staff(uuid)', 'execute') and has_function_privilege('authenticated', 'public.informe_staff(uuid)', 'execute') as personal_del_dia;
