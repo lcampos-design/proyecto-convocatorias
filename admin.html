@@ -4312,6 +4312,13 @@ async function loadAll() {
       // (archivo_cv->>nombre) obligaba a la base a leer el CV entero de cada inscripción: tardaba, se cortaba, y la
       // nómina se quedaba sin saber quién mandó CV ("Ver datos" en lugar de "Ver CV"). Sin esa columna, como antes;
       // si tampoco, sin el dato.
+      // 7-dic (Supabase se quedó sin presupuesto de disco y esta lista era lo que más leía: cada tanda de 1.000 ordenaba
+      // la tabla entera): de una sola vez con solicitudes_lista (solicitudes-lista.sql), una lectura por vuelta. Sin esa
+      // función (o si vuelve vacía), de a tandas como antes.
+      try {
+        const u = await conTurno(() => sb.rpc('solicitudes_lista'));
+        if (u && !u.error && Array.isArray(u.data) && u.data.length) return { data: u.data };
+      } catch (_) {}
       const pedir = extra => traerEnTandas((a, b) => sb.from('solicitudes').select(cols + extra).order('created_at', { ascending: false }).order('id').range(a, b), 'solicitudes');
       let r = await pedir(',cv_nombre');
       if (r.error && !r.data.length) r = await pedir(',cv_nombre:archivo_cv->>nombre');
