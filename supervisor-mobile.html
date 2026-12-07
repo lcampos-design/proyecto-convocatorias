@@ -257,6 +257,8 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .com-x{font:400 13.5px/1.45 var(--inc-fuente);color:var(--tinta);margin-top:4px;white-space:pre-wrap;word-break:break-word}
 .com-p{font:500 11.5px var(--inc-fuente);color:var(--gris);margin-top:4px}
 .com-borrar{border:0;background:none;color:var(--gris);text-decoration:underline;font:inherit;cursor:pointer;padding:0}
+.rec-gente{font:500 13px/1.45 var(--inc-fuente);color:var(--tinta);background:var(--fondo);border-radius:12px;padding:10px 12px;margin:-6px 0 14px}
+.rec-luego{display:block;margin:14px auto 0}
 .sch-dia{font:700 13px var(--inc-fuente);color:var(--tinta);margin:18px 0 8px}
 .sch-t{background:var(--tarjeta);border-radius:14px;padding:12px 14px;margin-bottom:8px}
 .sch-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}.sch-h b{font:700 14px var(--inc-fuente);color:var(--tinta)}.sch-h span{font:500 12px var(--inc-fuente);color:var(--gris)}
@@ -782,6 +784,19 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
   </div>
 </div>
 
+<!-- Recordatorio de feedback (7-dic, Mercedes): al terminar el presentismo de Servicios y después del último showday -->
+<div class="fb-sheet hidden" id="recSheet">
+  <div class="fb-overlay" onclick="svCerrarRecordatorio()"></div>
+  <div class="fb-card">
+    <div class="fb-handle"></div>
+    <div class="fb-title" id="recTitulo">Falta el feedback</div>
+    <div class="fb-sub" id="recSub"></div>
+    <div class="rec-gente" id="recGente"></div>
+    <button class="fb-send" onclick="svRecIr()">Cargar el feedback</button>
+    <button type="button" class="com-borrar rec-luego" onclick="svCerrarRecordatorio()">Más tarde</button>
+  </div>
+</div>
+
 <!-- Bottom sheet: dar feedback -->
 <div class="fb-sheet hidden" id="fbSheet">
   <div class="fb-overlay" onclick="closeFbSheet()"></div>
@@ -1138,6 +1153,7 @@ async function loadData() {
     setLoad(true, 90);
     renderHome();
     showScreen('screenHome');
+    svChequearRecordatorios().catch(() => {});
   } catch (err) { toast('Error cargando datos'); console.error(err); }
   setLoad(false);
 }
@@ -1773,6 +1789,7 @@ function openExt(convId) {
     document.getElementById('extSch').innerHTML = nt.length ? '<span class="hub-chip">' + nt.length + ' turnos</span>' + (nd > 1 ? '<span class="hub-chip">' + nd + ' días</span>' : '') : ''; }
   showScreen('screenExt');
   svPintarHubContratos(convId, 'extCt');
+  svChequearFin(c).catch(() => {});
 }
 
 async function openConv(convId) {
@@ -1875,6 +1892,89 @@ function renderEquipo(c) {
 }
 
 function goHome() { showScreen('screenHome'); renderHome(); }
+// ── Recordatorio de feedback (7-dic, Mercedes: «que haga recordatorios después del último showday de cargar feedback,
+// sobre todo en acreditación»; «y en servicio, cuando el presentismo esté completo, así sea ausentes o presentes, que
+// cuando terminen les salte un recordatorio de que tienen que cargar el feedback») ──
+// Servicios: al marcar al último del día en Presentismo. Acreditaciones (y Servicios, si quedó sin hacer): desde las 18 del
+// último showday (sin showday marcado, el último día de la grilla; en Servicios, el último día de sus puestos) y los 10 días
+// siguientes, al abrir la app o el evento. Una vez por sesión y por día para cada parte, y sólo si falta alguno.
+const SV_REC_HORA = 18, SV_REC_DIAS = 10;
+let svRec = null;
+// ¿Tiene feedback ese día en esa parte? (de esta cuenta o de otra; los de antes, sin parte, cuentan en cualquiera)
+function svFbTiene(p, parte, dia) {
+  const mios = (p.mis_feedbacks || []).filter(f => (!f.fecha || !dia || f.fecha === dia) && (!parte || !f.parte || f.parte === parte)).length;
+  const todos = Array.isArray(p.partes_dia) ? p.partes_dia.filter(x => !parte || !x || x === parte).length : (p.feedbacks_dia || 0);
+  return mios > 0 || todos > 0;
+}
+// Quiénes de esa parte no tienen el feedback del día que abre la pantalla de Feedback.
+async function svFbFaltan(c, parte, filas) {
+  const dia = svFechaDe(c);
+  const [rq, rl] = await Promise.all([sb.rpc('sup_equipo', { p_conv_id: c.id, p_fecha: dia || null }), filas ? { data: filas } : sb.rpc('sup_lista', { p_conv_id: c.id })]);
+  if (!rq || rq.error || !Array.isArray(rq.data)) return null;
+  const partes = new Map();
+  ((rl && !rl.error && rl.data) || []).filter(x => x.persona_id && x.estado !== 'rechazado').forEach(x => { const k = partes.get(x.persona_id) || new Set(); k.add(svParteDe(c, x)); partes.set(x.persona_id, k); });
+  const gente = rq.data.filter(p => !partes.size || (partes.get(p.id) || new Set()).has(parte));
+  return { total: gente.length, faltan: gente.filter(p => !svFbTiene(p, parte, dia)).map(p => String(p.nombre || '').trim()).filter(Boolean) };
+}
+const svRecClave = (c, parte, extra) => 'svRec:' + c.id + ':' + parte + ':' + svHoyISO() + (extra ? ':' + extra : '');
+async function svRecordar(c, parte, motivo, filas, extra) {
+  if (!SV_APP_EXT || !c || !SV_PARTES[parte]) return false;
+  const clave = svRecClave(c, parte, extra);
+  try { if (sessionStorage.getItem(clave)) return false; } catch (_) {}
+  const r = await svFbFaltan(c, parte, filas).catch(() => null);
+  if (!r || !r.faltan.length) return false;
+  // Sin tapar otra hoja abierta (si está cargando un feedback, no se lo interrumpe).
+  if (document.querySelector('.fb-sheet:not(.hidden)')) return false;
+  try { sessionStorage.setItem(clave, '1'); } catch (_) {}
+  svRec = { convId: c.id, parte };
+  const n = r.faltan.length, quien = n === 1 ? '1 persona' : n + ' personas', nom = String(c.nombre || '').split(' — ')[0];
+  document.getElementById('recTitulo').textContent = motivo === 'presentismo' ? 'Presentismo completo' : 'Falta el feedback';
+  document.getElementById('recSub').textContent = motivo === 'presentismo'
+    ? 'Ya marcaste a todos. Ahora falta el feedback de Servicios: ' + quien + ' sin feedback.'
+    : nom + ': ' + (parte === 'acreditaciones' ? 'terminó el último showday' : 'terminaron los días de Servicios') + '. Falta el feedback de ' + SV_PARTES[parte] + ' de ' + quien + '.';
+  const ver = r.faltan.slice(0, 6);
+  document.getElementById('recGente').textContent = ver.join(', ') + (n > ver.length ? ' y ' + (n - ver.length) + ' más' : '');
+  document.getElementById('recSheet').classList.remove('hidden');
+  return true;
+}
+function svCerrarRecordatorio() { document.getElementById('recSheet').classList.add('hidden'); svRec = null; }
+function svRecIr() {
+  const r = svRec; svCerrarRecordatorio(); if (!r) return;
+  svEqParteConv = r.convId; svEqParte = r.parte; openConv(r.convId);
+}
+// ¿Ya terminó esa parte? (desde las 18 de su último día, y hasta 10 días después)
+function svParteTermino(fin) {
+  if (!fin) return false;
+  const hoy = svHoyISO(), d = new Date(fin + 'T12:00:00'); d.setDate(d.getDate() + SV_REC_DIAS);
+  const hasta = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  return hoy <= hasta && (hoy > fin || (hoy === fin && new Date().getHours() >= SV_REC_HORA));
+}
+// Las partes que le tocan a esta cuenta: el encargado de servicios, Servicios; los de acreditaciones, Acreditaciones; el resto, las dos.
+function svPartesDeCuenta() { return svZona === 'servicios' ? ['servicios'] : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? ['acreditaciones'] : ['acreditaciones', 'servicios']; }
+async function svChequearFin(c) {
+  if (!SV_APP_EXT || !c) return false;
+  const fs = svFechasDe(c); if (!fs.length || fs[0] > svHoyISO()) return false;
+  const [rs, rl] = await Promise.all([sb.rpc('sup_showdays', { p_conv_id: c.id }).then(x => x, () => null), sb.rpc('sup_lista', { p_conv_id: c.id })]);
+  const filas = ((rl && !rl.error && rl.data) || []).filter(x => x.persona_id && x.estado !== 'rechazado');
+  const sds = rs && !rs.error && Array.isArray(rs.data) ? rs.data.filter(f => /^\d{4}-\d{2}-\d{2}$/.test(String(f))).sort() : [];
+  for (const parte of svPartesDeCuenta()) {
+    const deP = filas.filter(x => svParteDe(c, x) === parte); if (!deP.length) continue;
+    let fin;
+    if (parte === 'acreditaciones') { const g = (c.turnos || []).filter(t => t && t.nombre && t.fecha).map(t => t.fecha).sort(); fin = sds.length ? sds[sds.length - 1] : g.length ? g[g.length - 1] : fs[fs.length - 1]; }
+    else { const d = deP.flatMap(x => svFechasDePost(c, x)).sort(); fin = d[d.length - 1]; }
+    if (svParteTermino(fin) && await svRecordar(c, parte, 'fin', filas)) return true;
+  }
+  return false;
+}
+// Al abrir la app: los eventos de Externos que terminaron en los últimos días (el más reciente primero).
+async function svChequearRecordatorios() {
+  if (!SV_APP_EXT) return;
+  const hoy = svHoyISO();
+  const d = new Date(hoy + 'T12:00:00'); d.setDate(d.getDate() - SV_REC_DIAS); const desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const cand = convs.filter(c => { const fs = svFechasDe(c); return fs.length && fs[0] <= hoy && fs[fs.length - 1] >= desde; })
+    .sort((a, b) => svFechasDe(b).slice(-1)[0].localeCompare(svFechasDe(a).slice(-1)[0])).slice(0, 3);
+  for (const c of cand) { try { if (await svChequearFin(c)) return; } catch (_) {} }
+}
 // ── Feedback a cualquiera (3-dic) ──
 var svFbLibreOk = false, svFbLibre = null, svFbLibreT = null, svFbLibreRes = [];
 function svAbrirFbLibre() {
@@ -2484,6 +2584,11 @@ async function marcar(postId, valor) {
   // (2-dic, Thomas: "si tocamos Presente, que directamente salga el contrato"), en cualquier jornada.
   const c = convs.find(z => z.id === currentConvId), sl = c && svSlotsLista(c).find(s => s.id === slot);
   if (sl && (sl.nombre || SV_APP_EXT) && (nuevo === 'presente' || actual === 'presente')) svContratoTurno(postId, slot, x.nombre, !sl.nombre);
+  // Servicios (7-dic, Mercedes): al marcar al último del día (presente o ausente), el recordatorio del feedback.
+  if (SV_APP_EXT && nuevo && c && svParte === 'servicios' && listaSlotId === slot) {
+    const base = svEnLista(c);
+    if (base.length && base.every(y => (y.presentes || {})[slot])) svRecordar(c, 'servicios', 'presentismo', lista, 'p' + slot).catch(() => {});
+  }
 }
 function svFaltanCt() {
   const c = convs.find(z => z.id === currentConvId), sl = c && svSlotDeLista(c); if (!sl || !svCtListo) return [];
