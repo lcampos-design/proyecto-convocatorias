@@ -1845,14 +1845,21 @@ function svEqParteInicial(c) {
   return n('servicios') >= n('acreditaciones') ? 'servicios' : 'acreditaciones';
 }
 function svEqElegirParte(k) { if (!SV_PARTES[k]) return; svEqParte = k; svEqArea = ''; renderEquipo(convs.find(x => x.id === currentConvId)); }
-// Los feedbacks de otras cuentas ese día, en la parte abierta (sin pedidos-mercedes-7dic.sql, todos, como antes).
+// 8-dic (Mercedes: a un supervisor «le saltó que faltaba hacerle feedbacks a todos los chicos, se borraron los feedbacks»):
+// no se borró nada. En un evento de varios días el feedback se contaba sólo el del día abierto, y el recordatorio miraba el
+// último. En Externos el feedback es del evento: el de cualquier día cuenta para todo el evento, en su parte. El Arena
+// sigue día por día (cada fecha es un show).
+// De qué parte es cada feedback: en Externos, los del evento entero (feedbacks-evento.sql); sin ese SQL, los del día.
+function svFbPartes(p) { return SV_APP_EXT && Array.isArray(p.partes_evento) ? p.partes_evento : Array.isArray(p.partes_dia) ? p.partes_dia : null; }
+// Los feedbacks de otras cuentas (ese día; en Externos, en todo el evento), en la parte abierta.
 function svFbOtros(p) {
-  const n = Array.isArray(p.partes_dia) ? p.partes_dia.filter(x => !svEqParte || !x || x === svEqParte).length : (p.feedbacks_dia || 0);
+  const ps = svFbPartes(p), n = ps ? ps.filter(x => !svEqParte || !x || x === svEqParte).length : (p.feedbacks_dia || 0);
   return Math.max(0, n - svFbDelDia(p).length);
 }
 // El feedback de esta cuenta para el día abierto (los de antes del 22-nov no tienen fecha: cuentan en cualquier día).
+// En Externos, el de cualquier día del evento.
 var svEqDia = '';
-function svFbDelDia(p) { return (p.mis_feedbacks || []).filter(f => (!f.fecha || !svEqDia || f.fecha === svEqDia) && (!svEqParte || !f.parte || f.parte === svEqParte)); }
+function svFbDelDia(p) { return (p.mis_feedbacks || []).filter(f => (!f.fecha || !svEqDia || SV_APP_EXT || f.fecha === svEqDia) && (!svEqParte || !f.parte || f.parte === svEqParte)); }
 function svConTrayectoria() { return people.some(p => p && 'nuevo' in p); }
 function svQueEs(p) { return !svConTrayectoria() ? '' : p.primera_vez ? 'Primera vez' : p.nuevo ? 'Nuevo' : ''; }
 // 22-nov (Mercedes): a los nuevos el feedback era obligatorio y a los que ya vinieron, opcional. Desde el 3-dic (Thomas:
@@ -1902,10 +1909,11 @@ function goHome() { showScreen('screenHome'); renderHome(); }
 // siguientes, al abrir la app o el evento. Una vez por sesión y por día para cada parte, y sólo si falta alguno.
 const SV_REC_HORA = 18, SV_REC_DIAS = 10;
 let svRec = null;
-// ¿Tiene feedback ese día en esa parte? (de esta cuenta o de otra; los de antes, sin parte, cuentan en cualquiera)
+// ¿Tiene feedback en esa parte? (de esta cuenta o de otra; los de antes, sin parte, cuentan en cualquiera). En Externos,
+// de cualquier día del evento (8-dic): el recordatorio ya no pide de nuevo el que se cargó otro día.
 function svFbTiene(p, parte, dia) {
-  const mios = (p.mis_feedbacks || []).filter(f => (!f.fecha || !dia || f.fecha === dia) && (!parte || !f.parte || f.parte === parte)).length;
-  const todos = Array.isArray(p.partes_dia) ? p.partes_dia.filter(x => !parte || !x || x === parte).length : (p.feedbacks_dia || 0);
+  const mios = (p.mis_feedbacks || []).filter(f => (!f.fecha || !dia || SV_APP_EXT || f.fecha === dia) && (!parte || !f.parte || f.parte === parte)).length;
+  const ps = svFbPartes(p), todos = ps ? ps.filter(x => !parte || !x || x === parte).length : (p.feedbacks_dia || 0);
   return mios > 0 || todos > 0;
 }
 // Quiénes de esa parte no tienen el feedback del día que abre la pantalla de Feedback.
@@ -2035,11 +2043,13 @@ function openFbSheet(personaId, convId) {
   ta.value = ''; ta.placeholder = opcional ? 'Si pasó algo, contalo acá…' : 'Comentario (opcional)...';
   document.getElementById('fbSendBtn').disabled = true;
   renderFbCriterios();
-  const myFbs = p ? (svVeHistorialFb() ? (p.mis_feedbacks || []) : svFbDelDia(p)) : [];
+  const deTodos = !!p && SV_APP_EXT && svVeHistorialFb() && Array.isArray(p.feedbacks_evento);
+  const myFbs = p ? (deTodos ? p.feedbacks_evento : svVeHistorialFb() ? (p.mis_feedbacks || []) : svFbDelDia(p)) : [];
   const prev = document.getElementById('fbPrevSection');
+  prev.querySelector('.fb-prev-title').textContent = deTodos ? 'Los feedbacks de este evento' : 'Mis feedbacks anteriores para esta persona';
   if (myFbs.length) {
     prev.style.display = 'block';
-    const cuando = f => f.fecha ? fmtFecha(f.fecha) : f.created_at ? new Date(f.created_at).toLocaleDateString('es-AR') : '';
+    const cuando = f => (f.fecha ? fmtFecha(f.fecha) : f.created_at ? new Date(f.created_at).toLocaleDateString('es-AR') : '') + (svEqPartes && f.parte && SV_PARTES[f.parte] ? ' · ' + SV_PARTES[f.parte] : '');
     document.getElementById('fbPrevList').innerHTML = myFbs.map(f => `<div class="fb-prev-item">${f.puntaje ? `<span class="sem sem-${f.puntaje}">${f.puntaje}</span>` : '<span class="sem" style="background:var(--fondo);color:var(--tinta)">✎</span>'}<div><div style="font-size:12px;color:var(--tinta)">${f.promedio != null ? '<strong>' + f.promedio + ' de 5</strong> · ' : f.puntaje ? '' : '<strong>Comentario</strong> · '}${esc(f.comentario||'Sin comentario')}</div><div style="font-size:11px;color:var(--gris)">${esc(cuando(f))}${f.supervisor ? ' · ' + esc(f.supervisor) : ''}</div></div></div>`).join('');
   } else { prev.style.display = 'none'; }
   document.getElementById('fbSheet').classList.remove('hidden');
@@ -2358,7 +2368,10 @@ var svSoloTarde = false;
 function svToggleTarde() { svSoloTarde = !svSoloTarde; renderLista(); }
 // En Externos, los feedbacks anteriores (el semáforo y los de otras fechas) sólo los ve el Corporativo; los encargados y
 // asistentes completan el del día y punto (Mercedes). El Arena, como siempre.
-const svVeHistorialFb = () => !SV_APP_EXT || svZona === 'corporativo_externos';
+// 8-dic (Mercedes: «entré desde el usuario corporativo externos y no veía los feedbacks… que accedan [el Corporativo] y
+// los nuestros de RR. HH.»): también los usuarios de la gerencia (los de la lista de Eventos externos del panel), y los
+// dos ven los de todos los supervisores del evento (feedbacks-evento.sql), no sólo los propios.
+const svVeHistorialFb = () => !SV_APP_EXT || svZona === 'corporativo_externos' || svFbLibreOk;
 // ── Elementos entregados en el presente (6-dic, Mercedes: «entrega elementos y seleccionar cuál: chaleco nº, gorro,
 // otro y que se pueda escribir») ── Por turno: { chaleco: "12" (o true sin número), gorra: true, otro: "Handy" }.
 // Se guarda con sup_elementos (pedidos-mercedes-6dic.sql); sin el SQL, no aparece.
