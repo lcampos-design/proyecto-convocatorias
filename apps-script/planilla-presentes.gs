@@ -82,7 +82,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '19-nov 13:15, Externos: el puesto del bloque sin la cantidad';
+var VERSION = '8-dic, el reporte y el informe para socios con el diseño de SBS (y la Navidad)';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -1121,13 +1121,17 @@ function mandarSocios_(s, para, prueba) {
     + '<div style="margin-top:28px;padding-top:22px;border-top:1px solid #ececf1">'
     + '<img src="' + SITIO + '/firmas/firma-rrhh.jpg" alt="Show Business Solutions · Gerencia de RR. HH." width="300" style="max-width:300px;width:100%;height:auto;display:block;border:0"></div>'
     + '</div></div>';
+  // 8-dic: si la plataforma lo manda armado (el diseño de SBS, con la Navidad cuando está prendida), va ese.
+  if (s.mail && s.mail.socios && s.mail.socios.html) { html = s.mail.socios.html; texto = s.mail.socios.text || texto; }
   MailApp.sendEmail({ to: para, subject: (prueba ? '[Prueba] ' : '') + 'Informe del show - ' + s.nombre + ' ' + ddmm, body: texto, htmlBody: html, name: 'Show Business Solutions' });
 }
 
 function mandarReporte_(s, para, prueba) {
   var ddmm = s.fecha.slice(8, 10) + '/' + s.fecha.slice(5, 7);
   var asunto = (prueba ? '[Prueba] ' : '') + 'Reporte de incidencias - ' + s.nombre + ' ' + ddmm;
-  var c = cuerpoReporte_(s), o = { to: para, subject: asunto, body: c.texto, htmlBody: c.html, name: 'Show Business Solutions' };
+  // 8-dic: si la plataforma lo manda armado (el diseño de SBS, con la Navidad cuando está prendida), va ese.
+  var c = s.link && s.mail && s.mail.reporte && s.mail.reporte.html ? { texto: s.mail.reporte.text || cuerpoReporte_(s).texto, html: s.mail.reporte.html } : cuerpoReporte_(s);
+  var o = { to: para, subject: asunto, body: c.texto, htmlBody: c.html, name: 'Show Business Solutions' };
   // Sin PDF adjunto (Thomas, 15-nov: 'si editamos la gravedad, el pdf está con la data vieja; si lo quieren en pdf,
   // que lo descarguen del link'): el link muestra siempre lo actualizado y tiene 'Descargar PDF'. Sólo si no
   // llegó el link (no debería pasar) va el PDF de respaldo, para que el mail no salga vacío.

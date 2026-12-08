@@ -17,6 +17,7 @@
 import crypto from 'crypto';
 import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias, staffDelShow } from './_lib/informe-pdf.js';
 import { linkInforme, linkSocios, linkTodos } from './informe.js';
+import { mailsDelShow } from './_lib/mails-reporte.js';
 
 // Con pdf: true, el PDF de cada show lo imprime Chromium (el Informe de la gerencia, idéntico): hasta un minuto.
 export const config = { maxDuration: 60 };
@@ -88,6 +89,8 @@ export default async function handler(req, res) {
     // La carpeta con todos los informes (un link fijo), para el pie del mail: la del Arena y la de los socios.
     show.link_todos = linkTodos(clave, 'informe');
     show.link_todos_socios = linkTodos(clave, 'socios');
+    // Los dos mails ya armados, con el diseño de SBS y la Navidad (8-dic): el script los usa si vienen.
+    try { show.mail = await mailsDelShow(show, lista); } catch (_) {}
     // El PDF: el Informe de la gerencia, con las incidencias tal cual están en la base. Si falla, el script usa el suyo.
     if (cuerpo.pdf === true) {
       try {
