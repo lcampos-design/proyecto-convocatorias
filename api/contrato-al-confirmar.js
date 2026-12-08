@@ -142,7 +142,7 @@ export function jornadaSinGrilla(conv, turnoId, turno, puesto) {
 }
 const hoyLarga = () => new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).toUpperCase();
 
-const COLS_POST = 'id,conv_id,persona_id,puesto_id,nombre,cuit,presentes,asignaciones';
+const COLS_POST = 'id,conv_id,persona_id,puesto_id,nombre,cuit,presentes,asignaciones,dias';
 async function contratoTurno(req, res, cuerpo, servicio, resend) {
   const quien = await quienLlama(req);
   if (!quien) return res.status(401).json({ error: 'Hace falta la sesión del panel' });
@@ -202,17 +202,21 @@ export function periodoDe(conv, post, turno, puesto, pagoPuestos) {
     const dias = [...new Set(fila.map(t => t.fecha).concat(FECHA.test(String(turno.fecha || '')) ? [turno.fecha] : []))].sort();
     return { clave: 'periodo:' + clave, dias, presente: fila.some(t => pres[t.id] === 'presente' && tieneAsig(t.id)), monto: propio ? turno.monto : puesto.remuneracion };
   }
-  // Sin grilla (Externos): el puesto de la persona, con su monto; los días, los del puesto o, si no tiene, los del evento.
+  // Sin grilla (Externos): el puesto de la persona, con su monto; los días, los que se le eligieron a ella (8-dic,
+  // postulaciones.dias, dias-por-persona.sql: «sólo algunos días»), si no los del puesto o, si no tiene, los del evento.
   if (!puesto || !pp[puesto.id] || !(montoANumero(puesto.remuneracion) > 0) || montoANumero(turno.monto) > 0 && turno.monto !== puesto.remuneracion) return null;
-  const propios = fechasLista(puesto.fechas);
-  const dias = (propios.length ? propios : fechasDeConv(conv)).slice().sort();
-  const presente = Object.entries(pres).some(([id, v]) => {
-    if (v !== 'presente') return false;
+  const propios = fechasLista(puesto.fechas), delEvento = fechasDeConv(conv);
+  // Los elegidos, como el panel (diasElegidosDePost): sólo los que son del evento.
+  const elegidos = fechasLista(post && post.dias).filter(f => delEvento.includes(f));
+  const delPuesto = propios.length ? propios : delEvento;
+  // Los días con presente (los del puesto): si trabajó uno que no estaba entre los elegidos, también es del período.
+  const conPresente = Object.entries(pres).map(([id, v]) => {
+    if (v !== 'presente') return '';
     const t = turnos.find(x => x && String(x.id) === id);
-    const f = t ? (t.nombre ? '' : String(t.fecha || '')) : (FECHA.test(id) ? id : '');
-    return !!f && dias.includes(f);
-  });
-  return { clave: 'periodo:' + puesto.id, dias: [...new Set(dias)], presente, monto: puesto.remuneracion };
+    return t ? (t.nombre ? '' : String(t.fecha || '')) : (FECHA.test(id) ? id : '');
+  }).filter(f => f && delPuesto.includes(f));
+  const dias = [...new Set(elegidos.length ? elegidos.concat(conPresente) : delPuesto)].sort();
+  return { clave: 'periodo:' + puesto.id, dias, presente: conPresente.length > 0, monto: puesto.remuneracion };
 }
 
 // Arma (si hace falta) y manda el contrato de una jornada. Devuelve { status, body } (lo mismo que contesta el endpoint).
