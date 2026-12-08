@@ -56,6 +56,12 @@ export async function htmlInforme(conv, fecha, incidencias, pagina, notas, staff
   process.env.TZ = 'America/Argentina/Buenos_Aires';
   let escrito = '';
   const ventana = { open: () => ({ document: { open() {}, write(h) { escrito += h; }, close() {} } }) };
+  // La Navidad (8-dic): el saludo de la cabecera sale de navidad.js del sitio, que es donde se prende y se apaga; sin el
+  // archivo (o si no responde), el informe sale como siempre.
+  try {
+    const rn = await fetch(SITIO + '/navidad.js', { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(4000) });
+    if (rn.ok) new Function('window', await rn.text())(ventana);
+  } catch (_) {}
   const stubs = {
     window: ventana, location: { origin: SITIO }, alert() {}, document: { getElementById: () => null, querySelector: () => null },
     supabase: { createClient: () => ({ auth: {}, from: () => ({}), rpc: async () => ({}) }) },

@@ -127,7 +127,7 @@ export function paginaTodos(tipo, filas) {
     + 'Están siempre actualizados y, si lo necesitan en PDF, se descarga desde cada informe.</p>'
     + (filas.length ? porMesTodos(filas, fila) : '<div class="vacio">Todavía no hay informes.</div>')
     + '<p class="pie">Proyecto llevado a cabo por la Gerencia de RR. HH.</p>'
-    + '</div></body></html>';
+    + '</div><script src="/navidad.js" defer></script></body></html>';
 }
 
 // El token → { convId, fecha }, o null si no es válido.
@@ -248,6 +248,6 @@ export default async function handler(req, res) {
   // informe; 16-nov: acá ya no se le achica el ancho, que la dejaba pegada a la izquierda y cortada). En el celular, como un
   // documento que se agranda con los dedos.
   // 27-nov: en pantalla, el informe es una hoja blanca sobre el fondo gris (lo pone el informe); acá, su ancho y su margen.
-  html = html.replace('</head>', '<style>@media screen{body{max-width:1040px;margin:28px auto!important;padding:28px 32px}}@media screen and (max-width:700px){body{margin:12px!important;padding:18px 16px}}</style></head>').replace('<body>', '<body>' + barra);
+  html = html.replace('</head>', '<style>@media screen{body{max-width:1040px;margin:28px auto!important;padding:28px 32px}}@media screen and (max-width:700px){body{margin:12px!important;padding:18px 16px}}</style></head>').replace('<body>', '<body>' + barra).replace('</body>', '<script src="/navidad.js" defer></script></body>');
   return res.status(200).send(html);
 }
