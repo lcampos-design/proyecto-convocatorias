@@ -1120,6 +1120,13 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
 .pu-partes,.pu-dias{display:flex;gap:6px;flex-wrap:wrap}
 .pu-parte,.pu-dia{border:1px solid #d4d4d8;background:#fff;color:#3f3f46;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}
 .pu-parte.on,.pu-dia.on{background:#18181b;border-color:#18181b;color:#fff}
+/* Los días de cada persona en su puesto (8-dic) */
+.g-dias{border:1px solid #d4d4d8;background:#fff;color:#3f3f46;border-radius:999px;padding:3px 10px;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.g-dias:hover{border-color:#18181b}
+.g-dias.on{background:#18181b;border-color:#18181b;color:#fff}
+.g-dias-t{font-size:11.5px;color:#6b7280;white-space:nowrap}
+.pu-dia.dp-ocup{border-color:#fdba74;color:#9a3412;background:#fff7ed}
+.pu-dia.dp-ocup.on{background:#c2410c;border-color:#c2410c;color:#fff}
 .pu-pago-nota{font-size:12px;color:#52525b;margin-top:6px;line-height:1.45}
 .pu-pago-nota:empty{display:none}
 .det-parte-tag{background:#f4f4f5;color:#3f3f46}
@@ -2850,7 +2857,7 @@ tr:hover td{background:#f9f9fb}
     <div class="post-table-wrap"><table>
       <thead><tr>
         <th><input type="checkbox" class="cb" id="gSelAll" onchange="toggleGestAll()"></th>
-        <th>Nombre</th><th>Estado</th><th>Origen</th><th>Notas</th><th style="width:70px">Acc.</th>
+        <th>Nombre</th><th>Estado</th><th title="Qué días de este puesto trabaja cada uno: con turnos de la grilla, los de sus turnos">Días</th><th>Origen</th><th>Asist.</th><th>Notas</th><th style="width:70px">Acc.</th>
       </tr></thead>
       <tbody id="gTbody"></tbody>
     </table></div>
@@ -3015,6 +3022,15 @@ tr:hover td{background:#f9f9fb}
 </div>
 
 <!-- Modal: Conflictos de agenda / Buscar por CUIT -->
+<!-- Modal: los días de una persona en su puesto (8-dic, Mercedes) -->
+<div class="modal-bg" id="mDiasPost" style="display:none" onclick="bgClose('mDiasPost',event)">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-title"><span id="dpTitulo">Días</span><button class="mclose" onclick="closeM('mDiasPost')">✕</button></div>
+    <div id="dpCuerpo"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mDiasPost')">Cancelar</button><button class="btn btn-primary" id="dpGuardarBtn" onclick="gDiasGuardar()">Guardar</button></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="mConflictos" style="display:none" onclick="bgClose('mConflictos',event)">
   <div class="modal" style="max-width:640px">
     <div class="modal-title"><span>Conflictos de agenda · Buscar por CUIT</span><button class="mclose" onclick="closeM('mConflictos')">✕</button></div>
@@ -4487,10 +4503,12 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, dias: p.dias || '' };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
+  // Los días de cada persona en el puesto (8-dic): la columna está si la trae alguna postulación (dias-por-persona.sql).
+  postsConDias = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'dias');
   feedbacks = fbData || [];
   // Si la base ya tiene la fecha del show en cada feedback (historial-feedback.sql): se ve en lo que llegó.
   fbConFecha = feedbacks.length ? Object.prototype.hasOwnProperty.call(feedbacks[0], 'fecha') : false;
@@ -12357,7 +12375,8 @@ function renderGestList() {
       + '<button class="btn btn-sec btn-xs" onclick="gCopiarTelefonos()" title="Nombre y teléfono de cada uno, para escribirles">Copiar los teléfonos</button>' : '';
   }
   const tbody = document.getElementById('gTbody');
-  if (!shown.length) { tbody.innerHTML = `<tr><td colspan="7"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
+  if (!shown.length) { tbody.innerHTML = `<tr><td colspan="8"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
+  const diasPu = fechasDePuesto(c, p);
   tbody.innerHTML = shown.map(x => {
     const pers = people.find(pp => pp.id === x.personaId);
     // Con varias fechas interesa a cuántas vino, no un sí o un no.
@@ -12368,8 +12387,71 @@ function renderGestList() {
     const asistBadge = !marcas.length
       ? `<span style="background:#f3f4f6;color:#9ca3af;border-radius:4px;font-size:11px;padding:2px 8px" title="Todavía no se pasó lista">—</span>`
       : `<span style="background:${vino ? '#d1fae5' : '#fee2e2'};color:${vino ? '#065f46' : '#991b1b'};border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600" title="${vino} presente(s)${falto ? ', ' + falto + ' falta(s)' : ''} de ${totalTurnos} turno(s)">${vino}/${totalTurnos}</span>`;
-    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gSinResponder(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
+    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gSinResponder(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
   }).join('');
+}
+
+// ── LOS DÍAS DE CADA UNO EN SU PUESTO (8-dic, Mercedes: «poder elegir los días por persona dentro del puesto, en vez de
+// que herede automáticamente todo el rango; así el control de superposición se haría sobre los días reales de cada uno»).
+// Con turnos de la grilla, sus días son los de sus turnos (se ve, no se toca acá). Sin turnos, «Todos» o los que se le
+// eligen (postulaciones.dias): esos cuentan para no cruzarla con otro evento, para la lista de cada día y para el mail.
+function gDiasCelda(c, x, diasPu) {
+  if (diasPu.length < 2) return '<span class="lr-n">—</span>';
+  if (Object.entries(asignacionesDe(x)).some(([k, v]) => v && v !== 'rechazado' && fechaDeTurno(c, k))) {
+    const d = diasRealesDePost(c, x);
+    return `<span class="g-dias-t" title="Los días de sus turnos en la grilla: ${e(d.map(diaCorto).join(', '))}">Por sus turnos · ${e(diasTexto(d))}</span>`;
+  }
+  const el = diasElegidosDePost(c, x), propios = el.length && el.length < diasPu.length;
+  return `<button type="button" class="g-dias${propios ? ' on' : ''}" onclick="gDiasAbrir('${x.id}')" title="Elegir qué días de este puesto trabaja">${e(propios ? diasTexto(el) : 'Todos (' + diasPu.length + ')')}</button>`;
+}
+let dpPostId = null, dpSel = new Set();
+function dpContexto() {
+  const x = posts.find(y => y.id === dpPostId), c = x && convs.find(y => y.id === x.convId), p = c && (c.puestos || []).find(y => y.id === x.puestoId);
+  return x && c && p ? { x, c, p, dias: fechasDePuesto(c, p) } : null;
+}
+// La persona para mirar sus otros puestos (con su id o su documento; nunca un id vacío, que juntaría a todos los externos).
+function dpPersona(x) { return personaPorId(x.personaId) || { id: x.personaId || '__post:' + x.id, cuit: x.cuit || '' }; }
+function gDiasAbrir(id) {
+  dpPostId = id; const k = dpContexto(); if (!k) return;
+  const el = diasElegidosDePost(k.c, k.x).filter(f => k.dias.includes(f));
+  dpSel = new Set(el.length ? el : k.dias);
+  document.getElementById('dpTitulo').textContent = 'Días de ' + nombrePropio(k.x.nombre || '') + ' · ' + k.p.nombre;
+  gDiasPintar(); showM('mDiasPost');
+}
+function gDiasPintar() {
+  const k = dpContexto(); if (!k) return;
+  // Lo que ya tiene en otro puesto (de este evento o de otro), día por día.
+  const ocup = new Map();
+  choquesDeFecha(dpPersona(k.x), k.c, k.p, k.dias).forEach(ch => ch.fechas.forEach(f => { const l = ocup.get(f) || []; l.push(ch.mismaConv ? 'otro puesto de este evento (' + ch.puesto + ')' : ch.conv + ' (' + ch.puesto + ')'); ocup.set(f, l); }));
+  const todos = k.dias.every(f => dpSel.has(f));
+  const botones = k.dias.map(f => {
+    const o = ocup.get(f);
+    return `<button type="button" class="pu-dia${dpSel.has(f) ? ' on' : ''}${o ? ' dp-ocup' : ''}" onclick="gDiasTocar('${f}')"${o ? ` title="Ese día ya está en ${e(o.join(', '))}"` : ''}>${e(diaCorto(f))}${o ? ' · ocupada' : ''}</button>`;
+  }).join('');
+  const choca = k.dias.filter(f => dpSel.has(f) && ocup.has(f));
+  document.getElementById('dpCuerpo').innerHTML = `
+    <div style="font-size:13px;color:#4b5563;margin-bottom:10px;line-height:1.5">Tocá los días que trabaja en este puesto. Sólo esos cuentan para no cruzarla con otro evento, para la lista de cada día y para el mail de confirmación.</div>
+    <div style="margin-bottom:8px"><button type="button" class="btn btn-sec btn-xs" onclick="gDiasTodos()">${todos ? 'Ninguno' : 'Todos los días'}</button> <span style="font-size:12px;color:#6b7280;margin-left:6px">${dpSel.size} de ${k.dias.length} días</span></div>
+    <div class="pu-dias">${botones}</div>
+    ${ocup.size ? `<div style="font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;margin-top:10px">Los días marcados «ocupada» ya está en otro puesto${choca.length ? ': sacalos para poder guardar' : ''}.</div>` : ''}
+    ${postsConDias ? '' : '<div class="tg-aviso" style="margin-top:10px">Para guardar los días de cada persona falta correr <b>dias-por-persona.sql</b> en Supabase.</div>'}`;
+  const b = document.getElementById('dpGuardarBtn'); if (b) b.disabled = !dpSel.size || !!choca.length || !postsConDias;
+}
+function gDiasTocar(f) { if (dpSel.has(f)) dpSel.delete(f); else dpSel.add(f); gDiasPintar(); }
+function gDiasTodos() { const k = dpContexto(); if (!k) return; dpSel = k.dias.every(f => dpSel.has(f)) ? new Set() : new Set(k.dias); gDiasPintar(); }
+async function gDiasGuardar() {
+  const k = dpContexto(); if (!k) return;
+  if (!postsConDias) { toast('Falta correr dias-por-persona.sql en Supabase'); return; }
+  const sel = k.dias.filter(f => dpSel.has(f));
+  if (!sel.length) { toast('Elegí al menos un día'); return; }
+  const ch = choquesDeFecha(dpPersona(k.x), k.c, k.p, sel);
+  if (ch.length) { toast('Ya está en otro puesto ' + diasTexto([...new Set(ch.flatMap(z => z.fechas))].sort()) + ': sacá ese día'); return; }
+  const valor = sel.length === k.dias.length ? null : sel.join(',');
+  try { await sbUpdate('postulaciones', k.x.id, { dias: valor }); } catch (_) { return; }
+  k.x.dias = valor || '';
+  tgIdx = null;
+  closeM('mDiasPost'); renderGestList();
+  toast('✓ ' + nombrePropio(k.x.nombre || '') + ': ' + (valor ? diasTexto(sel) : 'todos los días del puesto'));
 }
 
 // ── PASAR LISTA ──
@@ -12731,6 +12813,7 @@ const TG_CLASE = { propuesto: 'prop', avisado: 'falta', confirmado: 'conf', rech
 // Las filas con las que arranca un evento nuevo, como en el video.
 const TG_FILAS_BASE = [{ nombre: 'Operador TM', franja: 'Mañana', horario: '08:00 a 17:00' }, { nombre: 'Operador TT', franja: 'Tarde', horario: '14:00 a 23:00' }, { nombre: 'Operador TN', franja: 'Noche', horario: '22:30 a 07:30' }];
 let puestosConHorario = true, puestosConPartes = true;
+let postsConDias = true;
 let asignacionesEnBase = true, tgConvId = null, tgDispo = [], tgDispoGen = [], tgPorDoc = new Map(), tgSolPorDoc = new Map(), tgSlotElegido = null, tgBusca = '';
 let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrores = {}, tgLiqPara = '', tgEnviada = '';
 // Las filas que todavía no tienen ningún día cargado (las tres de un evento nuevo y las de "+ Turno"), la que se está
@@ -13336,7 +13419,9 @@ function tgIndice(c) {
     if (x.convId === c.id) { const l = mias.get(x.personaId) || []; l.push(x); mias.set(x.personaId, l); }
     if (x.estado === 'rechazado') return;
     const conv = porConv.get(x.convId); if (!conv || conv.archivada) return;
-    const fs = fechasDe(conv); if (!fs.length) return;
+    // 8-dic: sus días de verdad en ese evento (sus turnos o los suyos), no todos los del evento.
+    if (!fechasDe(conv).length) return;
+    const fs = diasRealesDePost(conv, x).filter(f => f >= hoyISO); if (!fs.length) return;
     const item = { convId: conv.id, fechas: fs }, doc = docNucleo(x.cuit || (personaPorId(x.personaId) || {}).cuit);
     [x.personaId, doc ? 'd:' + doc : ''].filter(Boolean).forEach(k => { const l = otros.get(k) || []; l.push(item); otros.set(k, l); });
   });
@@ -15122,7 +15207,7 @@ function renderPicker() {
   // Quien ya está en otro evento esas fechas (o en otro puesto de este) va al
   // final, marcado, y no se puede elegir: al asignar se bloquea igual.
   const cDest = convs.find(x => x.id === currentConvId);
-  const ocupado = ocupadosEnFechas(convFechasArr(cDest), x => x.convId === currentConvId && x.puestoId === currentPuestoId);
+  const ocupado = ocupadosEnFechas(fechasDePuesto(cDest, ((cDest && cDest.puestos) || []).find(q => q.id === currentPuestoId)), x => x.convId === currentConvId && x.puestoId === currentPuestoId);
   const ocup = new Map(avail.map(p => [p.id, ocupado(p)]));
   avail.sort((a, b) => (ocup.get(a.id).length ? 1 : 0) - (ocup.get(b.id).length ? 1 : 0) || (probarAca(b) ? 1 : 0) - (probarAca(a) ? 1 : 0));
   const nOcup = avail.filter(p => ocup.get(p.id).length).length;
@@ -15143,8 +15228,10 @@ function togglePickerSel(id) { if (pickerSel.has(id)) pickerSel.delete(id); else
 // cuando las dos tenían exactamente las mismas fechas. Ahora se comparan los
 // días uno por uno, y por documento, que es lo que identifica a la persona:
 // alguien con dos fichas y el mismo CUIT también se detecta.
-function choquesDeFecha(persona, convDestino, puestoDestino) {
-  const fechas = new Set(convFechasArr(convDestino));
+// 8-dic: del lado del puesto al que se la suma, sus días (o los que se le eligen); del otro lado, los días reales de cada
+// postulación (diasRealesDePost), no todo el evento.
+function choquesDeFecha(persona, convDestino, puestoDestino, diasDestino) {
+  const fechas = new Set(diasDestino || fechasDePuesto(convDestino, puestoDestino));
   if (!fechas.size) return [];
   const doc = docNucleo(persona && persona.cuit);
   const choques = [];
@@ -15156,7 +15243,7 @@ function choquesDeFecha(persona, convDestino, puestoDestino) {
     if (!mismo) return;
     if (x.convId === convDestino.id && x.puestoId === puestoDestino.id) return;   // ya está en este puesto
     const conv = convs.find(c => c.id === x.convId); if (!conv) return;
-    const comunes = convFechasArr(conv).filter(f => fechas.has(f));
+    const comunes = diasRealesDePost(conv, x).filter(f => fechas.has(f));
     if (!comunes.length) return;
     const puesto = (conv.puestos || []).find(q => q.id === x.puestoId);
     choques.push({ fechas: comunes, conv: conv.nombre, puesto: (puesto && puesto.nombre) || 'un puesto', mismaConv: conv.id === convDestino.id });
@@ -15205,7 +15292,7 @@ function ocupadosEnFechas(fechas, excluir) {
   (posts || []).forEach(x => {
     if (x.estado === 'rechazado' || (excluir && excluir(x))) return;
     const conv = (convs || []).find(cv => cv.id === x.convId); if (!conv || conv.archivada) return;
-    const comunes = convFechasArr(conv).filter(f => dias.has(f)); if (!comunes.length) return;
+    const comunes = diasRealesDePost(conv, x).filter(f => dias.has(f)); if (!comunes.length) return;
     const puesto = (conv.puestos || []).find(q => q.id === x.puestoId);
     const item = { convId: conv.id, conv: conv.nombre, puesto: (puesto && puesto.nombre) || '', fechas: comunes };
     const otra = porId.get(x.personaId), doc = docNucleo(x.cuit || (otra && otra.cuit));
@@ -15479,20 +15566,34 @@ async function masSumar(match, masivo) {
   if (libres === 0) { toast('No hay cupos libres: subí los cupos del puesto'); return; }
   match = match.slice(0, libres);
   if (!match.length) { toast('Ninguna persona coincide'); return; }
-  const chocan = match.filter(pers => choquesDeFecha(pers, c, p).length);
-  if (chocan.length) {
-    const nombres = chocan.slice(0, 6).map(x => x.nombre).join(', ') + (chocan.length > 6 ? ' y ' + (chocan.length - 6) + ' más' : '');
-    if (chocan.length === match.length) { toast('No se puede: ' + (chocan.length === 1 ? 'ya está' : 'ya están') + ' en otro puesto ese día (' + nombres + ')'); return; }
-    if (!confirm(`${chocan.length} de las ${match.length} ya están en otro puesto ese mismo día y quedan afuera:\n${nombres}\n\n¿Sumar a las otras ${match.length - chocan.length}?`)) return;
+  // 8-dic (Mercedes): quien ya está en otro puesto sólo ALGUNOS días de este se puede sumar en los días que tiene libres
+  // (quedan en postulaciones.dias). Quien choca todos los días, como antes, queda afuera.
+  const diasPu = fechasDePuesto(c, p), choq = new Map(match.map(pers => [pers.id, choquesDeFecha(pers, c, p)]));
+  const ocupadosDe = pers => new Set(choq.get(pers.id).flatMap(ch => ch.fechas));
+  const libresDe = pers => { const o = ocupadosDe(pers); return diasPu.filter(f => !o.has(f)); };
+  const chocan = match.filter(pers => choq.get(pers.id).length);
+  const sinLugar = chocan.filter(pers => !libresDe(pers).length), parciales = chocan.filter(pers => libresDe(pers).length);
+  const diasDe = new Map();   // persona → los días en que se la suma (sólo las que chocan algunos días)
+  if (parciales.length) {
+    const det = parciales.slice(0, 6).map(pers => '• ' + pers.nombre + ': ya está ' + diasTexto([...ocupadosDe(pers)].sort()) + ' (' + choq.get(pers.id).map(ch => ch.mismaConv ? 'otro puesto de este evento' : ch.conv).join(', ') + '). Libre: ' + diasTexto(libresDe(pers))).join('\n') + (parciales.length > 6 ? '\n… y ' + (parciales.length - 6) + ' más' : '');
+    if (!postsConDias) toast('Para sumar a alguien sólo en sus días libres falta correr dias-por-persona.sql en Supabase');
+    else if (confirm(`${parciales.length === 1 ? 'Ya está' : parciales.length + ' ya están'} en otro puesto algunos de estos días:\n${det}\n\n¿Sumar${parciales.length === 1 ? 'la' : 'las'} sólo en los días libres?`)) parciales.forEach(pers => diasDe.set(pers.id, libresDe(pers)));
   }
-  const sinChoque = match.filter(pers => !chocan.includes(pers));
+  const afuera = chocan.filter(pers => !diasDe.has(pers.id));
+  if (afuera.length) {
+    const nombres = afuera.slice(0, 6).map(x => x.nombre).join(', ') + (afuera.length > 6 ? ' y ' + (afuera.length - 6) + ' más' : '');
+    if (afuera.length === match.length) { if (sinLugar.length) toast('No se puede: ' + (afuera.length === 1 ? 'ya está' : 'ya están') + ' en otro puesto ' + (diasPu.length > 1 ? 'esos días' : 'ese día') + ' (' + nombres + ')'); return; }
+    if (!confirm(`${afuera.length} de las ${match.length} ya están en otro puesto ${diasPu.length > 1 ? 'esos días' : 'ese mismo día'} y quedan afuera:\n${nombres}\n\n¿Sumar a las otras ${match.length - afuera.length}?`)) return;
+  }
+  const sinChoque = match.filter(pers => !afuera.includes(pers));
   if (masivo && !confirm('¿Sumar a ' + sinChoque.length + ' persona' + (sinChoque.length === 1 ? '' : 's') + ' a ' + p.nombre + '?')) return;
-  const newPosts = sinChoque.map(pers => ({ id: uid(), convId: currentConvId, puestoId: currentPuestoId, personaId: pers.id, nombre: pers.nombre, estado: 'pendiente', notas: '' }));
+  const newPosts = sinChoque.map(pers => ({ id: uid(), convId: currentConvId, puestoId: currentPuestoId, personaId: pers.id, nombre: pers.nombre, estado: 'pendiente', notas: '', dias: (diasDe.get(pers.id) || []).join(',') }));
   posts.push(...newPosts); renderGestList(); renderPuestos(); renderDetStats();
   if (masivo) closeM('mMasiva'); else updateMasivaPreview();
   try {
-    await sbInsert('postulaciones', newPosts.map(x => ({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null })));
-    toast(masivo ? `✓ ${newPosts.length} personas sumadas a ${p.nombre}` : '✓ ' + (newPosts[0] ? newPosts[0].nombre : '') + ' sumada a ' + p.nombre);
+    await sbInsert('postulaciones', newPosts.map(x => Object.assign({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null }, x.dias ? { dias: x.dias } : {})));
+    const conSusDias = newPosts.filter(x => x.dias).length;
+    toast((masivo ? `✓ ${newPosts.length} personas sumadas a ${p.nombre}` : '✓ ' + (newPosts[0] ? newPosts[0].nombre : '') + ' sumada a ' + p.nombre) + (conSusDias ? (masivo ? ' (' + conSusDias + ' sólo en sus días libres)' : ', sólo en sus días libres') : ''));
     checkCupoLleno(currentConvId, currentPuestoId);
   } catch (_) {}
 }
@@ -16000,7 +16101,7 @@ function prepMailTemplate(area) {
     document.getElementById('mailFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
     mailExtraCtx = null;
     if (puestoDeMail && conv) {   // 4-dic: los días y los datos del mail del puesto
-      const md = mailDatosPuesto(conv, puestoDeMail.id);
+      const md = mailDatosPuesto(conv, puestoDeMail.id, String(mailSolId || '').startsWith('__post__') ? posts.find(x => x.id === mailSolId.slice(8)) : null);
       document.getElementById('mailFFecha').value = md.fecha; document.getElementById('mailFVenue').value = md.venue; document.getElementById('mailFWhatsapp').value = md.whatsapp;
       mailExtraCtx = { pago: md.pago, vianda: md.vianda, vestimenta: md.vestimenta };
     }
@@ -16482,7 +16583,7 @@ async function sendBulkMail() {
       .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
       .replace(/\{monto\}/g, montoMailDe(conv, r.puestoId) || v('bmFMonto'));
     if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
-      const md = mailDatosPuesto(conv, r.puestoId);
+      const md = mailDatosPuesto(conv, r.puestoId, r.postulacionId ? posts.find(x => x.id === r.postulacionId) : null);
       body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
         .replace(/\{pago\}/g, md.pago).replace(/\{vianda\}/g, md.vianda).replace(/• \{vestimenta\}/g, vestimentaPuntos(md.vestimenta)).replace(/\{vestimenta\}/g, md.vestimenta);
     }
@@ -18932,7 +19033,30 @@ function fechasDePuesto(c, p) {
   const propias = String((p && p.fechas) || '').split(',').map(f => f.trim()).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f));
   return (propias.length ? propias : convFechasArr(c)).slice().sort();
 }
-function fechasDePost(c, x) { return fechasDePuesto(c, ((c && c.puestos) || []).find(q => q.id === x.puestoId)); }
+// 8-dic (Mercedes: «al sumar a una persona a ese puesto el sistema la toma como ocupada todos los días del rango, aunque en
+// la práctica trabaje sólo algunos»): los días de cada uno. Si se le eligieron días en el puesto (postulaciones.dias, de
+// dias-por-persona.sql), esos; si no, los del puesto (o los del evento).
+function diasElegidosDePost(c, x) {
+  const ev = new Set(convFechasArr(c));
+  return [...new Set(String((x && x.dias) || '').split(',').map(f => f.trim()).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f) && ev.has(f)))].sort();
+}
+function fechasDePost(c, x) { const el = diasElegidosDePost(c, x); return el.length ? el : fechasDePuesto(c, ((c && c.puestos) || []).find(q => q.id === x.puestoId)); }
+// La fecha de un turno del evento por su id (armado una vez por evento).
+const fechaTurnoCache = new WeakMap();
+function fechaDeTurno(c, id) {
+  if (!c) return '';
+  let m = fechaTurnoCache.get(c);
+  if (!m || m.t !== c.turnos || m.n !== (c.turnos || []).length) { m = { t: c.turnos, n: (c.turnos || []).length, f: new Map(tgTurnos(c).map(t => [String(t.id), t.fecha])) }; fechaTurnoCache.set(c, m); }
+  return m.f.get(String(id)) || '';
+}
+// Los días en que la persona trabaja de verdad, para no cruzarla con otro evento: con turnos asignados (la grilla o los
+// turnos de siempre), los de sus turnos más los que se le eligieron; sin turnos, los suyos (fechasDePost). Antes se
+// tomaban todos los días del evento: alguien del 5 y 6 en un evento del 5 al 14 quedaba ocupado hasta el 14.
+function diasRealesDePost(c, x) {
+  const turnos = Object.entries(asignacionesDe(x)).filter(([, v]) => v && v !== 'rechazado').map(([k]) => fechaDeTurno(c, k)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f));
+  if (!turnos.length) return fechasDePost(c, x);
+  return [...new Set(turnos.concat(diasElegidosDePost(c, x)))].sort();
+}
 // Los días de cada parte: Acreditaciones, los de la grilla (si no tiene, los del evento); Servicios, los de sus puestos.
 function diasDeParte(c, parte) {
   if (parte === 'acreditaciones') { const g = tgTurnos(c).filter(x => x.nombre).map(x => x.fecha); return [...new Set(g.length ? g : convFechasArr(c))].sort(); }
@@ -18977,9 +19101,11 @@ function renderDetMeta(c) {
 const MAIL_DEF = { pago: 'Transferencia bancaria, aproximadamente a los 15 días hábiles de finalizado el evento.', vianda: 'Sin vianda, pero pueden traer un snack y algo para hidratarse durante la jornada.', vestimenta: 'Total black (todo negro) · Sin logos de fútbol ni escudos' };
 const vestimentaPuntos = v => String(v || '').split(/\s*·\s*|\n+/).map(x => x.replace(/^[•\-]\s*/, '').trim()).filter(Boolean).map(x => '• ' + x).join('\n');
 function mailDefEvento(c) { return { venue: (c && c.venue) || '', whatsapp: (c && c.link_whatsapp) || '', pago: MAIL_DEF.pago, vianda: MAIL_DEF.vianda, vestimenta: MAIL_DEF.vestimenta }; }
-function mailDatosPuesto(c, pid) {
+function mailDatosPuesto(c, pid, post) {
   const p = ((c && c.puestos) || []).find(x => x.id === pid) || null, dm = (p && p.datosMail) || {}, def = mailDefEvento(c);
-  const fs = p ? fechasDePuesto(c, p) : convFechasArr(c);
+  // 8-dic: si a la persona se le eligieron sus días en el puesto, el mail dice esos.
+  const suyos = post ? diasElegidosDePost(c, post) : [];
+  const fs = suyos.length ? suyos : p ? fechasDePuesto(c, p) : convFechasArr(c);
   return { fecha: fs.length ? fs.map(f => fmtFecha(f)).join(' y ') : '[COMPLETAR FECHA]', horario: (p && p.horario) || (c && c.horario) || '[COMPLETAR HORARIO]',
     venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: montoMailDe(c, pid) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
     pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: dm.vestimenta || def.vestimenta, puesto: p ? p.nombre : '' };
@@ -20958,7 +21084,7 @@ function agendaPorCuit() {
     const puesto = (conv.puestos || []).find(pu => pu.id === p.puestoId)?.nombre || 'Puesto';
     if (!map[cuit]) map[cuit] = { nombre: p.nombre || '', items: [] };
     if (!map[cuit].nombre && p.nombre) map[cuit].nombre = p.nombre;
-    convFechasArr(conv).forEach(f => map[cuit].items.push({ fecha: f, conv: conv.nombre, convId: conv.id, area: conv.area, puesto, estado: p.estado }));
+    diasRealesDePost(conv, p).forEach(f => map[cuit].items.push({ fecha: f, conv: conv.nombre, convId: conv.id, area: conv.area, puesto, estado: p.estado }));
   });
   return map;
 }
