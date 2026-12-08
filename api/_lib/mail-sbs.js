@@ -32,6 +32,19 @@ export const POPPINS = `<!--[if !mso]><!--><style>@import url('https://fonts.goo
 // "show-bs.com" como link, con su color: si no, Gmail lo pone azul y subrayado.
 const sitioSBS = color => `<a href="https://show-bs.com" style="color:${color};text-decoration:none">show-bs.com</a>`;
 
+// La Navidad (8-dic, Thomas: «sumémoslo» a los mails): debajo del logo, el arbolito con «SBS TE DESEA FELICES FIESTAS».
+// Se prende y se apaga con navidad.js del sitio (ACTIVA), el mismo interruptor de toda la plataforma: se lee una vez por
+// arranque; si todavía no respondió (o no responde), el mail sale como siempre. admin.html tiene la misma (saludoNavidadMail).
+let NAVIDAD = false;
+export const navidadLista = fetch(SITIO + '/navidad.js', { signal: AbortSignal.timeout(4000) })
+  .then(r => (r.ok ? r.text() : ''))
+  .then(code => { if (!code) return; const v = {}; new Function('window', code)(v); NAVIDAD = !!(v.sbsNavidad && v.sbsNavidad.activa); })
+  .catch(() => {});
+export const saludoNavidad = () => !NAVIDAD ? '' : `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:16px auto 0"><tr>
+      <td style="padding-right:8px;vertical-align:middle"><img src="${SITIO}/navidad-arbol.png" width="18" height="23" alt="" style="display:block;border:0;width:18px;height:23px"></td>
+      <td style="vertical-align:middle;font-size:12px;letter-spacing:.05em;color:#2b2b2b;white-space:nowrap;font-family:${F}"><b style="font-weight:700">SBS</b> TE DESEA <b style="font-weight:700">FELICES FIESTAS</b> <span style="color:#D4A72C">&#10022;</span></td>
+    </tr></table>`;
+
 // El marco: cuerpo (HTML) entre el encabezado y el pie. firma: la imagen de la firma (la de RR. HH.), o nada.
 export function marcoMail({ kicker, titulo, cuerpo, firma, instagram }) {
   return `${POPPINS}<div style="background:#ffffff;margin:0;padding:24px 12px;font-family:${F};color:#1a1a1a">
@@ -40,7 +53,7 @@ export function marcoMail({ kicker, titulo, cuerpo, firma, instagram }) {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
       <td><img src="${SITIO}/logo-sbs-horizontal.png" width="170" height="33" alt="SBS Show Business Solutions" style="display:block;border:0;width:170px;height:33px"></td>
       <td align="right" style="font-size:13px;font-weight:600;color:#2b2b2b;font-family:${F}">${sitioSBS('#2b2b2b')}</td>
-    </tr></table>
+    </tr></table>${saludoNavidad()}
   </td></tr>
   <tr><td style="border-top:1px solid #9a9a9a;padding:28px 0 0">
     ${kicker ? `<div style="font-size:13px;color:#6b6b6b;font-family:${F}">${esc(kicker)}</div>` : ''}
