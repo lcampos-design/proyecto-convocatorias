@@ -122,6 +122,9 @@ export default async function handler(req, res) {
   if (!r || !r.ok) {
     const m = r && r.motivo;
     if (m === 'no_encontrado') return res.status(404).json({ error: invitado ? 'Esa persona no tiene un mail cargado.' : 'No encontramos una inscripción con ese CUIL. Revisá los números o inscribite en el formulario.' });
+    // 8-dic (seguridad-mis-datos-8dic.sql): está en la nómina sin mail y la inscripción con mail es posterior
+    // (la pudo mandar otra persona con su CUIL): el link no sale hasta que RR. HH. le cargue el mail en la ficha.
+    if (m === 'confirmar_mail') return res.status(409).json({ error: invitado ? 'Esa persona no tiene un mail confirmado en la nómina: cargalo en su ficha y volvé a mandarlo.' : 'Para cuidar tus datos, primero RR. HH. tiene que confirmar tu mail. Escribinos y te lo cargamos; después pedí el link de nuevo.' });
     if (m === 'muchos') return res.status(429).json({ error: `Ya te mandamos varios links en la última hora a ${enmascarar(r.email)}. Revisá tu casilla (y el correo no deseado) o probá más tarde.` });
     if (m === 'ocupado') return res.status(429).json({ error: 'Estamos recibiendo muchos pedidos. Probá de nuevo en un rato.' });
     return res.status(400).json({ error: 'Revisá el CUIL.' });
