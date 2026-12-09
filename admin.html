@@ -791,6 +791,9 @@ td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;fo
 .cf-c.pd:hover{background:#D7F0E1}
 .cf-m-d.pd,.cf-m-d.pd.fin{background:#E8F7EE;border-color:#BBE5CB}
 .cf-pie-pd{color:#15803D!important;font-weight:600}
+.cf-cta .cf-pie{height:28px;font-weight:600;font-size:11.5px}
+.cf-cta.cu .cf-pie{color:var(--r-muted)}.cf-cta.ok .cf-pie{color:#1B3A6B}.cf-cta.pe .cf-pie{color:#7A4A12}.cf-cta.fa .cf-pie{color:#B45309;font-weight:700;background:#FFF8EE}
+.cf-cta td.cf-per.cf-pie{color:var(--r-muted)}.cf-cta.fa td.cf-per.cf-pie{color:#B45309}
 td.cf-per.cf-pie.cf-pie-pd{color:#15803D!important}
 .cf-dispo{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;font-size:12.5px;color:var(--r-muted);background:#FAFAFA;border:1px solid var(--mac-linea);border-radius:10px;padding:8px 12px;margin:0 0 12px}
 .cf-dispo-t{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--r-muted)}
@@ -12244,7 +12247,9 @@ function puestoCardHTML(p, c) {
   // Con dos fechas o más (9-dic, Thomas: «el 127, dice 110, que se vean bien las cuentas»): las mismas cuentas del cuadro
   // «Por fecha», una línea por día: confirmados sobre el cupo, los que faltan y los que todavía no confirmaron.
   const porFecha = totalesPorFecha(c, cPosts, [p], conPartes(c) ? parteDePuesto(c, p) : undefined).filter(r => r.pid === p.id);
-  const cupoHTML = porFecha.length ? '<div class="puesto-cupo pc-dias" title="Confirmados sobre el cupo de cada fecha, como en el cuadro de arriba">' + porFecha.map(r => { const pc = r.cupo > 0 ? Math.min(100, Math.round(r.conf / r.cupo * 100)) : 0;
+  const ctaFijo = !porFecha.length && esFijo(c.area) && tgEsGrilla(c) ? cfCuentaMes(c, p.id) : null;
+  const cupoFijoHTML = ctaFijo && ctaFijo.cupo ? '<div class="puesto-cupo pc-dias" title="Los lugares de los turnos del mes que van a este puesto: confirmados sobre lugares, como en el calendario"><div class="pc-dia"><span class="pc-f">El mes</span><div class="prog-wrap"><div class="prog-fill" style="background:#34d399;width:' + Math.min(100, Math.round(ctaFijo.conf / ctaFijo.cupo * 100)) + '%"></div></div><span class="cupo-num">' + ctaFijo.conf + '/' + ctaFijo.cupo + '</span><span class="cupo-label" style="color:' + (ctaFijo.faltan ? '#92400e' : '#065f46') + '">' + (ctaFijo.faltan ? 'faltan ' + ctaFijo.faltan : 'Completo') + '</span><span class="pc-pend">' + (ctaFijo.pend ? ctaFijo.pend + ' sin confirmar' : '') + '</span></div></div>' : '';
+  const cupoHTML = cupoFijoHTML ? cupoFijoHTML : porFecha.length ? '<div class="puesto-cupo pc-dias" title="Confirmados sobre el cupo de cada fecha, como en el cuadro de arriba">' + porFecha.map(r => { const pc = r.cupo > 0 ? Math.min(100, Math.round(r.conf / r.cupo * 100)) : 0;
     return '<div class="pc-dia"><span class="pc-f">' + e(tgDia(r.fecha)) + '</span><div class="prog-wrap"><div class="prog-fill" style="background:' + (pc < 50 ? '#d1d5db' : pc < 100 ? '#34d399' : '#534AB7') + ';width:' + pc + '%"></div></div><span class="cupo-num">' + r.conf + '/' + r.cupo + '</span><span class="cupo-label" style="color:' + (r.faltan ? '#92400e' : '#065f46') + '">' + (r.faltan ? 'faltan ' + r.faltan : 'Completo') + '</span><span class="pc-pend">' + (r.pend ? r.pend + ' sin confirmar' : '') + '</span></div>'; }).join('') + '</div>' : '';
   return `<div class="puesto-card">
     <div class="puesto-info">
@@ -22291,6 +22296,18 @@ function cfTurnosLineaHTML(c) {
   if (!filas.length) return '<div class="cf-dispo"><span class="cf-dispo-t">Turnos</span><span class="cf-dispo-v">Un turno por día. Si hay más de uno (mañana, tarde, noche), cargalos con su horario y se ve en cuál va cada persona.</span><button class="btn btn-sec btn-xs" onclick="openTurnosAcr()">Cargar turnos y horarios</button></div>';
   return '<div class="cf-dispo"><span class="cf-dispo-t">Turnos</span><span class="cf-dispo-v cf-turnos">' + filas.map(f => '<span><b>' + e(cfCod(f)) + '</b> ' + e(f.nombre) + (f.horario && f.horarioUnico ? ' · ' + e(f.horario) : f.horario ? ' · horario según el día' : ' · sin horario') + '</span>').join('') + '</span><button class="btn btn-sec btn-xs" onclick="openTurnosAcr()" title="La grilla día × turno: quién va en cada uno, horarios, cupos y la planilla">Ver la grilla de turnos</button></div>';
 }
+// 9-dic (Thomas: «en servicios fijos respetemos lo mismo que en acreditaciones y servicios: que estén bien las cuentas, los
+// faltantes»): por día, los lugares de sus turnos, confirmados, sin confirmar y faltan (lugares menos confirmados).
+function cfCuentaDia(c, d, puestoId) {
+  const r = { cupo: 0, conf: 0, pend: 0, no: 0, faltan: 0 }, del = posts.filter(x => x.convId === c.id);
+  cfTurnosDia(c, d).filter(z => z.nombre && (!puestoId || tgPuestoDef(c, z.puestoId) === puestoId)).forEach(z => {
+    r.cupo += Math.max(1, Number(z.cupo) || 1);
+    del.forEach(x => { const s = asignacionesDe(x)[z.id]; if (!s) return; if (s === 'rechazado' || x.estado === 'rechazado') r.no++; else if (s === 'confirmado') r.conf++; else r.pend++; });
+  });
+  r.faltan = Math.max(0, r.cupo - r.conf);
+  return r;
+}
+function cfCuentaMes(c, puestoId) { return cfDias(c).reduce((t, d) => { const r = cfCuentaDia(c, d, puestoId); ['cupo', 'conf', 'pend', 'no', 'faltan'].forEach(k => { t[k] += r[k]; }); return t; }, { cupo: 0, conf: 0, pend: 0, no: 0, faltan: 0 }); }
 // Elegir el turno de un día (cuando el día tiene más de uno).
 let cfElige = null;
 function cfElegirTurno(postId, dia) {
@@ -22432,10 +22449,20 @@ function renderCalFijo() {
   const filas = gente.map(x => '<tr><td class="cf-per"><button type="button" class="cf-nom" onclick="cfAbrirPersona(\'' + x.id + '\')" title="Ver y tocar sus días en un calendario">' + e(tgNombreCorto(x)) + '</button><small>' + e(tgCuil(x.cuit || (personaPorId(x.personaId) || {}).cuit || '')) + '</small></td>'
     + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = TG_CLASE[st] || '', pd = cfPuede(x, d), tx = cfTurnoDePost(x, c, d), cod = tx && tx.nombre ? cfCod(tx) : ''; return '<td class="cf-c' + (k ? ' ' + k : pd ? ' pd' : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (cod ? ' · ' + cfTurnoTxt(tx) : '') + (st ? ' · ' + CF_EST[st] : '') + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '">' + (k === 'no' ? '✕' : cod ? cod : k === 'conf' ? '✓' : k ? '•' : '') + '</td>'; }).join('')).join('')
     + '<td class="cf-tot"><b>' + cfDiasDe(x, c) + '</b></td></tr>').join('');
-  const pie = '<tr><td class="cf-per cf-pie">Por día</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length, det = cfTurnosDia(c, d).filter(z => z.nombre).sort((p, q) => tgRango(p) - tgRango(q)).map(z => cfCod(z) + ' ' + tgActivos(c.id, z.id).length + ' de ' + Math.max(1, Number(z.cupo) || 1)).join(' · '); return '<td class="cf-pie' + cls(d, j) + '"' + (det ? ' title="' + e(det) + '"' : '') + '>' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>'
+  const pie = '<tr><td class="cf-per cf-pie" title="Cuántas personas tienen ese día asignado (confirmado o no)">Asignados</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length, det = cfTurnosDia(c, d).filter(z => z.nombre).sort((p, q) => tgRango(p) - tgRango(q)).map(z => cfCod(z) + ' ' + tgActivos(c.id, z.id).length + ' de ' + Math.max(1, Number(z.cupo) || 1)).join(' · '); return '<td class="cf-pie' + cls(d, j) + '"' + (det ? ' title="' + e(det) + '"' : '') + '>' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>'
+    + cfPieCuentasHTML(c, semanas, cls)
     + (nDisp ? '<tr><td class="cf-per cf-pie cf-pie-pd" title="Los que marcaron ese día en la disponibilidad (estén o no en el calendario)">Marcaron</td>' + semanas.map(s => s.map((d, j) => { const k = [...cfDisp.porDoc.values()].filter(x => x.dias.has(d)).length; return '<td class="cf-pie cf-pie-pd' + cls(d, j) + '">' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie cf-pie-pd"></td></tr>' : '');
   sec.innerHTML = h + '<div class="cf-tabla"><table><thead>' + cab1 + cab2 + '</thead><tbody>' + filas + '</tbody><tfoot>' + pie + '</tfoot></table></div>'
     + '<div class="cf-ayuda">Tocá un día para asignárselo (queda sin mail); otra vez, se lo sacás. El mail sale cuando toques «Mandar la confirmación». Tocando el nombre, su calendario.' + (nDisp ? ' En verde, los días que marcó en la disponibilidad.' : '') + '</div>';
+}
+function cfPieCuentasHTML(c, semanas, cls) {
+  if (!tgEsGrilla(c)) return '';
+  const por = new Map(cfDias(c).map(d => [d, cfCuentaDia(c, d)])), mes = cfCuentaMes(c);
+  const fila = (rot, k, clase, tit) => '<tr class="cf-cta ' + clase + '"><td class="cf-per cf-pie" title="' + e(tit) + '">' + rot + '</td>' + semanas.map(s => s.map((d, j) => { const r = por.get(d), v = r.cupo ? r[k] : 0; return '<td class="cf-pie' + cls(d, j) + '">' + (v || (k === 'faltan' && r.cupo ? '✓' : '')) + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + mes[k] + '</td></tr>';
+  return fila('Lugares', 'cupo', 'cu', 'Los lugares de los turnos de ese día (la suma de sus cupos)')
+    + fila('Confirmados', 'conf', 'ok', 'Confirmaron su turno')
+    + fila('Sin confirmar', 'pend', 'pe', 'Asignados que todavía no confirmaron (con o sin mail)')
+    + fila('Faltan', 'faltan', 'fa', 'Lugares menos confirmados: lo que falta para completar el día');
 }
 async function cfTocar(postId, dia) {
   const c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === postId); if (!c || !x) return;
