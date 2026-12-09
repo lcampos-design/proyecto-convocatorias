@@ -211,6 +211,17 @@ tr:hover td{background:#fafaf8}
 .dn-asunto{font-size:12.5px;color:var(--r-ink2);margin:10px 0 6px}
 .dn-texto{white-space:pre-wrap;font-size:12.5px;line-height:1.55;color:#3f3f46;word-break:break-word}
 .dn-estado{margin-top:12px;font-size:13px;color:var(--r-ink)}
+.dn-reparto{margin:0 0 12px;border:1px solid var(--r-line);border-radius:10px;padding:10px 12px}
+.dn-reparto summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--r-ink)}
+.dn-r-l{display:flex;flex-direction:column;gap:2px;margin-top:8px;max-height:270px;overflow-y:auto}
+.dn-r{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:3px 0;border-bottom:1px solid var(--r-line)}
+.dn-r:last-child{border-bottom:0}
+.dn-r.nunca{margin-top:4px}
+.dn-r-n{font-size:12.5px;color:var(--r-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dn-r-n span{color:var(--r-muted)}
+.dn-r-s{font-size:12.5px;padding:4px 8px;flex-shrink:0;width:150px;min-width:0;border:1px solid var(--r-line);border-radius:8px;background:var(--r-card,#fff);color:var(--r-ink)}
+.dn-r-nota{font-size:12px;color:var(--r-muted);margin-top:8px;line-height:1.45}
+.dn-prueba-f .filt{font-size:12.5px;padding:6px 8px}
 .dn-prueba{margin-top:14px;padding-top:12px;border-top:1px solid var(--r-line)}
 .dn-prueba-t{font-size:12.5px;font-weight:600;color:var(--r-ink2);margin-bottom:6px}
 .dn-prueba-f{display:flex;gap:8px;align-items:center}
@@ -4681,6 +4692,8 @@ async function loadAll() {
   // Cuándo se mandó la dispo del mes a toda la nómina (9-dic).
   const deCfg = (cfgData || []).find(c => c.key === 'dispo_envios');
   dispoEnvios = (deCfg && deCfg.value && typeof deCfg.value === 'object' && !Array.isArray(deCfg.value)) ? deCfg.value : {};
+  const drCfg = (cfgData || []).find(c => c.key === 'dispo_reparto');
+  if (drCfg && drCfg.value && typeof drCfg.value === 'object' && !Array.isArray(drCfg.value)) dispoReparto = { roles: drCfg.value.roles && typeof drCfg.value.roles === 'object' ? drCfg.value.roles : {}, nunca: drCfg.value.nunca || 'ambas' };
   const sdCfg = (cfgData || []).find(c => c.key === 'showdays');
   showDays = (sdCfg && sdCfg.value && typeof sdCfg.value === 'object') ? sdCfg.value : {};
   const vincCfg = (cfgData || []).find(c => c.key === 'dispo_vinculos');
@@ -7605,7 +7618,7 @@ function cvDispsHTML(generales, todas) {
     html += '<div class="cvd-intro">Una disponibilidad general por mes para <b>servicios</b> y otra para <b>acreditaciones</b>. Cada evento toma la gente de la suya (se cambia en el evento, en «Dispo»). Los días se suman solos cuando cargás un evento.</div>';
     // 9-dic: las dos del mes en un solo mail a toda la nómina de Externos (lo manda RR. HH. con el botón, no sale solo).
     const enviada = m => { const u = dnUltimo(m); return u ? '<span class="cv-mes-n" title="La última vez que se mandó a toda la nómina">Mandada a la nómina ' + e(dnCuandoTxt(u)) + ' (' + dnNum(u.n) + ')</span>' : ''; };
-    html += meses.map(m => '<div class="cv-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span>' + enviada(m) + '<button class="btn btn-primary btn-xs dn-btn" onclick="dnAbrir(\'' + m + '\')" title="Un mail a cada persona de la nómina de Externos con los links de las dos disponibilidades del mes"><i class="ic ic-sobre"></i> Mandar las dos a toda la nómina</button></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
+    html += meses.map(m => '<div class="cv-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span>' + enviada(m) + '<button class="btn btn-primary btn-xs dn-btn" onclick="dnAbrir(\'' + m + '\')" title="Un mail a cada persona de la nómina de Externos con la disponibilidad del mes que le toca según lo que ocupó"><i class="ic ic-sobre"></i> Mandar a toda la nómina</button></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
     const viejas = generales.filter(g => tipoDeGeneral(g) && ultima(g) < hoyMes).sort((a, b) => ultima(b).localeCompare(ultima(a)));
     const otras = generales.filter(g => !tipoDeGeneral(g)).sort((a, b) => ultima(b).localeCompare(ultima(a)));
     if (otras.length) html += '<div class="disps-grupo">Otras disponibilidades generales</div><div class="cvd-mes">' + otras.map(cvDispFila).join('') + '</div>';
@@ -20422,15 +20435,20 @@ async function dmMandar(restantes) {
   if (tope) { dmRestantes = dest.slice(cortadoEn); cuantos.innerHTML = topeMailHTML(tope, ok, dmRestantes.length, 'dmMandar(dmRestantes)'); return; }
   cuantos.textContent = `✓ Enviado a ${ok}` + (mal ? ` · ${mal} no salieron (revisá el mail de esas personas)` : '') + '.';
 }
-// ── LAS DOS DISPO DEL MES A TODA LA NÓMINA DE EXTERNOS (9-dic) ──
+// ── LA DISPO DEL MES A TODA LA NÓMINA DE EXTERNOS (9-dic) ──
 // Mercedes: «al crear la disponibilidad, que agrupe para enviar a toda la nómina... a la gente le llegarían dos
 // disponibilidades, la de servicios general y la de acreditaciones, para evitar tener que hacerlo para cada evento, y que
 // salga para todos, no que nosotros difundamos el link. Nosotros tocaríamos el botón, que no salga automático».
-// Un mail por persona con los dos links del mes. Sale en tandas de 100 (api/send-email, lote: una llamada a Resend por
-// tanda). Cada envío queda anotado en config.dispo_envios {mes: [{fecha, n, tipos}]}, para que se vea si ya se mandó.
-let dispoEnvios = {}, dnMes = '', dnRestantes = [];
+// Sale en tandas de 100 (api/send-email, lote: una llamada a Resend por tanda). Cada envío queda anotado en
+// config.dispo_envios {mes: [{fecha, n, tipos, reparto}]}, para que se vea si ya se mandó.
+// 9-dic (más tarde, Thomas: «separar el envío en base al filtro "Ocupó": si una persona fue operador, le llegaría la de
+// acreditaciones; si fue orientador, la de servicios»): a cada uno le llega la que le toca según los roles que ocupó (los
+// mismos del filtro «Ocupó» de la nómina). El reparto de cada rol se cambia en la ventana y queda guardado en
+// config.dispo_reparto {roles: {rol: servicios|acreditaciones|ambas|ninguna}, nunca: lo mismo para quien no ocupó nada}.
+let dispoEnvios = {}, dispoReparto = { roles: {}, nunca: 'ambas' }, dnMes = '', dnRestantes = [], dnRoles = new Map(), dnRolesLista = [], dnRepAbierto = true;
 const DN_TANDA = 100, DN_MAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i, DN_TIPOS = ['servicios', 'acreditaciones'];
-// A quién le llega: la nómina de Externos, sin los OUT, con mail (una vez por mail).
+const DN_REPARTO_TXT = { acreditaciones: 'Acreditaciones', servicios: 'Servicios', ambas: 'Las dos', ninguna: 'Ninguna' };
+// A quién se le puede mandar: la nómina de Externos, sin los OUT, con mail (una vez por mail).
 function dnGente() {
   const vistos = new Set(), r = { van: [], sinMail: 0, out: 0 };
   people.forEach(p => {
@@ -20441,6 +20459,30 @@ function dnGente() {
     if (!vistos.has(m)) { vistos.add(m); r.van.push(p); }
   });
   return r;
+}
+// Lo que le toca a cada rol si no se cambió: operador de acreditaciones, acreditaciones; supervisor, coordinador y
+// equipo de operaciones (están en las dos partes), las dos; los demás (orientador, acomodador, hidratación…), servicios.
+function dnRepartoDef(rol) { const t = nomPelar(rol); return /acredit|operador/.test(t) ? 'acreditaciones' : /supervis|coordin|operacion|encargad/.test(t) ? 'ambas' : 'servicios'; }
+function dnRepartoDe(rol) { const v = (dispoReparto.roles || {})[hiNorm(rol)]; return DN_REPARTO_TXT[v] ? v : dnRepartoDef(rol); }
+function dnRolesDe(p) { if (!dnRoles.has(p.id)) dnRoles.set(p.id, ocupadosVista(p).map(x => x.nombre)); return dnRoles.get(p.id); }
+// Lo que le toca a una persona (de las tildadas): lo de cada rol que ocupó, sumado; sin ninguno, lo de «Nunca ocupó».
+function dnTiposDe(p, marcadas) {
+  const roles = dnRolesDe(p), vals = roles.length ? roles.map(dnRepartoDe) : [DN_REPARTO_TXT[dispoReparto.nunca] ? dispoReparto.nunca : 'ambas'], s = new Set();
+  vals.forEach(v => { if (v === 'ambas') DN_TIPOS.forEach(t => s.add(t)); else if (DN_TIPOS.includes(v)) s.add(v); });
+  return DN_TIPOS.filter(t => s.has(t) && marcadas.includes(t));
+}
+const dnClave = tipos => tipos.length === 2 ? 'ambas' : tipos[0];
+// A quién y qué: cada uno con lo suyo.
+function dnPlan(marcadas) {
+  const g = dnGente(), van = [], cuenta = { servicios: 0, acreditaciones: 0, ambas: 0 }; let nada = 0;
+  g.van.forEach(p => { const tipos = dnTiposDe(p, marcadas); if (!tipos.length) { nada++; return; } van.push({ p, tipos }); cuenta[dnClave(tipos)]++; });
+  return { van, cuenta, nada, sinMail: g.sinMail, out: g.out };
+}
+// Los roles que aparecen en la nómina (con cuántos los ocuparon), para el reparto.
+function dnRolesNomina() {
+  const m = new Map(); let nunca = 0;
+  dnGente().van.forEach(p => { const rs = dnRolesDe(p); if (!rs.length) nunca++; rs.forEach(r => { const k = hiNorm(r), x = m.get(k) || { rol: r, n: 0 }; x.n++; m.set(k, x); }); });
+  return { roles: [...m.values()].sort((a, b) => b.n - a.n || a.rol.localeCompare(b.rol, 'es')), nunca };
 }
 const dnNum = n => Number(n || 0).toLocaleString('es-AR');
 function dnTipos() { return DN_TIPOS.filter(t => { const cb = document.getElementById('dnT_' + t); return !cb || cb.checked; }); }
@@ -20460,34 +20502,63 @@ function dnTexto(mes, tipos, links) {
 }
 const dnAsunto = mes => 'Disponibilidad de ' + dmNombreMes(mes) + ' — Show Business Solutions';
 const dnSaludo = p => { const n = nombrePropio(String(p.nombre || '').trim().split(/\s+/)[0] || ''); return n ? 'Hola ' + n : 'Hola'; };
+const dnRepartoTxt = c => [c.servicios ? dnNum(c.servicios) + ' sólo servicios' : '', c.acreditaciones ? dnNum(c.acreditaciones) + ' sólo acreditaciones' : '', c.ambas ? dnNum(c.ambas) + ' las dos' : ''].filter(Boolean);
+const dnY = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l.join('');
 let dnMiMail = '';
 function dnAbrir(mes) {
-  dnMes = mes; dnRestantes = []; const c = document.getElementById('dnCuerpo'); if (c) c.innerHTML = ''; showM('mDispNomina'); dnPintar();
+  dnMes = mes; dnRestantes = []; dnRoles = new Map(); const c = document.getElementById('dnCuerpo'); if (c) c.innerHTML = ''; showM('mDispNomina'); dnPintar();
   // La prueba va, de entrada, al mail de quien está usando el panel.
   if (!dnMiMail) sb.auth.getSession().then(r => { const m = r && r.data && r.data.session && r.data.session.user && r.data.session.user.email; if (m) { dnMiMail = m; const i = document.getElementById('dnPruebaMail'); if (i && !i.value) i.value = m; } }).catch(() => {});
 }
 function dnPintar() {
-  const mes = dnMes, g = dnGente(), u = dnUltimo(mes), cuerpo = document.getElementById('dnCuerpo'); if (!cuerpo) return;
-  const marcados = new Set(dnTipos()), pruebaMail = (document.getElementById('dnPruebaMail') || {}).value || dnMiMail || '';
+  const mes = dnMes, u = dnUltimo(mes), cuerpo = document.getElementById('dnCuerpo'); if (!cuerpo) return;
+  const marcados = new Set(dnTipos()), pruebaMail = (document.getElementById('dnPruebaMail') || {}).value || dnMiMail || '', pruebaVer = (document.getElementById('dnPruebaVer') || {}).value || 'ambas';
   document.getElementById('dnTitulo').textContent = 'Disponibilidad de ' + dmNombreMes(mes) + ' a toda la nómina';
   const fila = t => {
     const gen = dnGeneral(t, mes), dias = t === 'acreditaciones' ? dmAcrDias(mes) : dmSrvDias(mes);
     const nd = gen ? new Set(slotsDe(gen).map(s => s.fecha)).size : 0, faltan = gen ? dias.filter(x => !slotsDe(gen).some(s => s.fecha === x)).length : 0;
     const est = !gen ? 'Todavía no está armada: se arma al mandar (' + dias.length + ' día' + (dias.length === 1 ? '' : 's') + ')'
       : nd + ' día' + (nd === 1 ? '' : 's') + (faltan ? ' · ' + faltan + ' día' + (faltan === 1 ? '' : 's') + ' nuevo' + (faltan === 1 ? '' : 's') + ' que se suma' + (faltan === 1 ? '' : 'n') + ' al mandar' : '') + (gen.disp_abierta ? ' · abierta' : ' · cerrada: se abre al mandar');
-    return `<label class="dn-t"><input type="checkbox" class="cb" id="dnT_${t}" ${marcados.has(t) ? 'checked' : ''} onchange="dnPintar()"><span><b>${DISPO_TIPOS[t]}</b><span>${e(est)}</span></span></label>`;
+    return `<label class="dn-t"><input type="checkbox" class="cb" id="dnT_${t}" ${marcados.has(t) ? 'checked' : ''} onchange="dnPintarCuenta()"><span><b>${DISPO_TIPOS[t]}</b><span>${e(est)}</span></span></label>`;
   };
-  const tipos = dnTipos(), links = {};
-  tipos.forEach(t => { const gen = dnGeneral(t, mes); links[t] = gen ? location.origin + '/disponibilidad?conv=' + gen.id : '(acá va el link de la de ' + DISPO_TIPOS[t].toLowerCase() + ')'; });
-  const afuera = [g.sinMail ? dnNum(g.sinMail) + ' sin mail' : '', g.out ? dnNum(g.out) + ' en OUT' : ''].filter(Boolean).join(' y ');
-  cuerpo.innerHTML = `<div class="dn-intro">Le llega un mail a cada persona de la nómina de Externos con ${tipos.length === 2 ? 'los links de las dos disponibilidades' : 'el link de la disponibilidad'} del mes. Cada una se completa una sola vez para todos los eventos.</div>
+  const tipos = dnTipos(), plan = dnPlan(tipos), links = {};
+  DN_TIPOS.forEach(t => { const gen = dnGeneral(t, mes); links[t] = gen ? location.origin + '/disponibilidad?conv=' + gen.id : '(acá va el link de la de ' + DISPO_TIPOS[t].toLowerCase() + ')'; });
+  // El reparto: cada rol que aparece en la nómina, con a cuántos les toca y qué reciben.
+  const rn = dnRolesNomina(); dnRolesLista = rn.roles;
+  const opciones = (val, lista) => lista.map(o => `<option value="${o}" ${o === val ? 'selected' : ''}>${DN_REPARTO_TXT[o]}</option>`).join('');
+  const repFila = (rotulo, n, val, i, lista) => `<div class="dn-r${i < 0 ? ' nunca' : ''}"><span class="dn-r-n">${e(rotulo)} <span>· ${dnNum(n)}</span></span><select class="dn-r-s" onchange="dnRepartoCambiar(${i}, this.value)" aria-label="Qué le llega a ${e(rotulo)}">${opciones(val, lista)}</select></div>`;
+  const reparto = `<details class="dn-reparto" ${dnRepAbierto ? 'open' : ''} ontoggle="dnRepAbierto=this.open"><summary>Qué le llega a cada uno, según lo que ocupó</summary>
+    <div class="dn-r-l">${rn.roles.map((r, i) => repFila(r.rol, r.n, dnRepartoDe(r.rol), i, ['acreditaciones', 'servicios', 'ambas', 'ninguna'])).join('')}${repFila('Nunca ocupó un puesto', rn.nunca, DN_REPARTO_TXT[dispoReparto.nunca] ? dispoReparto.nunca : 'ambas', -1, ['ambas', 'servicios', 'acreditaciones', 'ninguna'])}</div>
+    <div class="dn-r-nota">Son los roles del filtro «Ocupó» de la nómina. Quien ocupó más de uno recibe lo de todos: orientador y operador, las dos. Lo que se cambia acá queda guardado para la próxima.</div></details>`;
+  const afuera = [plan.sinMail ? dnNum(plan.sinMail) + ' sin mail' : '', plan.out ? dnNum(plan.out) + ' en OUT' : '', plan.nada ? dnNum(plan.nada) + ' a los que no les toca ninguna' : ''].filter(Boolean);
+  const n = plan.van.length, det = dnRepartoTxt(plan.cuenta);
+  const varPrueba = DN_TIPOS.filter(t => marcados.has(t)).length === 2 ? ['ambas', 'servicios', 'acreditaciones'] : tipos;
+  cuerpo.innerHTML = `<div class="dn-intro">Le llega un mail a cada persona de la nómina de Externos con la disponibilidad del mes que le toca según lo que ocupó. Cada una se completa una sola vez para todos los eventos.</div>
     <div class="dn-tipos">${DN_TIPOS.map(fila).join('')}</div>
-    <div class="dn-cuenta">Le llega a <b>${dnNum(g.van.length)}</b> persona${g.van.length === 1 ? '' : 's'}.${afuera ? ' Quedan afuera ' + afuera + '.' : ''}</div>
-    ${u ? `<div class="tg-aviso" style="margin-top:10px">Ya se mandó ${e(dnCuandoTxt(u))} a ${dnNum(u.n)} persona${u.n === 1 ? '' : 's'}${u.tipos && u.tipos.length === 1 ? ' (sólo la de ' + e(DISPO_TIPOS[u.tipos[0]].toLowerCase()) + ')' : ''}. Si la mandás de nuevo, les vuelve a llegar.</div>` : ''}
-    ${tipos.length ? `<details class="dn-boceto"><summary>Ver cómo queda el mail</summary><div class="dn-asunto">Asunto: ${e(dnAsunto(mes))}</div><div class="dn-texto">${e(dnTexto(mes, tipos, links).split('{{saludo}}').join('Hola Ana'))}</div></details>` : ''}
-    <div class="dn-prueba"><div class="dn-prueba-t">Probar antes</div><div class="dn-prueba-f"><input class="fi" id="dnPruebaMail" type="email" placeholder="Tu mail" value="${e(pruebaMail)}"><button type="button" class="btn btn-sec btn-sm" id="dnPruebaBtn" onclick="dnPrueba()" ${tipos.length ? '' : 'disabled'}>Mandarme una prueba</button></div><div class="dn-prueba-n">Llega sólo a ese mail, igual que le va a llegar a la nómina. No cuenta como enviada.</div></div>
+    ${reparto}
+    <div class="dn-cuenta">Le llega a <b>${dnNum(n)}</b> persona${n === 1 ? '' : 's'}${det.length ? ': ' + dnY(det) : ''}.${afuera.length ? ' Quedan afuera ' + dnY(afuera) + '.' : ''}</div>
+    ${u ? `<div class="tg-aviso" style="margin-top:10px">Ya se mandó ${e(dnCuandoTxt(u))} a ${dnNum(u.n)} persona${u.n === 1 ? '' : 's'}${u.reparto && dnRepartoTxt(u.reparto).length ? ' (' + dnY(dnRepartoTxt(u.reparto)) + ')' : u.tipos && u.tipos.length === 1 ? ' (sólo la de ' + e(DISPO_TIPOS[u.tipos[0]].toLowerCase()) + ')' : ''}. Si la mandás de nuevo, les vuelve a llegar.</div>` : ''}
+    ${tipos.length ? `<details class="dn-boceto"><summary>Ver cómo queda el mail</summary><div class="dn-asunto">Asunto: ${e(dnAsunto(mes))}</div><div class="dn-texto">${e(dnTexto(mes, tipos, links).split('{{saludo}}').join('Hola Ana'))}</div>${tipos.length === 2 ? '<div class="dn-r-nota">Así le llega a quien le tocan las dos. A quien le toca una sola, le llega sólo ese link.</div>' : ''}</details>` : ''}
+    <div class="dn-prueba"><div class="dn-prueba-t">Probar antes</div><div class="dn-prueba-f"><input class="fi" id="dnPruebaMail" type="email" placeholder="Tu mail" value="${e(pruebaMail)}"><select class="filt" id="dnPruebaVer" aria-label="Qué versión del mail">${varPrueba.map(o => `<option value="${o}" ${o === pruebaVer ? 'selected' : ''}>${o === 'ambas' ? 'Con las dos' : 'Sólo ' + DISPO_TIPOS[o].toLowerCase()}</option>`).join('')}</select><button type="button" class="btn btn-sec btn-sm" id="dnPruebaBtn" onclick="dnPrueba()" ${tipos.length ? '' : 'disabled'}>Mandarme una prueba</button></div><div class="dn-prueba-n">Llega sólo a ese mail, igual que le va a llegar a la nómina. No cuenta como enviada.</div></div>
     <div id="dnEstado" class="dn-estado"></div>`;
-  document.getElementById('dnBotones').innerHTML = `<button class="btn btn-sec" onclick="closeM('mDispNomina')">Cancelar</button><button class="btn btn-primary" id="dnMandarBtn" onclick="dnMandar()" ${tipos.length && g.van.length ? '' : 'disabled'}>Mandar a ${dnNum(g.van.length)} persona${g.van.length === 1 ? '' : 's'}</button>`;
+  document.getElementById('dnBotones').innerHTML = `<button class="btn btn-sec" onclick="closeM('mDispNomina')">Cancelar</button><button class="btn btn-primary" id="dnMandarBtn" onclick="dnMandar()" ${tipos.length && n ? '' : 'disabled'}>Mandar a ${dnNum(n)} persona${n === 1 ? '' : 's'}</button>`;
+}
+// Cambiar lo que le toca a un rol (i = -1: «Nunca ocupó»). Se guarda sólo ese cambio, releyendo lo guardado.
+async function dnRepartoCambiar(i, val) {
+  if (!DN_REPARTO_TXT[val]) return;
+  const r = i >= 0 ? dnRolesLista[i] : null; if (i >= 0 && !r) return;
+  const k = r ? hiNorm(r.rol) : '';
+  if (r) dispoReparto = Object.assign({}, dispoReparto, { roles: Object.assign({}, dispoReparto.roles, { [k]: val }) }); else dispoReparto = Object.assign({}, dispoReparto, { nunca: val });
+  dnPintarCuenta();
+  try {
+    const { data } = await sb.from('config').select('value').eq('key', 'dispo_reparto').maybeSingle();
+    const v = (data && data.value && typeof data.value === 'object' && !Array.isArray(data.value)) ? data.value : {};
+    const nuevo = { roles: Object.assign({}, v.roles || {}), nunca: v.nunca || 'ambas' };
+    if (r) nuevo.roles[k] = val; else nuevo.nunca = val;
+    const res = await sb.from('config').upsert({ key: 'dispo_reparto', value: nuevo, updated_at: new Date().toISOString() });
+    if (res && res.error) throw res.error;
+    dispoReparto = nuevo;
+  } catch (_) { toast('No se pudo guardar el reparto: vale para este envío'); }
 }
 // Armadas, con los días de los eventos y abiertas (si no, el link no acepta respuestas): los links de cada una.
 async function dnLinks(mes, tipos, est) {
@@ -20501,10 +20572,11 @@ async function dnLinks(mes, tipos, est) {
   try { renderCvList(); } catch (_) {}
   return links;
 }
-// La prueba (9-dic, Thomas: «me gustaría probar»): el mismo mail, por el mismo camino (una tanda), a una sola casilla.
-// No queda anotada como envío a la nómina.
+// La prueba (9-dic, Thomas: «me gustaría probar»): el mismo mail, por el mismo camino (una tanda), a una sola casilla,
+// con la versión que se elija (las dos o una sola). No queda anotada como envío a la nómina.
 async function dnPrueba() {
-  const mes = dnMes, tipos = dnTipos(), to = String((document.getElementById('dnPruebaMail') || {}).value || '').trim();
+  const mes = dnMes, ver = (document.getElementById('dnPruebaVer') || {}).value || 'ambas', tipos = ver === 'ambas' ? dnTipos() : [ver].filter(t => dnTipos().includes(t));
+  const to = String((document.getElementById('dnPruebaMail') || {}).value || '').trim();
   if (!mes || !tipos.length) { toast('Elegí qué disponibilidad mandar'); return; }
   if (!DN_MAIL.test(to)) { toast('Escribí un mail válido para la prueba'); document.getElementById('dnPruebaMail').focus(); return; }
   const faltan = tipos.filter(t => { const g = dnGeneral(t, mes); return !g || !g.disp_abierta; });
@@ -20524,48 +20596,58 @@ async function dnPrueba() {
     d = await res.json().catch(() => ({}));
   } catch (_) { res = null; }
   if (btn) btn.disabled = false;
-  if (res && res.ok && Number(d.enviados) === 1) { est().textContent = '✓ Prueba mandada a ' + to + '. Revisá la bandeja de entrada (y el spam). A la nómina no se mandó nada.'; dnPintarCuenta(); return; }
+  if (res && res.ok && Number(d.enviados) === 1) { est().textContent = '✓ Prueba mandada a ' + to + ' (' + (tipos.length === 2 ? 'con las dos' : 'sólo la de ' + DISPO_TIPOS[tipos[0]].toLowerCase()) + '). Revisá la bandeja de entrada (y el spam). A la nómina no se mandó nada.'; dnPintarCuenta(); return; }
   est().textContent = 'La prueba no salió: ' + ((d && d.error) || 'no se pudo conectar') + '.';
 }
-// Lo de las generales cambia al armarlas para la prueba: se repinta sin perder lo escrito ni el mensaje.
+// Se repinta sin perder lo escrito ni el mensaje de abajo.
 function dnPintarCuenta() { const m = (document.getElementById('dnEstado') || {}).textContent || ''; dnPintar(); const el = document.getElementById('dnEstado'); if (el) el.textContent = m; }
+// restantes: lo que quedó sin salir (cada uno con lo suyo), para retomar.
 async function dnMandar(restantes) {
-  const mes = dnMes, tipos = dnTipos(); if (!mes || !tipos.length) { toast('Elegí qué disponibilidad mandar'); return; }
-  const retomar = Array.isArray(restantes) && restantes.length, lista = retomar ? restantes : dnGente().van; if (!lista.length) return;
+  const mes = dnMes, marcadas = dnTipos(); if (!mes || !marcadas.length) { toast('Elegí qué disponibilidad mandar'); return; }
+  const retomar = Array.isArray(restantes) && restantes.length, lista = retomar ? restantes : dnPlan(marcadas).van;
+  if (!lista.length) { toast('Con este reparto no le toca a nadie'); return; }
+  const cuenta = { servicios: 0, acreditaciones: 0, ambas: 0 }; lista.forEach(x => cuenta[dnClave(x.tipos)]++);
   const u = dnUltimo(mes);
-  if (!retomar && !confirm(`¿Mandar ${tipos.length === 2 ? 'las dos disponibilidades' : 'la disponibilidad de ' + DISPO_TIPOS[tipos[0]].toLowerCase()} de ${dmNombreMes(mes)} a ${dnNum(lista.length)} personas de la nómina?` + (u ? `\n\nYa se mandó ${dnCuandoTxt(u)}: les llegaría de nuevo.` : ''))) return;
+  if (!retomar && !confirm(`¿Mandar la disponibilidad de ${dmNombreMes(mes)} a ${dnNum(lista.length)} personas de la nómina?\n\n` + dnRepartoTxt(cuenta).map(x => '• ' + x).join('\n') + (u ? `\n\nYa se mandó ${dnCuandoTxt(u)}: les llegaría de nuevo.` : ''))) return;
   const btn = document.getElementById('dnMandarBtn'), est = () => document.getElementById('dnEstado') || { textContent: '', innerHTML: '' };
   if (btn) btn.disabled = true;
-  const links = await dnLinks(mes, tipos, est);
+  const usados = DN_TIPOS.filter(t => lista.some(x => x.tipos.includes(t)));
+  const links = await dnLinks(mes, usados, est);
   if (!links) { if (btn) btn.disabled = false; return; }
-  const from = 'convocatorias.externos@show-bs.com', subject = dnAsunto(mes), text = dnTexto(mes, tipos, links), html = renderEmailHtml(text, from, 'externos');
-  const cab = { 'Content-Type': 'application/json', ...(await authHeader()) };
-  let ok = 0, malos = 0, mal = 0, tope = null, cortado = -1;
-  const deAUno = async (tanda, desde) => {
-    for (let j = 0; j < tanda.length; j++) {
-      const p = tanda[j], s = dnSaludo(p);
+  const from = 'convocatorias.externos@show-bs.com', subject = dnAsunto(mes), cab = { 'Content-Type': 'application/json', ...(await authHeader()) };
+  // Un grupo por versión del mail (las dos, sólo servicios, sólo acreditaciones): cada uno con su texto.
+  const grupos = ['ambas', 'servicios', 'acreditaciones'].map(k => ({ tipos: k === 'ambas' ? DN_TIPOS : [k], gente: lista.filter(x => dnClave(x.tipos) === k) })).filter(g => g.gente.length);
+  let ok = 0, malos = 0, mal = 0, hechos = 0, tope = null, pendientes = [];
+  for (let gi = 0; gi < grupos.length && !tope; gi++) {
+    const gr = grupos[gi], text = dnTexto(mes, gr.tipos, links), html = renderEmailHtml(text, from, 'externos');
+    const resto = desde => gr.gente.slice(desde).concat(...grupos.slice(gi + 1).map(g => g.gente));
+    for (let i = 0; i < gr.gente.length; i += DN_TANDA) {
+      const tanda = gr.gente.slice(i, i + DN_TANDA);
+      est().textContent = `Mandando ${dnNum(Math.min(hechos + tanda.length, lista.length))} de ${dnNum(lista.length)}…`;
+      let res = null, d = {};
       try {
-        const res = await fetch('/api/send-email', { method: 'POST', headers: cab, body: JSON.stringify({ from, to: [String(p.email).trim()], subject, text: text.split('{{saludo}}').join(s), html: html.split('{{saludo}}').join(e(s)) }) });
-        if (res.ok) { ok++; continue; }
-        const d = await res.json().catch(() => null);
-        if (d && d.cuota) { tope = d; cortado = desde + j; return; }
-        mal++;
-      } catch (_) { mal++; }
+        res = await fetch('/api/send-email', { method: 'POST', headers: cab, body: JSON.stringify({ lote: { from, subject, text, html, destinatarios: tanda.map(x => ({ to: String(x.p.email).trim(), saludo: dnSaludo(x.p) })) } }) });
+        d = await res.json().catch(() => ({}));
+      } catch (_) { res = null; }
+      if (res && res.ok) { ok += Number(d.enviados) || 0; malos += (d.malos || []).length; hechos += tanda.length; continue; }
+      if (d && d.cuota) { tope = d; pendientes = resto(i); break; }
+      // Resend no aceptó algún dato de la tanda: esa tanda sale de a uno, para que lleguen los demás.
+      if (d && d.validacion) {
+        for (let j = 0; j < tanda.length; j++) {
+          const x = tanda[j], s = dnSaludo(x.p);
+          try {
+            const r1 = await fetch('/api/send-email', { method: 'POST', headers: cab, body: JSON.stringify({ from, to: [String(x.p.email).trim()], subject, text: text.split('{{saludo}}').join(s), html: html.split('{{saludo}}').join(e(s)) }) });
+            if (r1.ok) { ok++; continue; }
+            const d1 = await r1.json().catch(() => null);
+            if (d1 && d1.cuota) { tope = d1; pendientes = resto(i + j); break; }
+            mal++;
+          } catch (_) { mal++; }
+        }
+        if (tope) break;
+        hechos += tanda.length; continue;
+      }
+      tope = { error: (d && d.error) || 'No se pudo mandar una tanda (¿se cortó internet?).' }; pendientes = resto(i); break;
     }
-  };
-  for (let i = 0; i < lista.length; i += DN_TANDA) {
-    const tanda = lista.slice(i, i + DN_TANDA);
-    est().textContent = `Mandando ${dnNum(Math.min(i + tanda.length, lista.length))} de ${dnNum(lista.length)}…`;
-    let res = null, d = {};
-    try {
-      res = await fetch('/api/send-email', { method: 'POST', headers: cab, body: JSON.stringify({ lote: { from, subject, text, html, destinatarios: tanda.map(p => ({ to: String(p.email).trim(), saludo: dnSaludo(p) })) } }) });
-      d = await res.json().catch(() => ({}));
-    } catch (_) { res = null; }
-    if (res && res.ok) { ok += Number(d.enviados) || 0; malos += (d.malos || []).length; continue; }
-    if (d && d.cuota) { tope = d; cortado = i; break; }
-    // Resend no aceptó algún dato de la tanda: esa tanda sale de a uno, para que lleguen los demás.
-    if (d && d.validacion) { await deAUno(tanda, i); if (tope) break; continue; }
-    tope = { error: (d && d.error) || 'No se pudo mandar una tanda (¿se cortó internet?).' }; cortado = i; break;
   }
   if (btn) btn.disabled = false;
   // Se anota el envío (lo que salió), releyendo lo guardado por si otro mandó mientras tanto.
@@ -20573,13 +20655,13 @@ async function dnMandar(restantes) {
     try {
       const { data } = await sb.from('config').select('value').eq('key', 'dispo_envios').maybeSingle();
       const val = (data && data.value && typeof data.value === 'object' && !Array.isArray(data.value)) ? data.value : {};
-      val[mes] = (Array.isArray(val[mes]) ? val[mes] : []).concat([{ fecha: new Date().toISOString(), n: ok, tipos }]);
+      val[mes] = (Array.isArray(val[mes]) ? val[mes] : []).concat([{ fecha: new Date().toISOString(), n: ok, tipos: usados, reparto: cuenta }]);
       await sb.from('config').upsert({ key: 'dispo_envios', value: val, updated_at: new Date().toISOString() });
       dispoEnvios = val;
     } catch (_) {}
     try { renderCvList(); } catch (_) {}
   }
-  if (tope) { dnRestantes = lista.slice(cortado); est().innerHTML = topeMailHTML(tope, ok, dnRestantes.length, 'dnMandar(dnRestantes)'); return; }
+  if (tope) { dnRestantes = pendientes; est().innerHTML = topeMailHTML(tope, ok, dnRestantes.length, 'dnMandar(dnRestantes)'); return; }
   dnRestantes = [];
   est().textContent = `✓ Mandado a ${dnNum(ok)} persona${ok === 1 ? '' : 's'}` + (malos ? ` · ${dnNum(malos)} con el mail mal escrito (no salieron)` : '') + (mal ? ` · ${dnNum(mal)} no salieron` : '') + '.';
   toast('✓ Disponibilidad mandada a ' + dnNum(ok));
