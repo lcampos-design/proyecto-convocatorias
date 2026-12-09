@@ -23361,6 +23361,14 @@ async function crearUsuarioPanel() {
     const res = await fetch('/api/supervisor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ email, nombre, rol }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast(data.error || 'No se pudo crear el usuario'); return; }
+    // Ya tenía su cuenta (de la gerencia o de Externos): pasa al panel con su misma contraseña.
+    if (data.existente) {
+      const ya = userProfiles.find(p => p.id === data.id);
+      if (ya) ya.rol = rol; else userProfiles.push({ id: data.id, nombre: data.nombre || nombre, rol, email: data.email });
+      renderUsuariosPanel(); closeM('mUsuarios'); try { if (ccVista === 'cuentas') renderCcUsuarios(); } catch (_) {}
+      alert((data.nombre || nombre) + ' ya tenía su cuenta: ahora entra al panel (' + USU_ROLES[rol] + ') con el mismo mail y la misma contraseña de siempre. Sigue entrando al Centro de Control del Arena y a Eventos externos.');
+      return;
+    }
     userProfiles.push({ id: data.id, nombre, rol, email: data.email });
     renderUsuariosPanel(); closeM('mUsuarios'); try { if (ccVista === 'cuentas') renderCcUsuarios(); } catch (_) {}
     mostrarAccesoSup(data.email, data.password, 'panel');

@@ -282,8 +282,24 @@ export default async function handler(req, res) {
     const elegida = zona || ROLES_CUENTA.includes(rolNuevo) ? claveElegida(cuerpo.password) : { ok: true, clave: null };
     if (!elegida.ok) return res.status(400).json({ error: elegida.error });
 
+    // Al panel, alguien que ya tiene su cuenta personal (de la gerencia o de Externos; 9-dic, Thomas): no se crea
+    // otra, se le cambia el tipo a la que tiene. Sigue entrando con su misma contraseña, y a las apps como admin.
+    if (esPanel) {
+      const ya = await fetch(`${SB_URL}/rest/v1/user_profiles?email=eq.${encodeURIComponent(email)}&select=id,rol,zona,nombre`, { headers: conServicio(servicio) }).then(r => r.ok ? r.json() : []).catch(() => []);
+      const f = Array.isArray(ya) ? ya.find(x => !x.zona) : null;
+      if (f) {
+        if (f.id === auth.user.id) return res.status(400).json({ error: 'Ese usuario sos vos' });
+        if (f.rol === rolNuevo) return res.status(409).json({ error: 'Ya es usuario del panel con ese acceso' });
+        const cambio = await fetch(`${SB_URL}/rest/v1/user_profiles?id=eq.${f.id}`, {
+          method: 'PATCH', headers: { ...conServicio(servicio), 'Prefer': 'return=minimal' }, body: JSON.stringify({ rol: rolNuevo })
+        });
+        if (!cambio.ok) return res.status(500).json({ error: 'No se pudo pasar la cuenta al panel' });
+        return res.status(200).json({ ok: true, id: f.id, email, nombre: f.nombre || nombre, rol: rolNuevo, existente: true });
+      }
+    }
+
     const password = elegida.clave || generarClave();
-    const crear = await fetch(`${SB_URL}/auth/v1/admin/users`, {
+    const crear =await fetch(`${SB_URL}/auth/v1/admin/users`, {
       method: 'POST',
       headers: conServicio(servicio),
       body: JSON.stringify(Object.assign({ email, password, email_confirm: true }, (cuerpo.invitar || cuerpo.app === 'externos') && !zona ? { user_metadata: { nombre, app: 'externos' } } : {}))
