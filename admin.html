@@ -211,6 +211,11 @@ tr:hover td{background:#fafaf8}
 .dn-asunto{font-size:12.5px;color:var(--r-ink2);margin:10px 0 6px}
 .dn-texto{white-space:pre-wrap;font-size:12.5px;line-height:1.55;color:#3f3f46;word-break:break-word}
 .dn-estado{margin-top:12px;font-size:13px;color:var(--r-ink)}
+.dn-prueba{margin-top:14px;padding-top:12px;border-top:1px solid var(--r-line)}
+.dn-prueba-t{font-size:12.5px;font-weight:600;color:var(--r-ink2);margin-bottom:6px}
+.dn-prueba-f{display:flex;gap:8px;align-items:center}
+.dn-prueba-f .fi{flex:1;min-width:0}
+.dn-prueba-n{font-size:12px;color:var(--r-muted);margin-top:5px}
 .cv-mes .dn-btn{margin-left:auto}
 .mail-img{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;padding:8px 10px;border:1px solid var(--r-line);border-radius:10px;background:#FAFAFA}
 .mail-img img{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--r-line)}
@@ -20455,10 +20460,15 @@ function dnTexto(mes, tipos, links) {
 }
 const dnAsunto = mes => 'Disponibilidad de ' + dmNombreMes(mes) + ' — Show Business Solutions';
 const dnSaludo = p => { const n = nombrePropio(String(p.nombre || '').trim().split(/\s+/)[0] || ''); return n ? 'Hola ' + n : 'Hola'; };
-function dnAbrir(mes) { dnMes = mes; dnRestantes = []; const c = document.getElementById('dnCuerpo'); if (c) c.innerHTML = ''; showM('mDispNomina'); dnPintar(); }
+let dnMiMail = '';
+function dnAbrir(mes) {
+  dnMes = mes; dnRestantes = []; const c = document.getElementById('dnCuerpo'); if (c) c.innerHTML = ''; showM('mDispNomina'); dnPintar();
+  // La prueba va, de entrada, al mail de quien está usando el panel.
+  if (!dnMiMail) sb.auth.getSession().then(r => { const m = r && r.data && r.data.session && r.data.session.user && r.data.session.user.email; if (m) { dnMiMail = m; const i = document.getElementById('dnPruebaMail'); if (i && !i.value) i.value = m; } }).catch(() => {});
+}
 function dnPintar() {
   const mes = dnMes, g = dnGente(), u = dnUltimo(mes), cuerpo = document.getElementById('dnCuerpo'); if (!cuerpo) return;
-  const marcados = new Set(dnTipos());
+  const marcados = new Set(dnTipos()), pruebaMail = (document.getElementById('dnPruebaMail') || {}).value || dnMiMail || '';
   document.getElementById('dnTitulo').textContent = 'Disponibilidad de ' + dmNombreMes(mes) + ' a toda la nómina';
   const fila = t => {
     const gen = dnGeneral(t, mes), dias = t === 'acreditaciones' ? dmAcrDias(mes) : dmSrvDias(mes);
@@ -20475,9 +20485,50 @@ function dnPintar() {
     <div class="dn-cuenta">Le llega a <b>${dnNum(g.van.length)}</b> persona${g.van.length === 1 ? '' : 's'}.${afuera ? ' Quedan afuera ' + afuera + '.' : ''}</div>
     ${u ? `<div class="tg-aviso" style="margin-top:10px">Ya se mandó ${e(dnCuandoTxt(u))} a ${dnNum(u.n)} persona${u.n === 1 ? '' : 's'}${u.tipos && u.tipos.length === 1 ? ' (sólo la de ' + e(DISPO_TIPOS[u.tipos[0]].toLowerCase()) + ')' : ''}. Si la mandás de nuevo, les vuelve a llegar.</div>` : ''}
     ${tipos.length ? `<details class="dn-boceto"><summary>Ver cómo queda el mail</summary><div class="dn-asunto">Asunto: ${e(dnAsunto(mes))}</div><div class="dn-texto">${e(dnTexto(mes, tipos, links).split('{{saludo}}').join('Hola Ana'))}</div></details>` : ''}
+    <div class="dn-prueba"><div class="dn-prueba-t">Probar antes</div><div class="dn-prueba-f"><input class="fi" id="dnPruebaMail" type="email" placeholder="Tu mail" value="${e(pruebaMail)}"><button type="button" class="btn btn-sec btn-sm" id="dnPruebaBtn" onclick="dnPrueba()" ${tipos.length ? '' : 'disabled'}>Mandarme una prueba</button></div><div class="dn-prueba-n">Llega sólo a ese mail, igual que le va a llegar a la nómina. No cuenta como enviada.</div></div>
     <div id="dnEstado" class="dn-estado"></div>`;
   document.getElementById('dnBotones').innerHTML = `<button class="btn btn-sec" onclick="closeM('mDispNomina')">Cancelar</button><button class="btn btn-primary" id="dnMandarBtn" onclick="dnMandar()" ${tipos.length && g.van.length ? '' : 'disabled'}>Mandar a ${dnNum(g.van.length)} persona${g.van.length === 1 ? '' : 's'}</button>`;
 }
+// Armadas, con los días de los eventos y abiertas (si no, el link no acepta respuestas): los links de cada una.
+async function dnLinks(mes, tipos, est) {
+  const links = {};
+  for (const t of tipos) {
+    if (est) est().textContent = 'Preparando la de ' + DISPO_TIPOS[t].toLowerCase() + '…';
+    const r = t === 'acreditaciones' ? await acrArmar(mes, true) : await srvArmar(mes, true);
+    if (!r || !r.g) { toast('No se pudo armar la dispo de ' + DISPO_TIPOS[t].toLowerCase()); return null; }
+    links[t] = location.origin + '/disponibilidad?conv=' + r.g.id;
+  }
+  try { renderCvList(); } catch (_) {}
+  return links;
+}
+// La prueba (9-dic, Thomas: «me gustaría probar»): el mismo mail, por el mismo camino (una tanda), a una sola casilla.
+// No queda anotada como envío a la nómina.
+async function dnPrueba() {
+  const mes = dnMes, tipos = dnTipos(), to = String((document.getElementById('dnPruebaMail') || {}).value || '').trim();
+  if (!mes || !tipos.length) { toast('Elegí qué disponibilidad mandar'); return; }
+  if (!DN_MAIL.test(to)) { toast('Escribí un mail válido para la prueba'); document.getElementById('dnPruebaMail').focus(); return; }
+  const faltan = tipos.filter(t => { const g = dnGeneral(t, mes); return !g || !g.disp_abierta; });
+  if (faltan.length && !confirm('Para que los links de la prueba anden, ' + (faltan.length === 2 ? 'se arman y se abren las dos' : 'se arma y se abre la de ' + DISPO_TIPOS[faltan[0]].toLowerCase()) + ' de ' + dmNombreMes(mes) + '. ¿Seguir?')) return;
+  const btn = document.getElementById('dnPruebaBtn'), est = () => document.getElementById('dnEstado') || { textContent: '', innerHTML: '' };
+  if (btn) btn.disabled = true;
+  const links = await dnLinks(mes, tipos, est);
+  if (!links) { if (btn) btn.disabled = false; return; }
+  const from = 'convocatorias.externos@show-bs.com', text = dnTexto(mes, tipos, links);
+  const per = people.find(p => String(p.email || '').trim().toLowerCase() === to.toLowerCase());
+  const saludo = per ? dnSaludo(per) : (String(currentUserName || '').trim().split(/\s+/)[0] ? 'Hola ' + nombrePropio(String(currentUserName).trim().split(/\s+/)[0]) : 'Hola');
+  est().textContent = 'Mandando la prueba…';
+  let res = null, d = {};
+  try {
+    res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+      body: JSON.stringify({ lote: { from, subject: 'Prueba · ' + dnAsunto(mes), text, html: renderEmailHtml(text, from, 'externos'), destinatarios: [{ to, saludo }] } }) });
+    d = await res.json().catch(() => ({}));
+  } catch (_) { res = null; }
+  if (btn) btn.disabled = false;
+  if (res && res.ok && Number(d.enviados) === 1) { est().textContent = '✓ Prueba mandada a ' + to + '. Revisá la bandeja de entrada (y el spam). A la nómina no se mandó nada.'; dnPintarCuenta(); return; }
+  est().textContent = 'La prueba no salió: ' + ((d && d.error) || 'no se pudo conectar') + '.';
+}
+// Lo de las generales cambia al armarlas para la prueba: se repinta sin perder lo escrito ni el mensaje.
+function dnPintarCuenta() { const m = (document.getElementById('dnEstado') || {}).textContent || ''; dnPintar(); const el = document.getElementById('dnEstado'); if (el) el.textContent = m; }
 async function dnMandar(restantes) {
   const mes = dnMes, tipos = dnTipos(); if (!mes || !tipos.length) { toast('Elegí qué disponibilidad mandar'); return; }
   const retomar = Array.isArray(restantes) && restantes.length, lista = retomar ? restantes : dnGente().van; if (!lista.length) return;
@@ -20485,15 +20536,8 @@ async function dnMandar(restantes) {
   if (!retomar && !confirm(`¿Mandar ${tipos.length === 2 ? 'las dos disponibilidades' : 'la disponibilidad de ' + DISPO_TIPOS[tipos[0]].toLowerCase()} de ${dmNombreMes(mes)} a ${dnNum(lista.length)} personas de la nómina?` + (u ? `\n\nYa se mandó ${dnCuandoTxt(u)}: les llegaría de nuevo.` : ''))) return;
   const btn = document.getElementById('dnMandarBtn'), est = () => document.getElementById('dnEstado') || { textContent: '', innerHTML: '' };
   if (btn) btn.disabled = true;
-  // Armadas, con los días de los eventos y abiertas: si no, el link no acepta respuestas.
-  const links = {};
-  for (const t of tipos) {
-    est().textContent = 'Preparando la de ' + DISPO_TIPOS[t].toLowerCase() + '…';
-    const r = t === 'acreditaciones' ? await acrArmar(mes, true) : await srvArmar(mes, true);
-    if (!r || !r.g) { toast('No se pudo armar la dispo de ' + DISPO_TIPOS[t].toLowerCase()); if (btn) btn.disabled = false; return; }
-    links[t] = location.origin + '/disponibilidad?conv=' + r.g.id;
-  }
-  try { renderCvList(); } catch (_) {}
+  const links = await dnLinks(mes, tipos, est);
+  if (!links) { if (btn) btn.disabled = false; return; }
   const from = 'convocatorias.externos@show-bs.com', subject = dnAsunto(mes), text = dnTexto(mes, tipos, links), html = renderEmailHtml(text, from, 'externos');
   const cab = { 'Content-Type': 'application/json', ...(await authHeader()) };
   let ok = 0, malos = 0, mal = 0, tope = null, cortado = -1;
