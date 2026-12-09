@@ -641,6 +641,8 @@ textarea.fi{height:64px;resize:vertical}
 .puesto-cupo .prog-wrap{flex:1}
 .cupo-num{font-size:14px;font-weight:600;color:#111827;font-variant-numeric:tabular-nums}
 .cupo-label{font-size:11px;font-weight:500}
+.bm-dia{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.bm-dia-t{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b7280;margin-right:4px}
+.bm-dia-n{font-size:12px;color:#6b7280;margin:6px 0 12px}
 .puesto-cupo.pc-dias{flex:0 0 440px;flex-direction:column;align-items:stretch;gap:5px}
 .pc-dia{display:flex;align-items:center;gap:8px}.pc-f{flex:0 0 62px;font-size:11.5px;color:#6b7280}
 .pc-dia .cupo-num{flex:0 0 58px;text-align:right;font-size:13px}.pc-dia .cupo-label{flex:0 0 64px}.pc-pend{flex:0 0 96px;font-size:11px;color:#9ca3af}
@@ -3935,6 +3937,7 @@ tr:hover td{background:#f9f9fb}
       <div class="fg"><label>En copia (CC)</label><input type="text" class="fi" id="bmCc" placeholder="Opcional: los mails separados por coma"></div>
       <div class="mail-img" id="bmImgFg" style="display:none"></div>
       <div id="bmMvFields" style="display:none">
+        <div id="bmDiaFg" style="display:none"></div>
         <div class="frow">
           <div class="fg"><label>Fecha</label><input type="text" class="fi" id="bmFFecha" oninput="regenBulkBody()"></div>
           <div class="fg"><label>Horario</label><input type="text" class="fi" id="bmFHorario" oninput="regenBulkBody()"></div>
@@ -17336,6 +17339,7 @@ function openBulkMail(recordatorio) {
     else bmSinEmail++;
   });
   if (!bulkMailRecipients.length) { toast('Ninguno de los seleccionados tiene email cargado'); return; }
+  bmTodos = bulkMailRecipients.slice(); bmDia = gDiaSel || '';
   avisoSinCuit('bmSinCuit', bulkMailRecipients.filter(r => !r.cuit).map(r => r.nombre));
   document.getElementById('bmStep1').style.display = 'block';
   document.getElementById('bmStep2').style.display = 'none';
@@ -17367,6 +17371,37 @@ function tieneContrato(post) {
 // contrato, con el puesto y el monto de cada uno. Después sigue el mismo
 // envío masivo, con el contrato ya tildado.
 let bmModoConv = false;
+// ── A qué fecha va el mail (9-dic, Thomas: «posibilidad de elegir a qué fecha le quiero mandar mails, si hay 2 o más»).
+// En el envío desde la lista de un puesto con dos fechas o más: todas, o una. Con una, el mail sale sólo a quienes van
+// ese día (no a quien dijo que ese día no puede) y dice sólo esa fecha. Arranca en la fecha que se estaba mirando. ──
+let bmTodos = [], bmDia = '', bmFechaTodas = '', bmAsuntoTodas = '';
+function bmVanElDia(c, d) { return bmTodos.filter(r => { const x = posts.find(z => z.id === r.postulacionId), k = x ? gCatDia(c, x, d) : null; return k && k !== 'no'; }); }
+function bmDiaPintar(primera) {
+  const fg = document.getElementById('bmDiaFg'); if (!fg) return;
+  const c = convs.find(x => x.id === currentConvId), p = c && (c.puestos || []).find(x => x.id === currentPuestoId);
+  const dias = !bmModoConv && p && bmTodos.length ? fechasDePuesto(c, p) : [];
+  if (dias.length < 2) { fg.style.display = 'none'; fg.innerHTML = ''; bmDia = ''; return; }
+  if (primera) { bmFechaTodas = document.getElementById('bmFFecha').value; bmAsuntoTodas = document.getElementById('bmSubject').value; if (bmDia && dias.includes(bmDia)) { bmElegirDia(bmDia); return; } bmDia = ''; }
+  const chip = (d, txt, n) => '<button type="button" class="btn btn-xs ' + (bmDia === d ? 'btn-primary' : 'btn-sec') + '"' + (n ? '' : ' disabled style="opacity:.45"') + ' onclick="bmElegirDia(\'' + d + '\')">' + txt + ' · ' + n + '</button>';
+  fg.style.display = '';
+  fg.innerHTML = '<div class="bm-dia"><span class="bm-dia-t">A qué fecha</span>' + chip('', 'Todas las fechas', bmTodos.length) + dias.map(d => chip(d, e(tgDia(d)), bmVanElDia(c, d).length)).join('')
+    + '</div><div class="bm-dia-n">' + (bmDia ? 'Sale sólo a quienes van el ' + e(tgDiaLargo(bmDia).toLowerCase()) + ', y el mail dice sólo esa fecha.' : 'Sale a todos los seleccionados, con todas las fechas del puesto.') + '</div>';
+}
+function bmElegirDia(d) {
+  const c = convs.find(x => x.id === currentConvId), p = c && (c.puestos || []).find(x => x.id === currentPuestoId); if (!c || !p) return;
+  if (d && !bmVanElDia(c, d).length) { toast('Ninguno de los seleccionados va ese día'); return; }
+  bmDia = d || '';
+  bulkMailRecipients = bmDia ? bmVanElDia(c, bmDia) : bmTodos.slice();
+  document.getElementById('bmFFecha').value = bmDia ? fmtFecha(bmDia) : bmFechaTodas;
+  // El asunto de Externos lleva los días: con una fecha, sólo ésa.
+  if (bmFromArea !== 'movistar') {
+    const dm = p.datosMail || {}, base = String(dm.asunto || '').trim() || mailDefEvento(c).asunto;
+    const as = bmDia ? (bmRecordatorio ? 'Recordatorio · ' : '') + asuntoDe(base, c, p.nombre, [bmDia]) : bmAsuntoTodas;
+    document.getElementById('bmSubject').value = as; bmAsuntoConf = as;
+  }
+  try { regenBulkBody(); } catch (_) {}
+  bmPintarRecap(); bmDiaPintar();
+}
 function openBulkMailConv() {
   const conv = convs.find(c => c.id === currentConvId); if (!conv) return;
   if (!conv.contratos_habilitados) { toast('Primero habilitá los contratos en esta convocatoria (editar → "Contratos habilitados")'); return; }
@@ -17374,7 +17409,7 @@ function openBulkMailConv() {
   if (!aprobados.length) { toast('No hay aprobados en esta convocatoria'); return; }
   const yaTienen = aprobados.filter(tieneContrato);
   const pendientes = aprobados.filter(x => !tieneContrato(x));
-  bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = true; currentPuestoId = null;
+  bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = true; currentPuestoId = null; bmTodos = []; bmDia = '';
   pendientes.forEach(post => {
     const email = getPersonaEmail(post);
     if (email) bulkMailRecipients.push({ email, nombre: post.nombre, cuit: cuitDePost(post), personaId: post.personaId || null, postulacionId: post.id || null, puestoId: post.puestoId || null });
@@ -17476,6 +17511,7 @@ function prepBulkTemplate(area) {
   elegirQueMandas('bm', 'conf');   // los contratos salen sólo con el presente (3-dic)
   bmElegirModo();
   bmSinEmailCtx = bmSinEmail; bmPintarRecap();
+  bmDiaPintar(true);
   document.getElementById('bmStep1').style.display = 'none';
   document.getElementById('bmStep2').style.display = 'block';
 }
