@@ -199,6 +199,19 @@ tr:hover td{background:#fafaf8}
 .pu-img img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--r-line)}
 .pu-img .pu-img-n{font-size:12.5px;color:var(--r-ink2);margin-right:4px}
 .pu-img label.btn,.fg .pu-img label.btn{cursor:pointer;display:inline-flex;text-transform:none;letter-spacing:0;margin:0}
+.dn-intro{font-size:13.5px;color:#3f3f46;line-height:1.55;margin-bottom:12px}
+.dn-tipos{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.dn-t{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--r-line);border-radius:10px;cursor:pointer;margin:0}
+.dn-t>span{display:flex;flex-direction:column;gap:2px}
+.dn-t b{font-size:13.5px;font-weight:600;color:var(--r-ink)}
+.dn-t>span>span{font-size:12.5px;color:var(--r-muted)}
+.dn-cuenta{font-size:13.5px;color:var(--r-ink)}
+.dn-boceto{margin-top:12px;border:1px solid var(--r-line);border-radius:10px;padding:10px 12px;background:#FAFAFA}
+.dn-boceto summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--r-ink2)}
+.dn-asunto{font-size:12.5px;color:var(--r-ink2);margin:10px 0 6px}
+.dn-texto{white-space:pre-wrap;font-size:12.5px;line-height:1.55;color:#3f3f46;word-break:break-word}
+.dn-estado{margin-top:12px;font-size:13px;color:var(--r-ink)}
+.cv-mes .dn-btn{margin-left:auto}
 .mail-img{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;padding:8px 10px;border:1px solid var(--r-line);border-radius:10px;background:#FAFAFA}
 .mail-img img{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--r-line)}
 .mail-img label,.fg .mail-img label{text-transform:none;letter-spacing:0;font-weight:400;margin:0;font-size:12.5px;color:var(--r-ink);display:flex;align-items:center;gap:6px;cursor:pointer}
@@ -3094,6 +3107,15 @@ tr:hover td{background:#f9f9fb}
 </div>
 
 <!-- Modal: la ✕ de Postulaciones (9-dic, Mercedes): «no viene» (queda el registro) o sacarla del puesto -->
+<!-- Modal: las dos disponibilidades del mes a toda la nómina de Externos (9-dic, Mercedes) -->
+<div class="modal-bg" id="mDispNomina" style="display:none" onclick="bgClose('mDispNomina',event)">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-title"><span id="dnTitulo">Disponibilidad a toda la nómina</span><button class="mclose" onclick="closeM('mDispNomina')">✕</button></div>
+    <div id="dnCuerpo"></div>
+    <div class="ma" id="dnBotones"></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="mQuitarPost" style="display:none" onclick="bgClose('mQuitarPost',event)">
   <div class="modal" style="max-width:480px">
     <div class="modal-title"><span id="qpTitulo">Quitar</span><button class="mclose" onclick="closeM('mQuitarPost')">✕</button></div>
@@ -4651,6 +4673,9 @@ async function loadAll() {
   mailPlantillas = (mpCfg && mpCfg.value && typeof mpCfg.value === 'object' && !Array.isArray(mpCfg.value)) ? mpCfg.value : {};
   const pieCfg = (cfgData || []).find(c => c.key === 'mail_pie');
   mailPie = (pieCfg && pieCfg.value && typeof pieCfg.value === 'object' && !Array.isArray(pieCfg.value)) ? pieCfg.value : {};
+  // Cuándo se mandó la dispo del mes a toda la nómina (9-dic).
+  const deCfg = (cfgData || []).find(c => c.key === 'dispo_envios');
+  dispoEnvios = (deCfg && deCfg.value && typeof deCfg.value === 'object' && !Array.isArray(deCfg.value)) ? deCfg.value : {};
   const sdCfg = (cfgData || []).find(c => c.key === 'showdays');
   showDays = (sdCfg && sdCfg.value && typeof sdCfg.value === 'object') ? sdCfg.value : {};
   const vincCfg = (cfgData || []).find(c => c.key === 'dispo_vinculos');
@@ -7573,7 +7598,9 @@ function cvDispsHTML(generales, todas) {
   if (ext) {
     const meses = [...new Set([hoyMes, sig].concat(generales.filter(tipoDeGeneral).map(mesDeConv), todas.filter(esEventoExt).map(mesDeConv)).filter(m => m && m >= hoyMes))].sort();
     html += '<div class="cvd-intro">Una disponibilidad general por mes para <b>servicios</b> y otra para <b>acreditaciones</b>. Cada evento toma la gente de la suya (se cambia en el evento, en «Dispo»). Los días se suman solos cuando cargás un evento.</div>';
-    html += meses.map(m => '<div class="cv-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
+    // 9-dic: las dos del mes en un solo mail a toda la nómina de Externos (lo manda RR. HH. con el botón, no sale solo).
+    const enviada = m => { const u = dnUltimo(m); return u ? '<span class="cv-mes-n" title="La última vez que se mandó a toda la nómina">Mandada a la nómina ' + e(dnCuandoTxt(u)) + ' (' + dnNum(u.n) + ')</span>' : ''; };
+    html += meses.map(m => '<div class="cv-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span>' + enviada(m) + '<button class="btn btn-primary btn-xs dn-btn" onclick="dnAbrir(\'' + m + '\')" title="Un mail a cada persona de la nómina de Externos con los links de las dos disponibilidades del mes"><i class="ic ic-sobre"></i> Mandar las dos a toda la nómina</button></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
     const viejas = generales.filter(g => tipoDeGeneral(g) && ultima(g) < hoyMes).sort((a, b) => ultima(b).localeCompare(ultima(a)));
     const otras = generales.filter(g => !tipoDeGeneral(g)).sort((a, b) => ultima(b).localeCompare(ultima(a)));
     if (otras.length) html += '<div class="disps-grupo">Otras disponibilidades generales</div><div class="cvd-mes">' + otras.map(cvDispFila).join('') + '</div>';
@@ -13238,7 +13265,7 @@ const tgEtapa = (c, d) => tgEsShowday(c, d) ? 'Showday' : tgEsPreshow(c, d) ? 'P
 const tgEtapaHTML = (c, d) => tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEsPreshow(c, d) ? '<span class="tg-pre">Pre show</span>' : '';
 const tgShowdayTit = (c, d) => tgEsShowday(c, d) ? 'Showday: el día del evento. Tocá para sacarlo' : 'Tocá para marcar el ' + tgDia(d) + ' como showday (el día del evento)';
 function tgGrillaHTML(c) {
-  const g = tgGrilla(c), nd = g.dias.length, delConv = posts.filter(x => x.convId === c.id);
+  const g = tgGrilla(c), nd = g.dias.length, delConv = posts.filter(x => x.convId === c.id), noEv = tgNoEvento(delConv);
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
   const cab = '<div></div>' + g.dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEtapaHTML(c, d) + '<span class="tg-sd-mas">+ showday</span>'}</button>`).join('');
@@ -13252,7 +13279,7 @@ function tgGrillaHTML(c) {
     const cards = en.concat(no).map(x => { const s = asignacionesDe(x)[t.id], recien = !!tgRecien && tgRecien.post === x.id && tgRecien.slot === t.id;
       // Recién asignada, recién confirmada o "no puede": dice el estado; si no, el horario. El color dice el estado siempre.
       return `<button type="button" class="tg-c ${TG_CLASE[s] || 'prop'}${recien ? ' recien' : ''}" data-pid="${e(x.personaId || '')}" onclick="tgMenu(event,'${x.id}','${e(t.id)}')" title="${e(tgNombreDe(x) + ' · ' + (TG_ESTADOS[s] || s))}"><b>${e(tgApellido(x))}</b><span>${recien || s === 'rechazado' ? e(TG_ESTADOS[s] || s) : e(t.horario || '')}</span></button>`; }).join('');
-    const nDispo = libres ? tgConDispo(c, t, en) : 0;
+    const nDispo = libres ? tgConDispo(c, t, en.concat(no), noEv) : 0;
     // Cada lugar libre se puede quitar solo (2-dic): baja el cupo de ese día (el último, borra el turno de ese día).
     const quitaTit = cupo > 1 ? 'Quitar este lugar libre: ' + (f.nombre || 'el turno') + ' del ' + tgDia(d) + ' queda con ' + (cupo - 1) + (cupo - 1 === 1 ? ' lugar' : ' lugares') : 'Borrar ' + (f.nombre || 'el turno') + ' del ' + tgDia(d);
     const lib = Array.from({ length: libres }, () => `<div class="tg-c libre${tgSlotElegido === t.id ? ' on' : ''}" role="button" tabindex="0" onclick="tgElegir('${e(t.id)}',this)" onkeydown="if(event.key==='Enter')tgElegir('${e(t.id)}',this)"><b>Libre</b>${nDispo ? `<span>${nDispo} con dispo</span>` : `<span class="tg-hor" onclick="tgEditarHor(event,'${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'sin horario')}</span>`}<button type="button" class="tg-lx" onclick="event.stopPropagation();tgQuitarLugar('${e(t.id)}')" title="${e(quitaTit)}" aria-label="${e(quitaTit)}">×</button></div>`).join('');
@@ -13621,12 +13648,20 @@ function tgAvisos(c, t, per, idx) {
 // Sólo cuántos tienen dispo para ese turno (para el "N con dispo" de cada celda): sin avisos ni orden.
 // El documento normalizado de una fila de dispo (viene puesto al traerla; si no, se calcula una vez).
 const tgDoc = r => r.doc || (r.doc = docNucleo(r.cuit));
-function tgConDispo(c, t, activos) {
+// No cuentan los que ya están en el turno ni los que avisaron que no pueden (ese turno o todo el evento, 9-dic).
+function tgConDispo(c, t, enElTurno, noEvento) {
   const ids = new Set(), fr = t.franja || franjaDeHorario(t.horario), add = r => { const p = tgPersonaDeDispo(r); if (p) ids.add(p.id); };
   tgDispo.forEach(r => { if (Array.isArray(r.fechas) && r.fechas.includes(t.id)) add(r); });
   tgDispoGen.forEach(r => { if ((fr && r.dias.has(t.fecha + '|' + fr)) || r.dias.has(t.fecha)) add(r); });
-  (activos || tgActivos(c.id, t.id)).forEach(x => ids.delete(x.personaId));
+  (enElTurno || tgEnTurno(c.id, t.id)).forEach(x => ids.delete(x.personaId));
+  if (noEvento) noEvento.forEach(id => ids.delete(id));
   return ids.size;
+}
+// Los que dijeron que no a todo el evento («No viene» o respondieron que no al mail), en todas sus postulaciones.
+function tgNoEvento(delConv) {
+  const m = new Map();
+  delConv.forEach(x => { const no = x.estado === 'rechazado' || x.confirmacion === 'no'; m.set(x.personaId, (m.has(x.personaId) ? m.get(x.personaId) : true) && no); });
+  return new Set([...m].filter(([, v]) => v).map(([k]) => k));
 }
 const tgColador = new Intl.Collator('es');
 // Quien marcó dispo pero no está en la nómina: una "persona" provisoria (con su inscripción, si la tiene), para verla.
@@ -13648,13 +13683,18 @@ function tgCandidatos(c, t) {
   const idx = tgIndice(c), enTurno = (idx.mias.size ? [...idx.mias.values()].flat() : []).filter(x => asignacionesDe(x)[t.id]);
   const yaEn = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] !== 'rechazado').map(x => x.personaId)), dijoNo = new Set(enTurno.filter(x => asignacionesDe(x)[t.id] === 'rechazado').map(x => x.personaId));
   const orden = { turno: 0, franja: 0, dia: 1, general: 2, nomina: 3 }, rech = rechazadosDeConv(c.id);
-  return [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => {
+  const todos = [...res.values()].filter(x => !yaEn.has(x.per.id)).map(x => {
     const r = rech(x.per), todo = !!r && (r.estado === 'rechazado' || r.confirmacion === 'no'), av = tgAvisos(c, t, x.per, idx);
     if (r && !todo && !dijoNo.has(x.per.id)) av.avisos = av.avisos.concat('Dijo que no a otro turno de este evento');
     return Object.assign(x, av, { dijoNo: dijoNo.has(x.per.id) || todo, noEvento: todo, ap: tgApNom(x.per.nombre) });
   })
-    .filter(x => !q || x.fuente === 'nomina' || nomPelar(x.per.nombre).includes(q) || (qd && String(x.per.cuit || '').includes(qd)))
-    .sort((a, b) => (a.dijoNo - b.dijoNo) || ((a.per.sinNomina ? 1 : 0) - (b.per.sinNomina ? 1 : 0)) || (orden[a.fuente] - orden[b.fuente]) || a.avisos.length - b.avisos.length || ((b.descanso == null ? 99 : b.descanso) - (a.descanso == null ? 99 : a.descanso)) || tgColador.compare(a.ap, b.ap));
+    .filter(x => !q || x.fuente === 'nomina' || nomPelar(x.per.nombre).includes(q) || (qd && String(x.per.cuit || '').includes(qd)));
+  // 9-dic (Mercedes: «al cambiar el turno de una persona porque no puede o si rechaza, que no aparezca disponible»): quien
+  // avisó que no puede este turno (o dijo que no al evento) no sale en la lista; buscándola por nombre o CUIL, sí, marcada.
+  const conBusca = q.length >= 3 || qd.length >= 6, lista = conBusca ? todos : todos.filter(x => !x.dijoNo);
+  lista.sort((a, b) => (a.dijoNo - b.dijoNo) || ((a.per.sinNomina ? 1 : 0) - (b.per.sinNomina ? 1 : 0)) || (orden[a.fuente] - orden[b.fuente]) || a.avisos.length - b.avisos.length || ((b.descanso == null ? 99 : b.descanso) - (a.descanso == null ? 99 : a.descanso)) || tgColador.compare(a.ap, b.ap));
+  lista.noPueden = todos.length - lista.length;
+  return lista;
 }
 // La tarjeta de "Libre", como en el video: el turno y el día, "Con dispo ese día y franja" y cada uno con Asignar.
 // Abajo, chiquito: otra persona de la nómina, el horario de ese día y sacar el turno de ese día.
@@ -13751,8 +13791,8 @@ function tgElegirRender(desdeBusca) {
   else if (orden === 'descanso') lista.sort((a, b) => sn(a, b) || ((b.descanso == null ? -1 : b.descanso) - (a.descanso == null ? -1 : a.descanso)) || porNombre(a, b));
   else if (orden === 'shows') lista.sort((a, b) => sn(a, b) || ((shM.get(b.per.id) || 0) - (shM.get(a.per.id) || 0)) || porNombre(a, b));
   else if (orden === 'nombre') lista.sort((a, b) => sn(a, b) || porNombre(a, b));
-  const conDispo = cands.filter(x => x.fuente !== 'nomina').length;
-  document.getElementById('tgeResumen').innerHTML = `<span><strong>${lista.length}</strong> ${lista.length === 1 ? 'persona' : 'personas'}</span><span>${conDispo} con dispo para este turno</span>${q ? '<span>la búsqueda también trae gente de la nómina sin dispo</span>' : ''}`;
+  const conDispo = cands.filter(x => x.fuente !== 'nomina' && !x.dijoNo).length, noPueden = cands.noPueden || 0;
+  document.getElementById('tgeResumen').innerHTML = `<span><strong>${lista.length}</strong> ${lista.length === 1 ? 'persona' : 'personas'}</span><span>${conDispo} con dispo para este turno</span>${noPueden ? `<span>${noPueden} ${noPueden === 1 ? 'avisó' : 'avisaron'} que no ${noPueden === 1 ? 'puede' : 'pueden'}: no ${noPueden === 1 ? 'se muestra' : 'se muestran'} (buscando por nombre, sí)</span>` : ''}${q ? '<span>la búsqueda también trae gente de la nómina sin dispo</span>' : ''}`;
   const nota = x => {
     if (x.dijoNo) return '<span class="lr-n">Avisó que no puede este turno</span>';
     if (x.avisos.length) return '<span style="color:var(--tg-naranja)">' + e(x.avisos.join(' · ')) + '</span>';
@@ -13843,12 +13883,12 @@ function tgMenu(ev, postId, slotId) {
   pop.className = 'tg-pop';
   pop.innerHTML = `<div class="tg-pop-t">${e(tgNombreCorto(x))}</div>
     <div class="tg-pop-s">${e(t.nombre || 'Turno')} · ${e(tgDia(t.fecha))}${t.horario ? ' · ' + e(t.horario) : ''}</div>
-    <div class="tg-pop-s"><b>${s === 'confirmado' ? 'Confirmado' : s === 'rechazado' ? 'No puede (avisó desde el mail)' : s === 'avisado' ? 'Mail enviado, falta confirmar' : 'Sin mail todavía'}</b>${s === 'confirmado' || s === 'rechazado' || conMail ? '' : ' · no tiene mail: avisale por WhatsApp'}</div>
+    <div class="tg-pop-s"><b>${s === 'confirmado' ? 'Confirmado' : s === 'rechazado' ? 'No puede este turno' : s === 'avisado' ? 'Mail enviado, falta confirmar' : 'Sin mail todavía'}</b>${s === 'confirmado' || s === 'rechazado' || conMail ? '' : ' · no tiene mail: avisale por WhatsApp'}</div>
     ${tgMailLineaPop(x)}
     ${s !== 'confirmado' ? `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','confirmado')">✓ Confirmó por WhatsApp o en persona</button>` : `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','avisado')">Volver a «Falta confirmar»</button>`}
     ${conMail ? `<button type="button" class="tg-pop-b" onclick="tgAvisarUno('${postId}','${e(slotId)}')">✉ ${s === 'propuesto' ? 'Mandarle el aviso' : 'Reenviarle el aviso'}</button>` : ''}
     ${s === 'confirmado' && tgConGrupo(c) && tgGrupoWa(c).link ? `<button type="button" class="tg-pop-b" onclick="tgGrupoMandar('${postId}')" title="Por WhatsApp Web, con el mensaje y el link ya escritos (si no tiene teléfono, se copia)">Mandarle el grupo de WhatsApp</button>` : ''}
-    <button type="button" class="tg-pop-b" onclick="tgCambiar('${postId}','${e(slotId)}')">Cambiar por otra persona</button>
+    <button type="button" class="tg-pop-b" onclick="tgCambiar('${postId}','${e(slotId)}')" title="Queda como «no puede» en este turno (no vuelve a salir como disponible) y elegís quién la reemplaza">Cambiar por otra persona</button>
     <button type="button" class="tg-pop-b" onclick="tgHorario('${e(slotId)}')">Cambiar el horario de ese día</button>
     <button type="button" class="tg-pop-b peligro" onclick="tgSacar('${postId}','${e(slotId)}')">Sacar del turno</button>`;
   tgUbicarPop(ev.currentTarget);
@@ -13874,11 +13914,23 @@ async function tgSacar(postId, slotId) {
   if (!confirm('¿Sacar a ' + tgNombreDe(x) + ' de ' + (t.nombre || 'este turno') + ' del ' + tgDia(t.fecha) + '?' + (presentesDe(x)[slotId] === 'presente' ? ' Tenía el presente: el contrato de esa jornada, si no lo firmó, se anula.' : ''))) return;
   if (await tgQuitar(x, slotId)) renderTurnosAcr();
 }
+// Cambiar por otra persona (9-dic): la que estaba queda como «no puede» en ese turno (no se borra), así no vuelve a salir
+// como disponible para ese turno. Para sacarla sin marca está «Sacar del turno».
+async function tgNoPuede(x, slotId) {
+  const a = Object.assign({}, asignacionesDe(x), { [slotId]: 'rechazado' });
+  const pr = Object.assign({}, presentesDe(x)), teniaP = pr[slotId] === 'presente'; delete pr[slotId];
+  try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
+  const cq = convs.find(z => z.id === x.convId);
+  if (teniaP || tgContratoDe(x, cq && tgSlot(cq, slotId))) await tgContrato(x, slotId);
+  if (tgRecien && tgRecien.post === x.id && tgRecien.slot === slotId) tgRecien = null;
+  return true;
+}
 async function tgCambiar(postId, slotId) {
   const x = posts.find(p => p.id === postId); if (!x) return;
   tgCerrarPop();
   if (presentesDe(x)[slotId] === 'presente' && !confirm(tgNombreDe(x) + ' tiene el presente en ese turno. ¿Cambiarla igual? (el contrato que no firmó se anula)')) return;
-  if (!(await tgQuitar(x, slotId))) return;
+  if (asignacionesDe(x)[slotId] !== 'rechazado' && !(await tgNoPuede(x, slotId))) return;
+  tgAviso = { slot: slotId, texto: tgPila(x) + ' queda como «no puede» en este turno: elegí quién la reemplaza', warn: true };
   renderTurnosAcr();
   const libre = [...document.querySelectorAll('.tg-c.libre')].find(b => (b.getAttribute('onclick') || '').includes("'" + slotId + "'"));
   tgElegir(slotId, libre);
@@ -20364,6 +20416,129 @@ async function dmMandar(restantes) {
   btn.disabled = false;
   if (tope) { dmRestantes = dest.slice(cortadoEn); cuantos.innerHTML = topeMailHTML(tope, ok, dmRestantes.length, 'dmMandar(dmRestantes)'); return; }
   cuantos.textContent = `✓ Enviado a ${ok}` + (mal ? ` · ${mal} no salieron (revisá el mail de esas personas)` : '') + '.';
+}
+// ── LAS DOS DISPO DEL MES A TODA LA NÓMINA DE EXTERNOS (9-dic) ──
+// Mercedes: «al crear la disponibilidad, que agrupe para enviar a toda la nómina... a la gente le llegarían dos
+// disponibilidades, la de servicios general y la de acreditaciones, para evitar tener que hacerlo para cada evento, y que
+// salga para todos, no que nosotros difundamos el link. Nosotros tocaríamos el botón, que no salga automático».
+// Un mail por persona con los dos links del mes. Sale en tandas de 100 (api/send-email, lote: una llamada a Resend por
+// tanda). Cada envío queda anotado en config.dispo_envios {mes: [{fecha, n, tipos}]}, para que se vea si ya se mandó.
+let dispoEnvios = {}, dnMes = '', dnRestantes = [];
+const DN_TANDA = 100, DN_MAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i, DN_TIPOS = ['servicios', 'acreditaciones'];
+// A quién le llega: la nómina de Externos, sin los OUT, con mail (una vez por mail).
+function dnGente() {
+  const vistos = new Set(), r = { van: [], sinMail: 0, out: 0 };
+  people.forEach(p => {
+    if (!(p.area === 'externos' || p.area === 'ambas')) return;
+    if (p.out_flag) { r.out++; return; }
+    const m = String(p.email || '').trim().toLowerCase();
+    if (!DN_MAIL.test(m)) { r.sinMail++; return; }
+    if (!vistos.has(m)) { vistos.add(m); r.van.push(p); }
+  });
+  return r;
+}
+const dnNum = n => Number(n || 0).toLocaleString('es-AR');
+function dnTipos() { return DN_TIPOS.filter(t => { const cb = document.getElementById('dnT_' + t); return !cb || cb.checked; }); }
+function dnUltimo(mes) { const l = dispoEnvios[mes]; return Array.isArray(l) && l.length ? l[l.length - 1] : null; }
+function dnCuandoTxt(u) {
+  const d = new Date(u.fecha);
+  return 'el ' + d.getDate() + '/' + (d.getMonth() + 1) + ' a las ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+function dnGeneral(t, mes) { return t === 'acreditaciones' ? dmAcrGeneral(mes) : dmSrvGeneral(mes); }
+function dnTexto(mes, tipos, links) {
+  const m = dmNombreMes(mes), dos = tipos.length === 2;
+  const bloques = tipos.map(t => t === 'servicios'
+    ? 'Servicios: marcá qué días podés trabajar (hidratación, boletería y los demás servicios).\n' + links.servicios
+    : 'Acreditaciones: marcá qué días y turnos podés (mañana, tarde o noche).\n' + links.acreditaciones);
+  return '{{saludo}},\n\n' + (dos ? `Ya están abiertas las disponibilidades de ${m} para los eventos de Externos. Son dos y cada una se completa una sola vez para todo el mes:` : `Ya está abierta la disponibilidad de ${DISPO_TIPOS[tipos[0]].toLowerCase()} de ${m} para los eventos de Externos. Se completa una sola vez para todo el mes:`)
+    + '\n\n' + bloques.join('\n\n') + '\n\n' + (dos ? 'Si te interesan las dos, completá las dos. ' : '') + 'Se completa con tu CUIL. RR. HH. elige y te avisa para confirmar.\n\nShow Business Solutions';
+}
+const dnAsunto = mes => 'Disponibilidad de ' + dmNombreMes(mes) + ' — Show Business Solutions';
+const dnSaludo = p => { const n = nombrePropio(String(p.nombre || '').trim().split(/\s+/)[0] || ''); return n ? 'Hola ' + n : 'Hola'; };
+function dnAbrir(mes) { dnMes = mes; dnRestantes = []; const c = document.getElementById('dnCuerpo'); if (c) c.innerHTML = ''; showM('mDispNomina'); dnPintar(); }
+function dnPintar() {
+  const mes = dnMes, g = dnGente(), u = dnUltimo(mes), cuerpo = document.getElementById('dnCuerpo'); if (!cuerpo) return;
+  const marcados = new Set(dnTipos());
+  document.getElementById('dnTitulo').textContent = 'Disponibilidad de ' + dmNombreMes(mes) + ' a toda la nómina';
+  const fila = t => {
+    const gen = dnGeneral(t, mes), dias = t === 'acreditaciones' ? dmAcrDias(mes) : dmSrvDias(mes);
+    const nd = gen ? new Set(slotsDe(gen).map(s => s.fecha)).size : 0, faltan = gen ? dias.filter(x => !slotsDe(gen).some(s => s.fecha === x)).length : 0;
+    const est = !gen ? 'Todavía no está armada: se arma al mandar (' + dias.length + ' día' + (dias.length === 1 ? '' : 's') + ')'
+      : nd + ' día' + (nd === 1 ? '' : 's') + (faltan ? ' · ' + faltan + ' día' + (faltan === 1 ? '' : 's') + ' nuevo' + (faltan === 1 ? '' : 's') + ' que se suma' + (faltan === 1 ? '' : 'n') + ' al mandar' : '') + (gen.disp_abierta ? ' · abierta' : ' · cerrada: se abre al mandar');
+    return `<label class="dn-t"><input type="checkbox" class="cb" id="dnT_${t}" ${marcados.has(t) ? 'checked' : ''} onchange="dnPintar()"><span><b>${DISPO_TIPOS[t]}</b><span>${e(est)}</span></span></label>`;
+  };
+  const tipos = dnTipos(), links = {};
+  tipos.forEach(t => { const gen = dnGeneral(t, mes); links[t] = gen ? location.origin + '/disponibilidad?conv=' + gen.id : '(acá va el link de la de ' + DISPO_TIPOS[t].toLowerCase() + ')'; });
+  const afuera = [g.sinMail ? dnNum(g.sinMail) + ' sin mail' : '', g.out ? dnNum(g.out) + ' en OUT' : ''].filter(Boolean).join(' y ');
+  cuerpo.innerHTML = `<div class="dn-intro">Le llega un mail a cada persona de la nómina de Externos con ${tipos.length === 2 ? 'los links de las dos disponibilidades' : 'el link de la disponibilidad'} del mes. Cada una se completa una sola vez para todos los eventos.</div>
+    <div class="dn-tipos">${DN_TIPOS.map(fila).join('')}</div>
+    <div class="dn-cuenta">Le llega a <b>${dnNum(g.van.length)}</b> persona${g.van.length === 1 ? '' : 's'}.${afuera ? ' Quedan afuera ' + afuera + '.' : ''}</div>
+    ${u ? `<div class="tg-aviso" style="margin-top:10px">Ya se mandó ${e(dnCuandoTxt(u))} a ${dnNum(u.n)} persona${u.n === 1 ? '' : 's'}${u.tipos && u.tipos.length === 1 ? ' (sólo la de ' + e(DISPO_TIPOS[u.tipos[0]].toLowerCase()) + ')' : ''}. Si la mandás de nuevo, les vuelve a llegar.</div>` : ''}
+    ${tipos.length ? `<details class="dn-boceto"><summary>Ver cómo queda el mail</summary><div class="dn-asunto">Asunto: ${e(dnAsunto(mes))}</div><div class="dn-texto">${e(dnTexto(mes, tipos, links).split('{{saludo}}').join('Hola Ana'))}</div></details>` : ''}
+    <div id="dnEstado" class="dn-estado"></div>`;
+  document.getElementById('dnBotones').innerHTML = `<button class="btn btn-sec" onclick="closeM('mDispNomina')">Cancelar</button><button class="btn btn-primary" id="dnMandarBtn" onclick="dnMandar()" ${tipos.length && g.van.length ? '' : 'disabled'}>Mandar a ${dnNum(g.van.length)} persona${g.van.length === 1 ? '' : 's'}</button>`;
+}
+async function dnMandar(restantes) {
+  const mes = dnMes, tipos = dnTipos(); if (!mes || !tipos.length) { toast('Elegí qué disponibilidad mandar'); return; }
+  const retomar = Array.isArray(restantes) && restantes.length, lista = retomar ? restantes : dnGente().van; if (!lista.length) return;
+  const u = dnUltimo(mes);
+  if (!retomar && !confirm(`¿Mandar ${tipos.length === 2 ? 'las dos disponibilidades' : 'la disponibilidad de ' + DISPO_TIPOS[tipos[0]].toLowerCase()} de ${dmNombreMes(mes)} a ${dnNum(lista.length)} personas de la nómina?` + (u ? `\n\nYa se mandó ${dnCuandoTxt(u)}: les llegaría de nuevo.` : ''))) return;
+  const btn = document.getElementById('dnMandarBtn'), est = () => document.getElementById('dnEstado') || { textContent: '', innerHTML: '' };
+  if (btn) btn.disabled = true;
+  // Armadas, con los días de los eventos y abiertas: si no, el link no acepta respuestas.
+  const links = {};
+  for (const t of tipos) {
+    est().textContent = 'Preparando la de ' + DISPO_TIPOS[t].toLowerCase() + '…';
+    const r = t === 'acreditaciones' ? await acrArmar(mes, true) : await srvArmar(mes, true);
+    if (!r || !r.g) { toast('No se pudo armar la dispo de ' + DISPO_TIPOS[t].toLowerCase()); if (btn) btn.disabled = false; return; }
+    links[t] = location.origin + '/disponibilidad?conv=' + r.g.id;
+  }
+  try { renderCvList(); } catch (_) {}
+  const from = 'convocatorias.externos@show-bs.com', subject = dnAsunto(mes), text = dnTexto(mes, tipos, links), html = renderEmailHtml(text, from, 'externos');
+  const cab = { 'Content-Type': 'application/json', ...(await authHeader()) };
+  let ok = 0, malos = 0, mal = 0, tope = null, cortado = -1;
+  const deAUno = async (tanda, desde) => {
+    for (let j = 0; j < tanda.length; j++) {
+      const p = tanda[j], s = dnSaludo(p);
+      try {
+        const res = await fetch('/api/send-email', { method: 'POST', headers: cab, body: JSON.stringify({ from, to: [String(p.email).trim()], subject, text: text.split('{{saludo}}').join(s), html: html.split('{{saludo}}').join(e(s)) }) });
+        if (res.ok) { ok++; continue; }
+        const d = await res.json().catch(() => null);
+        if (d && d.cuota) { tope = d; cortado = desde + j; return; }
+        mal++;
+      } catch (_) { mal++; }
+    }
+  };
+  for (let i = 0; i < lista.length; i += DN_TANDA) {
+    const tanda = lista.slice(i, i + DN_TANDA);
+    est().textContent = `Mandando ${dnNum(Math.min(i + tanda.length, lista.length))} de ${dnNum(lista.length)}…`;
+    let res = null, d = {};
+    try {
+      res = await fetch('/api/send-email', { method: 'POST', headers: cab, body: JSON.stringify({ lote: { from, subject, text, html, destinatarios: tanda.map(p => ({ to: String(p.email).trim(), saludo: dnSaludo(p) })) } }) });
+      d = await res.json().catch(() => ({}));
+    } catch (_) { res = null; }
+    if (res && res.ok) { ok += Number(d.enviados) || 0; malos += (d.malos || []).length; continue; }
+    if (d && d.cuota) { tope = d; cortado = i; break; }
+    // Resend no aceptó algún dato de la tanda: esa tanda sale de a uno, para que lleguen los demás.
+    if (d && d.validacion) { await deAUno(tanda, i); if (tope) break; continue; }
+    tope = { error: (d && d.error) || 'No se pudo mandar una tanda (¿se cortó internet?).' }; cortado = i; break;
+  }
+  if (btn) btn.disabled = false;
+  // Se anota el envío (lo que salió), releyendo lo guardado por si otro mandó mientras tanto.
+  if (ok) {
+    try {
+      const { data } = await sb.from('config').select('value').eq('key', 'dispo_envios').maybeSingle();
+      const val = (data && data.value && typeof data.value === 'object' && !Array.isArray(data.value)) ? data.value : {};
+      val[mes] = (Array.isArray(val[mes]) ? val[mes] : []).concat([{ fecha: new Date().toISOString(), n: ok, tipos }]);
+      await sb.from('config').upsert({ key: 'dispo_envios', value: val, updated_at: new Date().toISOString() });
+      dispoEnvios = val;
+    } catch (_) {}
+    try { renderCvList(); } catch (_) {}
+  }
+  if (tope) { dnRestantes = lista.slice(cortado); est().innerHTML = topeMailHTML(tope, ok, dnRestantes.length, 'dnMandar(dnRestantes)'); return; }
+  dnRestantes = [];
+  est().textContent = `✓ Mandado a ${dnNum(ok)} persona${ok === 1 ? '' : 's'}` + (malos ? ` · ${dnNum(malos)} con el mail mal escrito (no salieron)` : '') + (mal ? ` · ${dnNum(mal)} no salieron` : '') + '.';
+  toast('✓ Disponibilidad mandada a ' + dnNum(ok));
 }
 async function toggleDispAbierta(val) {
   const c = dispConvFuente(); if (!c) return;   // la ronda que se está viendo (la de acá o la general)

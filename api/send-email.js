@@ -159,6 +159,57 @@ async function diagnostico(res) {
   }
 }
 
+// ── Envío por tandas (9-dic, Mercedes: «que salga para todos, no que nosotros difundamos el link») ──
+// La dispo del mes a toda la nómina: el panel manda el texto y el html una sola vez, con {{saludo}}, y hasta 100
+// destinatarios; acá se arma el mail de cada uno y sale en una sola llamada a Resend (POST /emails/batch, hasta 100 por
+// llamada, sin adjuntos), así no se choca con los 2 pedidos por segundo. Las direcciones mal escritas se saltean
+// (Resend rechaza la tanda entera si hay una) y vuelven en «malos».
+const MAX_LOTE = 100;
+const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function enviarLote(res, lote) {
+  const { from, subject, text, html } = lote || {};
+  const dest = Array.isArray(lote && lote.destinatarios) ? lote.destinatarios : [];
+  if (!from || !subject || !text || !dest.length) { res.status(400).json({ error: 'Faltan campos requeridos' }); return; }
+  if (!REMITENTES_PERMITIDOS.includes(casillaDe(from))) { res.status(403).json({ error: 'Remitente no permitido' }); return; }
+  if (dest.length > MAX_LOTE) { res.status(400).json({ error: `Hasta ${MAX_LOTE} destinatarios por tanda` }); return; }
+  if (!process.env.RESEND_API_KEY) { res.status(500).json({ error: 'El servidor no tiene configurada la clave de Resend (RESEND_API_KEY en Vercel).' }); return; }
+  const validos = [], malos = [];
+  dest.forEach((d, i) => {
+    const to = String((d && d.to) || '').trim(), saludo = String((d && d.saludo) || 'Hola').replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || 'Hola';
+    (MAIL_OK.test(to) ? validos : malos).push({ i, to, saludo });
+  });
+  if (!validos.length) { res.status(200).json({ enviados: 0, malos: malos.map(x => x.i) }); return; }
+  const cuerpo = validos.map(d => ({
+    from, to: [d.to], subject: String(subject).slice(0, 200),
+    text: String(text).split('{{saludo}}').join(d.saludo),
+    ...(html ? { html: String(html).split('{{saludo}}').join(escHtml(d.saludo)) } : {})
+  }));
+  try {
+    let response, data;
+    for (let intento = 0; ; intento++) {
+      response = await fetch('https://api.resend.com/emails/batch', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(cuerpo)
+      });
+      data = await response.json().catch(() => ({}));
+      if (!response.ok && intento === 0 && (topeDe(data, response.status) || {}).cuota === 'velocidad') { await new Promise(r => setTimeout(r, esperaResend(response))); continue; }
+      break;
+    }
+    if (!response.ok) {
+      const tope = topeDe(data, response.status);
+      if (tope) { res.status(response.status).json({ ...tope, resend: data }); return; }
+      const mensaje = String((data && data.message) || '');
+      // 422: Resend no aceptó algún dato de la tanda; el panel la manda de a uno para que salgan los demás.
+      res.status(response.status).json({ error: 'Resend no aceptó la tanda' + (mensaje ? ': ' + mensaje : '') + '.', validacion: response.status === 422, resend: data });
+      return;
+    }
+    res.status(200).json({ enviados: Array.isArray(data && data.data) ? data.data.length : validos.length, malos: malos.map(x => x.i) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -182,6 +233,9 @@ export default async function handler(req, res) {
     catch (err) { res.status(400).json({ error: String((err && err.message) || err).slice(0, 200) }); }
     return;
   }
+
+  // La dispo del mes a toda la nómina (9-dic): de a 100 por llamada.
+  if (req.body && req.body.lote) { await enviarLote(res, req.body.lote); return; }
 
   const { from, to, subject, text, html, attachments } = req.body;
   if (!from || !to || !subject || !text) {
