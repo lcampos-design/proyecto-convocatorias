@@ -227,7 +227,14 @@ tr:hover td{background:#fafaf8}
 .dn-prueba-f{display:flex;gap:8px;align-items:center}
 .dn-prueba-f .fi{flex:1;min-width:0}
 .dn-prueba-n{font-size:12px;color:var(--r-muted);margin-top:5px}
-.cv-mes .dn-btn{margin-left:auto}
+/* El mes en Disponibilidades de Externos (9-dic): el botón para mandarla a toda la nómina, a la derecha y separado de la tarjeta. */
+.cv-mes.dn-mes{align-items:center;margin:22px 2px 10px}
+.cv-mes.dn-mes:first-child{margin-top:4px}
+.dn-acc{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dn-env{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#166534;background:#f0fdf4;border:1px solid #dcfce7;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.dn-btn{display:inline-flex;align-items:center;gap:7px;background:#fff;color:var(--r-ink);border:1px solid var(--r-line);border-radius:9px;padding:8px 14px;font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.05);transition:background .12s,border-color .12s}
+.dn-btn:hover{background:#f7f7f8;border-color:#d4d4d8}
+.dn-btn .ic{font-size:15px}
 .mail-img{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;padding:8px 10px;border:1px solid var(--r-line);border-radius:10px;background:#FAFAFA}
 .mail-img img{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--r-line)}
 .mail-img label,.fg .mail-img label{text-transform:none;letter-spacing:0;font-weight:400;margin:0;font-size:12.5px;color:var(--r-ink);display:flex;align-items:center;gap:6px;cursor:pointer}
@@ -2129,6 +2136,8 @@ tr:hover td{background:#f9f9fb}
       <option value="Coordinador">Coordinador</option>
       <option value="Equipo operaciones">Equipo operaciones</option>
       <option value="Operador acreditaciones">Operador acreditaciones</option>
+      <option value="Encargado acreditaciones">Encargado acreditaciones</option>
+      <option value="Asistente acreditaciones">Asistente acreditaciones</option>
       <option value="Orientador">Orientador</option>
       <option value="Acomodador">Acomodador</option>
       <option value="Hidratación">Hidratación</option>
@@ -5587,7 +5596,9 @@ function aProbarEnPuesto(p, puestoNombre, area) {
 function interesesDe(p) { return p ? puestosDeSol(puestoDePersona(p)).filter(x => x !== 'Otro').concat(/otro/i.test(puestoDePersona(p)) ? ['Otro'] : []) : []; }
 // En la lista, los puestos se leen por rol: "ACOMODADORES", "Acomodadores Platea" y "Acomodador" son lo mismo.
 // (La ficha sigue mostrando cada nombre tal cual.)
-const ROL_VISTA = [['Coordinador', /coordin/], ['Supervisor', /supervis|encargad/], ['Equipo operaciones', /operacion/], ['Operador acreditaciones', /acredit/],
+// 9-dic (Thomas: «Operadores, Encargado de Acreditaciones y Asistente de Acreditaciones son para acreditaciones»): el
+// encargado y el asistente de acreditaciones van aparte (antes el encargado se leía como Supervisor).
+const ROL_VISTA = [['Encargado acreditaciones', /(encargad|supervis|coordin|jef|lider|responsab).*acredit|acredit.*(encargad|supervis|coordin|jef|lider|responsab)/], ['Asistente acreditaciones', /asist.*acredit|acredit.*asist/], ['Coordinador', /coordin/], ['Supervisor', /supervis|encargad/], ['Equipo operaciones', /operacion/], ['Operador acreditaciones', /acredit/],
   ['Orientador', /orient/], ['Acomodador', /acomod/], ['Hidratación', /hidrat/], ['Stagehand / cargas', /stage|carga|montaj/], ['Producción', /produc/],
   ['Cajero', /cajer/], ['Gastronomía', /gastro|barra|bartend/], ['Boletero', /bolet|taquill/]];
 function rolVista(nombre) { const t = nomPelar(nombre), r = ROL_VISTA.find(([, re]) => re.test(t)); return r ? r[0] : nombrePropio(String(nombre || '').trim()); }
@@ -7617,8 +7628,8 @@ function cvDispsHTML(generales, todas) {
     const meses = [...new Set([hoyMes, sig].concat(generales.filter(tipoDeGeneral).map(mesDeConv), todas.filter(esEventoExt).map(mesDeConv)).filter(m => m && m >= hoyMes))].sort();
     html += '<div class="cvd-intro">Una disponibilidad general por mes para <b>servicios</b> y otra para <b>acreditaciones</b>. Cada evento toma la gente de la suya (se cambia en el evento, en «Dispo»). Los días se suman solos cuando cargás un evento.</div>';
     // 9-dic: las dos del mes en un solo mail a toda la nómina de Externos (lo manda RR. HH. con el botón, no sale solo).
-    const enviada = m => { const u = dnUltimo(m); return u ? '<span class="cv-mes-n" title="La última vez que se mandó a toda la nómina">Mandada a la nómina ' + e(dnCuandoTxt(u)) + ' (' + dnNum(u.n) + ')</span>' : ''; };
-    html += meses.map(m => '<div class="cv-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span>' + enviada(m) + '<button class="btn btn-primary btn-xs dn-btn" onclick="dnAbrir(\'' + m + '\')" title="Un mail a cada persona de la nómina de Externos con la disponibilidad del mes que le toca según lo que ocupó"><i class="ic ic-sobre"></i> Mandar a toda la nómina</button></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
+    const enviada = m => { const u = dnUltimo(m); return u ? '<span class="dn-env" title="La última vez que se mandó a toda la nómina"><i class="ic ic-tilde-circ"></i> Mandada a la nómina ' + e(dnCuandoTxt(u)) + ' · ' + dnNum(u.n) + ' persona' + (u.n === 1 ? '' : 's') + '</span>' : ''; };
+    html += meses.map(m => '<div class="cv-mes dn-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span><span class="dn-acc">' + enviada(m) + '<button type="button" class="dn-btn" onclick="dnAbrir(\'' + m + '\')" title="Un mail a cada persona de la nómina de Externos con la disponibilidad del mes que le toca según lo que ocupó"><i class="ic ic-sobre"></i> Mandar a toda la nómina</button></span></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
     const viejas = generales.filter(g => tipoDeGeneral(g) && ultima(g) < hoyMes).sort((a, b) => ultima(b).localeCompare(ultima(a)));
     const otras = generales.filter(g => !tipoDeGeneral(g)).sort((a, b) => ultima(b).localeCompare(ultima(a)));
     if (otras.length) html += '<div class="disps-grupo">Otras disponibilidades generales</div><div class="cvd-mes">' + otras.map(cvDispFila).join('') + '</div>';
@@ -20460,9 +20471,10 @@ function dnGente() {
   });
   return r;
 }
-// Lo que le toca a cada rol si no se cambió: operador de acreditaciones, acreditaciones; supervisor, coordinador y
-// equipo de operaciones (están en las dos partes), las dos; los demás (orientador, acomodador, hidratación…), servicios.
-function dnRepartoDef(rol) { const t = nomPelar(rol); return /acredit|operador/.test(t) ? 'acreditaciones' : /supervis|coordin|operacion|encargad/.test(t) ? 'ambas' : 'servicios'; }
+// Lo que le toca a cada rol si no se cambió (9-dic, Thomas: «Supervisor sólo es para servicios. Operadores, Encargado de
+// Acreditaciones y Asistente de Acreditaciones son para acreditaciones»): lo de acreditaciones y los operadores, la de
+// acreditaciones; coordinador y equipo de operaciones, las dos; los demás (supervisor, orientador, hidratación…), servicios.
+function dnRepartoDef(rol) { const t = nomPelar(rol); return /acredit|operador/.test(t) ? 'acreditaciones' : /coordin|operacion/.test(t) ? 'ambas' : 'servicios'; }
 function dnRepartoDe(rol) { const v = (dispoReparto.roles || {})[hiNorm(rol)]; return DN_REPARTO_TXT[v] ? v : dnRepartoDef(rol); }
 function dnRolesDe(p) { if (!dnRoles.has(p.id)) dnRoles.set(p.id, ocupadosVista(p).map(x => x.nombre)); return dnRoles.get(p.id); }
 // Lo que le toca a una persona (de las tildadas): lo de cada rol que ocupó, sumado; sin ninguno, lo de «Nunca ocupó».
