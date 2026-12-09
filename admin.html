@@ -775,6 +775,14 @@ thead .cf-per{z-index:3;font-size:11px!important;letter-spacing:.04em;text-trans
 .cf-pie{background:#FAFAFA;font-weight:700;color:var(--r-ink);height:34px;position:sticky;bottom:0}
 td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;color:var(--r-muted)}
 .cf-ayuda{font-size:12px;color:var(--r-faint);margin-top:8px}
+.cf-turnos{display:flex;gap:4px 16px;flex-wrap:wrap}.cf-turnos b{color:var(--r-ink)}
+.cf-c{font-size:11px}
+.cf-t-lista{display:flex;flex-direction:column;gap:8px;margin:10px 0 4px}
+.cf-t-op{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid #E5E7EB;border-radius:10px;background:#fff;padding:10px 12px;font:inherit;cursor:pointer}
+.cf-t-op:hover{border-color:#9CA3AF}.cf-t-op.on{border:2px solid #1B3A6B;background:#F3F6FB}
+.cf-t-cod{flex:none;width:34px;height:34px;border-radius:8px;background:#F3F4F6;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;color:#374151}
+.cf-t-n{flex:1;min-width:0;display:flex;flex-direction:column}.cf-t-n b{font-weight:600;font-size:13.5px;color:var(--r-ink)}.cf-t-n small{font-size:12px;color:var(--r-muted)}
+.cf-t-c{flex:none;font-size:12px;color:var(--r-muted)}
 /* La disponibilidad vinculada (9-dic): en verde claro, lo que marcó cada uno. */
 .cf-c.pd,.cf-c.pd.fin{background:#E8F7EE}
 .cf-c.pd:hover{background:#D7F0E1}
@@ -7889,8 +7897,9 @@ function openDetail(id) {
   syncPublicadaBtn(c);
   syncArchivarBtn(c);
   // La grilla de turnos es de Externos (acreditaciones y eventos de varios turnos); en un show del Arena no va.
-  // En los servicios fijos, en lugar de la grilla de Turnos, el calendario del mes (2-dic).
-  const bt = document.getElementById('btnTurnosAcr'); if (bt) bt.style.display = (c.area === 'movistar_arena' && !tgEsGrilla(c)) || esFijo(c.area) ? 'none' : '';
+  // En los servicios fijos, el calendario del mes (2-dic) y, desde el 9-dic (Thomas, por el Colón: «como en acreditaciones,
+  // que puse horarios y veo en qué turno va cada uno»), también la grilla de Turnos.
+  const bt = document.getElementById('btnTurnosAcr'); if (bt) bt.style.display = c.area === 'movistar_arena' && !tgEsGrilla(c) ? 'none' : '';
   cfAbiertoAgregar = false; cfBusca = '';
   renderDetStats(); renderPuestos(); renderCalFijo();
   if (normArea(c.area) === 'externos') ctRevisar(c.id);
@@ -13527,6 +13536,7 @@ const TG_ESTADOS = { propuesto: 'Sin mail', avisado: 'Mail enviado · falta conf
 // El color de cada tarjeta (1-dic): blanco sin mail, naranja mail enviado, azul confirmó, rojo rechazó.
 const TG_CLASE = { propuesto: 'prop', avisado: 'falta', confirmado: 'conf', rechazado: 'no' };
 // Las filas con las que arranca un evento nuevo, como en el video.
+const TG_FILAS_FIJO = [{ nombre: 'Turno mañana', franja: 'Mañana', horario: '' }, { nombre: 'Turno tarde', franja: 'Tarde', horario: '' }, { nombre: 'Turno noche', franja: 'Noche', horario: '' }];
 const TG_FILAS_BASE = [{ nombre: 'Operador TM', franja: 'Mañana', horario: '08:00 a 17:00' }, { nombre: 'Operador TT', franja: 'Tarde', horario: '14:00 a 23:00' }, { nombre: 'Operador TN', franja: 'Noche', horario: '22:30 a 07:30' }];
 let puestosConHorario = true, puestosConPartes = true;
 let postsConDias = true;
@@ -13647,7 +13657,7 @@ async function openTurnosAcr() {
   // así no se pierden cuando una de ellas tiene días y las otras todavía no.
   if (!tgEsGrilla(c) && !tgFilasExtra.some(f => f.convId === c.id)) {
     const pid = tgPuestoDef(c, '');
-    TG_FILAS_BASE.forEach(f => tgFilasExtra.push(Object.assign({ convId: c.id, cupo: 1, monto: '', puestoId: pid }, f)));
+    (esFijo(c.area) ? TG_FILAS_FIJO : TG_FILAS_BASE).forEach(f => tgFilasExtra.push(Object.assign({ convId: c.id, cupo: 1, monto: '', puestoId: pid }, f)));
     tgGuardarFilas(c.id);
   }
   await tgCargarDispo(c);
@@ -13709,6 +13719,7 @@ async function tgRefrescar() {
 function tgIrA(v) { tgVista = v; tgCerrarPop(); if (v === 'mails') tgCargarMails(); renderTurnosAcr(); }
 function renderTurnosAcr() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
+  if (esFijo(c.area) && currentConvId === c.id) { try { renderCalFijo(); } catch (_) {} }
   const acr = /acredit/i.test(c.nombre || '') || tgTurnos(c).some(t => /operador/i.test(t.nombre || ''));
   const titulo = { turnos: acr ? 'Turnos de acreditaciones' : 'Turnos', planilla: 'Planilla', mails: 'Mails', presentismo: 'Presentismo', liquidacion: 'Liquidación' }[tgVista];
   document.getElementById('tgTitulo').innerHTML = e(String(c.nombre || '').split(' — ')[0]) + ' · ' + titulo;
@@ -14081,7 +14092,7 @@ function tgFila(ev, clave) {
     <div class="tg-dos">
       <label class="tg-cpo">Puesto (contrato)<select class="fi" id="tgfPue">${pues.length ? pues.map(p => `<option value="${p.id}"${p.id === tgPuestoDef(c, f && f.puestoId) ? ' selected' : ''}>${e(p.nombre)}</option>`).join('') : '<option value="">—</option>'}</select></label></div>
     ${pues.length ? '' : conPartes(c) ? '<div class="tg-aviso" style="margin:0">Todavía no hay un puesto de Acreditaciones: al asignar a alguien se crea solo "Operador de acreditaciones" (es el que dice el contrato). Los de Servicios no se usan acá.</div>' : '<div class="tg-aviso" style="margin:0">El evento no tiene puestos: creá uno (por ejemplo, "Operador de acreditaciones") para que el contrato diga el puesto.</div>'}
-    <div class="tg-acc">${f ? `<button type="button" class="tg-link peligro" onclick="tgFilaSacar()" title="Borrar esta fila con todos sus días">Borrar este turno</button>` : ''}<span style="flex:1"></span>
+    <div class="tg-acc">${f ? `<button type="button" class="tg-link" onclick="tgFilaTodos()" title="Lo carga en cada día del calendario que todavía no lo tiene, con este horario y este cupo">Cargar en todos los días</button><span style="width:14px"></span><button type="button" class="tg-link peligro" onclick="tgFilaSacar()" title="Borrar esta fila con todos sus días">Borrar este turno</button>` : ''}<span style="flex:1"></span>
       <button type="button" class="btn btn-sec btn-sm" onclick="tgCerrarPop()">Cancelar</button><button type="button" class="btn btn-primary btn-sm" onclick="tgFilaGuardar()">Guardar</button></div>`;
   tgUbicarPop(ev.currentTarget);
   if (!f) setTimeout(() => { const i = document.getElementById('tgfNom'); if (i) i.focus(); }, 30);
@@ -14111,6 +14122,20 @@ async function tgFilaGuardar() {
     if (eraVacia) tgGuardarFilas(c.id);
   }
   tgFilaEdit = null; tgCerrarPop(); renderTurnosAcr();
+}
+async function tgFilaTodos() {
+  const c = convs.find(x => x.id === tgConvId), st = tgFilaEdit; if (!c || !st || !st.clave) return;
+  const f = tgGrilla(c).filas.find(x => x.clave === st.clave); if (!f) return;
+  await tgTurnosAlDia(c);
+  let ts = tgTurnos(c);
+  const dias = [...new Set(ts.map(x => x.fecha))].sort(), faltan = dias.filter(d => !ts.some(x => x.fecha === d && x.nombre && tgClave(x) === st.clave));
+  if (!faltan.length) { toast(f.nombre + ' ya está en todos los días'); return; }
+  if (!confirm('¿Cargar ' + f.nombre + (f.horario ? ' (' + f.horario + ')' : ' (todavía sin horario)') + ' en ' + (faltan.length === 1 ? 'el día que falta' : 'los ' + faltan.length + ' días que faltan') + '? El de un día se saca después con la cruz de la celda.')) return;
+  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId), pago: f.pago === 'periodo' ? 'periodo' : '' };
+  // El día del calendario que todavía no era de ningún turno pasa a ser de éste (con su gente); si no, uno nuevo.
+  faltan.forEach(d => { const viejo = ts.find(x => x.fecha === d && !x.nombre); ts = viejo ? ts.map(x => x.id === viejo.id ? Object.assign({}, x, datos) : x) : ts.concat([Object.assign({ id: uid(), fecha: d }, datos)]); });
+  try { await sbUpdate('convocatorias', c.id, { turnos: ts }); c.turnos = ts; } catch (_) { toast('No se pudo guardar: reintentá'); return; }
+  tgFilaEdit = null; tgCerrarPop(); renderTurnosAcr(); toast('✓ ' + f.nombre + ' cargado en ' + faltan.length + (faltan.length === 1 ? ' día' : ' días'));
 }
 async function tgFilaSacar() {
   const c = convs.find(x => x.id === tgConvId), st = tgFilaEdit; if (!c || !st) return;
@@ -14960,7 +14985,7 @@ function tgGrupoWa(c) {
   const ev = String((c && c.link_whatsapp) || '').trim();
   return tgGrupoValido(ev) ? { link: ev, origen: 'evento' } : { link: '', origen: '' };
 }
-function tgConGrupo(c) { return !!c && normArea(c.area) !== 'movistar_arena' && tgEsGrilla(c); }
+function tgConGrupo(c) { return !!c && normArea(c.area) !== 'movistar_arena' && !esFijo(c.area) && tgEsGrilla(c); }
 let tgGrupoEditando = false;
 function tgGrupoHTML(c) {
   if (!tgConGrupo(c)) return '';
@@ -22179,7 +22204,58 @@ async function cfAsegurarTurno(c, dia) {
   return t;
 }
 function cfGente(c) { return posts.filter(x => x.convId === c.id && x.estado !== 'rechazado').sort((a, b) => tgNombreCorto(a).localeCompare(tgNombreCorto(b), 'es')); }
-function cfEstado(x, c, dia) { const t = cfTurnoDe(c, dia); return t ? asignacionesDe(x)[t.id] || '' : ''; }
+// Con la grilla de Turnos (9-dic) un día puede tener varios: el de la persona es el suyo (si está en dos, el más firme).
+function cfTurnosDia(c, dia) { return tgTurnos(c).filter(t => t.fecha === dia); }
+const CF_PRIO = { confirmado: 4, avisado: 3, propuesto: 2, rechazado: 1 };
+function cfTurnoDePost(x, c, dia) { const a = asignacionesDe(x); return cfTurnosDia(c, dia).filter(t => a[t.id]).sort((p, q) => (CF_PRIO[a[q.id]] || 0) - (CF_PRIO[a[p.id]] || 0))[0] || null; }
+function cfEstado(x, c, dia) { const t = cfTurnoDePost(x, c, dia); return t ? asignacionesDe(x)[t.id] || '' : ''; }
+// «TM», «TT», «TN» si el nombre lo dice; si no, las iniciales («Función noche» → FN).
+function cfCod(t) {
+  const n = String((t && t.nombre) || '').trim(); if (!n) return '';
+  const m = n.toUpperCase().match(/(^|[^A-Z])(T[MCTN])(?![A-Z])/); if (m) return m[2];
+  const p = n.split(/\s+/).filter(w => /[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/.test(w));
+  return (p.length > 1 ? p[0].charAt(0) + p[p.length - 1].charAt(0) : n.slice(0, 2)).toUpperCase();
+}
+function cfTurnoTxt(t) { return [t.nombre, t.horario].filter(Boolean).join(' · '); }
+function cfRot(x, c, d, k) {
+  const tx = cfTurnoDePost(x, c, d), cod = tx && tx.nombre ? cfCod(tx) : '';
+  if (k === 'no') return 'No puede';
+  if (cod) return cod + (k === 'conf' ? ' ✓' : k === 'falta' ? ' · mail' : '');
+  return k === 'conf' ? 'Confirmó' : k === 'falta' ? 'Mail' : 'Va';
+}
+function cfTurnosLineaHTML(c) {
+  const filas = tgEsGrilla(c) ? tgGrilla(c).filas.filter(f => !f.virtual) : [];
+  if (!filas.length) return '<div class="cf-dispo"><span class="cf-dispo-t">Turnos</span><span class="cf-dispo-v">Un turno por día. Si hay más de uno (mañana, tarde, noche), cargalos con su horario y se ve en cuál va cada persona.</span><button class="btn btn-sec btn-xs" onclick="openTurnosAcr()">Cargar turnos y horarios</button></div>';
+  return '<div class="cf-dispo"><span class="cf-dispo-t">Turnos</span><span class="cf-dispo-v cf-turnos">' + filas.map(f => '<span><b>' + e(cfCod(f)) + '</b> ' + e(f.nombre) + (f.horario && f.horarioUnico ? ' · ' + e(f.horario) : f.horario ? ' · horario según el día' : ' · sin horario') + '</span>').join('') + '</span><button class="btn btn-sec btn-xs" onclick="openTurnosAcr()" title="La grilla día × turno: quién va en cada uno, horarios, cupos y la planilla">Ver la grilla de turnos</button></div>';
+}
+// Elegir el turno de un día (cuando el día tiene más de uno).
+let cfElige = null;
+function cfElegirTurno(postId, dia) {
+  const c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === postId); if (!c || !x) return;
+  cfElige = { postId, dia };
+  let m = document.getElementById('mCfTurno');
+  if (!m) { m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mCfTurno'; m.addEventListener('click', ev => { if (ev.target === m) cfCerrarTurno(); }); }
+  document.body.appendChild(m);   // siempre al final: queda arriba del calendario de la persona
+  const a = asignacionesDe(x), ts = cfTurnosDia(c, dia).filter(t => t.nombre).sort((p, q) => tgRango(p) - tgRango(q)), tiene = ts.some(t => a[t.id]);
+  m.innerHTML = '<div class="modal cf-modal"><div class="cf-m-cab"><div><b>' + e(tgNombreCorto(x)) + '</b><small>' + e(tgDiaLargo(dia)) + ' · ¿en qué turno va?</small></div><button class="mclose" onclick="cfCerrarTurno()">✕</button></div>'
+    + '<div class="cf-t-lista">' + ts.map(t => { const s = a[t.id], n = tgActivos(c.id, t.id).length, cupo = Math.max(1, Number(t.cupo) || 1);
+      return '<button type="button" class="cf-t-op' + (s ? ' on' : '') + '" onclick="cfPonerTurno(\'' + e(t.id) + '\')"><span class="cf-t-cod">' + e(cfCod(t)) + '</span><span class="cf-t-n"><b>' + e(t.nombre) + '</b><small>' + e(t.horario || 'Sin horario') + '</small></span><span class="cf-t-c">' + (s ? e(CF_EST[s] || '') : n + ' de ' + cupo + (n >= cupo ? ' · completo' : '')) + '</span></button>'; }).join('') + '</div>'
+    + '<div class="ma">' + (tiene ? '<button class="btn btn-danger btn-sm" onclick="cfPonerTurno(\'\')">Sacarlo de este día</button>' : '') + '<button class="btn btn-sec btn-sm" onclick="cfCerrarTurno()">Cancelar</button></div></div>';
+  m.style.display = 'flex';
+}
+function cfCerrarTurno() { const m = document.getElementById('mCfTurno'); if (m) m.style.display = 'none'; cfElige = null; }
+async function cfPonerTurno(slotId) {
+  const k = cfElige, c = convs.find(x => x.id === currentConvId), x = k && posts.find(p => p.id === k.postId); if (!k || !c || !x) return;
+  const otros = cfTurnosDia(c, k.dia).filter(t => asignacionesDe(x)[t.id] && t.id !== slotId);
+  if (slotId && asignacionesDe(x)[slotId] && !otros.length) { cfCerrarTurno(); return; }
+  const firmes = otros.filter(t => ['avisado', 'confirmado'].includes(asignacionesDe(x)[t.id]));
+  if (firmes.length && !confirm(tgNombreDe(x) + ' ya tiene ' + firmes.map(t => t.nombre + ' (' + CF_EST[asignacionesDe(x)[t.id]] + ')').join(', ') + ' ese día. ¿' + (slotId ? 'Cambiarlo de turno' : 'Sacarlo') + '?' + (slotId ? ' El turno nuevo queda sin mail.' : ''))) return;
+  for (const t of otros) await tgQuitar(x, t.id);
+  if (slotId && !asignacionesDe(x)[slotId]) await tgGuardarAsig(x, Object.assign({}, asignacionesDe(x), { [slotId]: 'propuesto' }));
+  const postId = k.postId; cfCerrarTurno();
+  renderCalFijo(); if (cfPersona === postId) cfPintarPersona();
+  try { renderPuestos(); renderDetStats(); } catch (_) {}
+}
 function cfVa(x, c, dia) { const s = cfEstado(x, c, dia); return !!s && s !== 'rechazado'; }
 function cfDiasDe(x, c) { return cfDias(c).filter(d => cfVa(x, c, d)).length; }
 // ── LA DISPONIBILIDAD DE UN SERVICIO FIJO (9-dic, Thomas: «en Servicios fijos, ej. Colón, Mercedes ya creó la
@@ -22277,7 +22353,7 @@ function renderCalFijo() {
     + '<div class="cf-acc"><button class="btn btn-sec btn-sm" onclick="cfToggleAgregar()">+ Agregar persona</button>'
     + (sinMail ? '<button class="btn btn-primary btn-sm" onclick="cfMandar(\'sin\')" title="Les manda el mail con sus días y el botón para confirmar a los que tienen días sin mail">✉ Mandar la confirmación (' + sinMail + ')</button>' : '')
     + (sinResp ? '<button class="btn btn-sec btn-sm" onclick="cfMandar(\'reenviar\')" title="Volver a mandarlo a los que lo recibieron y no respondieron">Reenviar a ' + sinResp + '</button>' : '') + '</div></div>';
-  h += cfDispLineaHTML(c);
+  h += cfDispLineaHTML(c) + cfTurnosLineaHTML(c);
   if (cfAbiertoAgregar) h += cfAgregarHTML(c);
   const nDisp = cfDisp && !cfDisp.cargando ? cfDisp.porDoc.size : 0;
   if (!gente.length) { sec.innerHTML = h + '<div class="cc-vacio" style="padding:4px 0 2px">Todavía no hay nadie. Tocá «+ Agregar persona»' + (nDisp ? ': arriba están ' + (nDisp === 1 ? 'la persona que marcó' : 'las ' + nDisp + ' que marcaron') + ' disponibilidad' : ' y después los días que va') + '.</div>'; return; }
@@ -22285,9 +22361,9 @@ function renderCalFijo() {
   const cab1 = '<tr><th class="cf-per" rowspan="2">Persona</th>' + semanas.map((s, i) => '<th class="cf-sem ini" colspan="' + s.length + '">Semana ' + (i + 1) + '<small>' + dm(s[0]) + ' a ' + dm(s[s.length - 1]) + '</small></th>').join('') + '<th class="cf-tot" rowspan="2">Días</th></tr>';
   const cab2 = '<tr>' + semanas.map(s => s.map((d, j) => '<th class="cf-dia' + cls(d, j) + '">' + CF_LETRA[cfDow(d)] + '<b>' + Number(d.slice(8, 10)) + '</b></th>').join('')).join('') + '</tr>';
   const filas = gente.map(x => '<tr><td class="cf-per"><button type="button" class="cf-nom" onclick="cfAbrirPersona(\'' + x.id + '\')" title="Ver y tocar sus días en un calendario">' + e(tgNombreCorto(x)) + '</button><small>' + e(tgCuil(x.cuit || (personaPorId(x.personaId) || {}).cuit || '')) + '</small></td>'
-    + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = TG_CLASE[st] || '', pd = cfPuede(x, d); return '<td class="cf-c' + (k ? ' ' + k : pd ? ' pd' : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (st ? ' · ' + CF_EST[st] : '') + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '">' + (k === 'conf' ? '✓' : k === 'no' ? '✕' : k ? '•' : '') + '</td>'; }).join('')).join('')
+    + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = TG_CLASE[st] || '', pd = cfPuede(x, d), tx = cfTurnoDePost(x, c, d), cod = tx && tx.nombre ? cfCod(tx) : ''; return '<td class="cf-c' + (k ? ' ' + k : pd ? ' pd' : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (cod ? ' · ' + cfTurnoTxt(tx) : '') + (st ? ' · ' + CF_EST[st] : '') + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '">' + (k === 'no' ? '✕' : cod ? cod : k === 'conf' ? '✓' : k ? '•' : '') + '</td>'; }).join('')).join('')
     + '<td class="cf-tot"><b>' + cfDiasDe(x, c) + '</b></td></tr>').join('');
-  const pie = '<tr><td class="cf-per cf-pie">Por día</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length; return '<td class="cf-pie' + cls(d, j) + '">' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>'
+  const pie = '<tr><td class="cf-per cf-pie">Por día</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length, det = cfTurnosDia(c, d).filter(z => z.nombre).sort((p, q) => tgRango(p) - tgRango(q)).map(z => cfCod(z) + ' ' + tgActivos(c.id, z.id).length + ' de ' + Math.max(1, Number(z.cupo) || 1)).join(' · '); return '<td class="cf-pie' + cls(d, j) + '"' + (det ? ' title="' + e(det) + '"' : '') + '>' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>'
     + (nDisp ? '<tr><td class="cf-per cf-pie cf-pie-pd" title="Los que marcaron ese día en la disponibilidad (estén o no en el calendario)">Marcaron</td>' + semanas.map(s => s.map((d, j) => { const k = [...cfDisp.porDoc.values()].filter(x => x.dias.has(d)).length; return '<td class="cf-pie cf-pie-pd' + cls(d, j) + '">' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie cf-pie-pd"></td></tr>' : '');
   sec.innerHTML = h + '<div class="cf-tabla"><table><thead>' + cab1 + cab2 + '</thead><tbody>' + filas + '</tbody><tfoot>' + pie + '</tfoot></table></div>'
     + '<div class="cf-ayuda">Tocá un día para asignárselo (queda sin mail); otra vez, se lo sacás. El mail sale cuando toques «Mandar la confirmación». Tocando el nombre, su calendario.' + (nDisp ? ' En verde, los días que marcó en la disponibilidad.' : '') + '</div>';
@@ -22295,6 +22371,11 @@ function renderCalFijo() {
 async function cfTocar(postId, dia) {
   const c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === postId); if (!c || !x) return;
   if (!asignacionesEnBase) { toast('Falta correr turnos-acreditaciones.sql en Supabase'); return; }
+  if (tgEsGrilla(c)) {
+    const conNombre = cfTurnosDia(c, dia).filter(z => z.nombre);
+    if (!conNombre.length) { toast('Ese día no tiene turnos cargados: sumalos en «Ver la grilla de turnos»'); return; }
+    if (conNombre.length > 1) { cfElegirTurno(postId, dia); return; }
+  }
   const t = await cfAsegurarTurno(c, dia); if (!t) { toast('No se pudo guardar'); return; }
   const st = asignacionesDe(x)[t.id];
   if (!st) await tgGuardarAsig(x, Object.assign({}, asignacionesDe(x), { [t.id]: 'propuesto' }));
@@ -22388,7 +22469,7 @@ function cfPintarPersona() {
     + '<div class="cf-m-ayuda">Tocá un día: se lo asignás (sin mail); otra vez, se lo sacás.</div>'
     + '<div class="cf-m-grilla">' + ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l, i) => '<div class="cf-m-l' + (i > 4 ? ' fin' : '') + '">' + l + '</div>').join('')
     + '<div class="cf-m-v"></div>'.repeat(vacias)
-    + dias.map(d => { const k = TG_CLASE[st(d)] || '', pd = k ? null : cfPuede(x, d); return '<button type="button" class="cf-m-d' + (k ? ' ' + k : pd ? ' pd' : '') + (cfDow(d) % 6 === 0 ? ' fin' : '') + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '"><span>' + Number(d.slice(8, 10)) + '</span>' + (k ? '<b>' + (k === 'conf' ? 'Confirmó' : k === 'no' ? 'No puede' : k === 'falta' ? 'Mail' : 'Va') + '</b>' : '') + '</button>'; }).join('') + '</div>'
+    + dias.map(d => { const k = TG_CLASE[st(d)] || '', pd = k ? null : cfPuede(x, d); return '<button type="button" class="cf-m-d' + (k ? ' ' + k : pd ? ' pd' : '') + (cfDow(d) % 6 === 0 ? ' fin' : '') + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '"><span>' + Number(d.slice(8, 10)) + '</span>' + (k ? '<b>' + cfRot(x, c, d, k) + '</b>' : '') + '</button>'; }).join('') + '</div>'
     + '<div class="ma">' + (conMail && (prop || aviso) ? '<button class="btn btn-primary btn-sm" onclick="cfMandarUno(\'' + x.id + '\')">✉ ' + (prop ? 'Mandarle la confirmación' : 'Reenviarle la confirmación') + '</button>' : '') + '<button class="btn btn-sec btn-sm" onclick="cfCerrarPersona()">Listo</button></div>';
 }
 async function cfMandarUno(postId) {
