@@ -124,12 +124,13 @@
     // «SBS te desea» aparte, para poder dejar sólo «Felices fiestas» cuando no entra (los celulares).
     b.innerHTML = estrellaSVG('c1', 11) + arbolSVG(claro ? 20 : 22) + '<span class="nv-txt"><span class="nv-lar"><b>SBS</b> TE DESEA </span><b>FELICES FIESTAS</b></span>' + estrellaSVG('c2', 12) + estrellaSVG('c3', 9);
     b.setAttribute('aria-label', 'SBS te desea felices fiestas');
-    b.title = guardado() ? 'Volver a la nieve' : 'Pausar la nieve';
+    // 9-dic (Thomas: «la nieve, sólo al iniciar… que dure 15 segundos»): tocar el saludo la hace caer otra vez (o la corta).
+    b.title = 'Ver la nieve';
     b.addEventListener('click', function () {
-      var sin = !raiz.classList.contains('nv-sin-nieve');
-      raiz.classList.toggle('nv-sin-nieve', sin);
-      try { if (sin) localStorage.setItem('nv-nieve', 'no'); else localStorage.removeItem('nv-nieve'); } catch (_) {}
-      document.querySelectorAll('.nv-saludo').forEach(function (x) { x.title = sin ? 'Volver a la nieve' : 'Pausar la nieve'; });
+      raiz.classList.remove('nv-sin-nieve');
+      try { localStorage.removeItem('nv-nieve'); } catch (_) {}
+      var capa = document.querySelector('.nv-nieve');
+      if (capa) quitarNieve(capa, true); else { nieve(true); nivel(); }
     });
     return b;
   }
@@ -186,8 +187,22 @@
     });
   }
 
-  function nieve() {
+  // 9-dic (Thomas: «que sea sólo al iniciar, o sea la primera vez que abrís; si cierro, que vuelva; que dure 15 segundos»):
+  // una vez por sesión del navegador (sessionStorage: al cerrar la pestaña y volver a abrir, cae de nuevo), 15 segundos,
+  // y se va desvaneciendo. Al pasar de una pantalla a otra en la misma pestaña no vuelve.
+  var DURA = 15000, relojNieve = null;
+  function quitarNieve(capa, yaMismo) {
+    clearTimeout(relojNieve);
+    if (!capa || !capa.parentNode) return;
+    if (yaMismo) { capa.parentNode.removeChild(capa); return; }
+    capa.style.transition = 'opacity 1.5s ease'; capa.style.opacity = '0';
+    setTimeout(function () { if (capa.parentNode) capa.parentNode.removeChild(capa); }, 1600);
+  }
+  function nieve(otraVez) {
     if (document.querySelector('.nv-nieve')) return;
+    if (!otraVez) {
+      try { if (sessionStorage.getItem('nv-nieve-vista') === '1') return; sessionStorage.setItem('nv-nieve-vista', '1'); } catch (_) {}
+    }
     var capa = document.createElement('div');
     capa.className = 'nv-nieve'; capa.setAttribute('aria-hidden', 'true'); capa.setAttribute('data-html2canvas-ignore', '');
     var n = (w.innerWidth || 1024) < 600 ? 12 : 22, html = '';
@@ -198,6 +213,7 @@
     }
     capa.innerHTML = html;
     document.body.appendChild(capa);
+    clearTimeout(relojNieve); relojNieve = setTimeout(function () { quitarNieve(capa); }, DURA);
   }
 
   // El ingreso del panel (#loginWrap) va arriba de todo: mientras está a la vista, la nieve también.
