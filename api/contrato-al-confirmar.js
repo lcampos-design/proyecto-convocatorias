@@ -29,6 +29,7 @@
 // Variables de entorno en Vercel: SUPABASE_SERVICE_ROLE_KEY y RESEND_API_KEY (las de siempre); CRON_SECRET si está.
 
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
+import { FIJOS, esExterno } from './_lib/areas.js';
 import { armarMail, armarMailPeriodo, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
 
 export const config = { maxDuration: 60 };
@@ -66,9 +67,9 @@ export function nucleo(v) {
   if (d.length === 7 || d.length === 8) return d.replace(/^0+/, '');
   return d;
 }
-// Los servicios fijos (2-dic: Campo de Polo, Colón Fábrica, Mafalda Inmersivo) van como Externos: casilla, lugar y la P.
-const FIJOS = ['campo_polo', 'colon_fabrica', 'mafalda_inmersivo'];
-const areaDe = conv => { const a = String((conv && conv.area) || '').toLowerCase(); return a.startsWith('ext') || FIJOS.includes(a) ? 'externos' : 'arena'; };
+// Los servicios fijos (Campo de Polo, Colón Fábrica, Mafalda Inmersivo, Teatro Colón y los «fijo_…» que se suman desde el
+// panel) van como Externos: casilla, lugar y la P (api/_lib/areas.js).
+const areaDe = conv => esExterno(conv && conv.area) ? 'externos' : 'arena';
 
 // ── Turnos de acreditaciones ──
 export const ORIGEN_TURNO = 'turno';
@@ -416,7 +417,7 @@ export function pendientesDeContrato(convs, posts, contratos, desde, hasta) {
 }
 async function revisar(servicio, resend, convId, marco) {
   const t0 = Date.now(), hasta = hoyAR(), desde = [DESDE_PRESENTE, restarDias(hasta, DIAS_REVISION)].sort()[1];
-  const filtro = convId ? `id=eq.${convId}` : `or=(area.ilike.ext*,area.in.(${FIJOS.join(',')}))`;
+  const filtro = convId ? `id=eq.${convId}` : `or=(area.ilike.ext*,area.ilike.fijo_*,area.in.(${FIJOS.join(',')}))`;
   const rc = await sbJson(servicio, `convocatorias?select=id,nombre,area,venue,turnos,fecha,remuneracion&${filtro}&limit=3000`);
   if (!rc.ok) return R500('No se pudieron leer los eventos');
   const convs = (rc.data || []).filter(c => areaDe(c) === 'externos' && fechasDeConv(c).some(f => f >= desde && f <= hasta));

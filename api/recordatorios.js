@@ -18,6 +18,7 @@
 import crypto from 'crypto';
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
 import { armarMail as armarMailSBS } from './_lib/mail-sbs.js';
+import { esExterno } from './_lib/areas.js';
 
 export const config = { maxDuration: 60 };
 
@@ -49,7 +50,8 @@ export function aQuienes(contratos, eventosHoy, ahora) {
 }
 
 // ── El mail ──
-export function areaDe(conv) { return conv && String(conv.area || '').toLowerCase() === 'externos' ? 'externos' : 'arena'; }
+// Externos y los servicios fijos (9-dic: antes los fijos salían como del Arena), por la casilla de Externos.
+export function areaDe(conv) { return conv && esExterno(conv.area) ? 'externos' : 'arena'; }
 // El show sin "— Movistar Arena" y la fecha: la del contrato o, si el show tiene una sola, esa.
 function showYFecha(c) {
   const conv = c.convocatorias || null, show = String((conv && conv.nombre) || '').split(' — ')[0].trim();

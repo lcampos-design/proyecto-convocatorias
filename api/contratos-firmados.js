@@ -17,6 +17,7 @@
 
 import crypto from 'crypto';
 import { cvsHandler } from './_lib/cvs.js';
+import { esFijo } from './_lib/areas.js';
 
 export const config = { maxDuration: 60 };
 
@@ -27,10 +28,11 @@ const POR_PEDIDO = 8, TOPE_BYTES = 3000000;   // Vercel no deja contestar más d
 const diaAR = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const limpio = s => String(s == null ? '' : s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-// El área del contrato, por su show: Externos y España, las suyas; lo demás (Arena y "ambas"), Arena.
+// El área del contrato, por su show: Externos (y los servicios fijos, 9-dic) y España, las suyas; lo demás (Arena y
+// "ambas"), Arena.
 export function areaDe(c) {
   const a = String((c && c.convocatorias && c.convocatorias.area) || '').toLowerCase();
-  return a === 'externos' ? 'externos' : a === 'espana' ? 'espana' : 'arena';
+  return a === 'externos' || esFijo(a) ? 'externos' : a === 'espana' ? 'espana' : 'arena';
 }
 // La fecha del contrato: la del show (por presente) o, si no, la primera del show; si no tiene, la de la firma.
 export function fechaDe(c) {

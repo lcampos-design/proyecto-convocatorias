@@ -14,6 +14,7 @@ import crypto from 'crypto';
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
 import { armarMail, armarMailPeriodo, mailContrato } from './presentes-planilla.js';
 import { armarRecordatorio } from './recordatorios.js';
+import { esExterno } from './_lib/areas.js';
 
 export const config = { maxDuration: 60 };
 
@@ -35,7 +36,7 @@ function claveOk(dada, esperada) {
   const a = Buffer.from(String(dada || '')), b = Buffer.from(String(esperada || ''));
   return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-const areaDe = c => String((c.convocatorias && c.convocatorias.area) || '').toLowerCase() === 'externos' ? 'externos' : 'arena';
+const areaDe = c => esExterno(c.convocatorias && c.convocatorias.area) ? 'externos' : 'arena';   // también los servicios fijos (9-dic)
 const nombreShow = c => String((c.convocatorias && c.convocatorias.nombre) || '').split(' — ')[0].trim();
 function fechaDe(c) {
   if (/^\d{4}-\d{2}-\d{2}/.test(String(c.fecha_show || ''))) return String(c.fecha_show).slice(0, 10);
