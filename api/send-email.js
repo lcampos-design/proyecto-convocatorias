@@ -1,3 +1,5 @@
+import { subirImagenMail, adjuntoDeImagen } from './_lib/mail-imagen.js';
+
 // Misma anon key pública que usa el cliente (admin.html) — no es secreta,
 // el acceso real está protegido por RLS en Supabase. Se usa acá solo para
 // validar, contra Supabase Auth, que quien llama a este endpoint tiene una
@@ -15,6 +17,9 @@ const REMITENTES_PERMITIDOS = [
 // Tope de destinatarios por llamada: el panel manda de a uno (incluso en el envío
 // masivo, que itera). Un pedido con más es señal de abuso, no de uso normal.
 const MAX_DESTINATARIOS = 5;
+// Copia y copia oculta (9-dic): el panel manda la copia oculta en tandas de hasta 45; Resend acepta 50 por mail en total.
+const MAX_CC = 10, MAX_TOTAL = 50;
+const MAIL_OK = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i;
 // Roles que pueden enviar correo. Los supervisores no: sólo ven sus convocatorias.
 const ROLES_PERMITIDOS = ['admin', 'admin_movistar', 'admin_externos'];
 
@@ -169,6 +174,15 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') { await diagnostico(res); return; }
 
+  // La imagen de referencia de un puesto (9-dic): se guarda en Storage y vuelve el link (api/_lib/mail-imagen.js).
+  if (req.body && req.body.subir_imagen) {
+    const servicio = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    if (!servicio) { res.status(500).json({ error: 'Falta configurar en Vercel la clave de Supabase' }); return; }
+    try { res.status(200).json(await subirImagenMail(servicio, req.body.subir_imagen)); }
+    catch (err) { res.status(400).json({ error: String((err && err.message) || err).slice(0, 200) }); }
+    return;
+  }
+
   const { from, to, subject, text, html, attachments } = req.body;
   if (!from || !to || !subject || !text) {
     res.status(400).json({ error: 'Faltan campos requeridos' }); return;
@@ -180,6 +194,22 @@ export default async function handler(req, res) {
   const destinatarios = Array.isArray(to) ? to : [to];
   if (!destinatarios.length || destinatarios.length > MAX_DESTINATARIOS) {
     res.status(400).json({ error: `Cantidad de destinatarios inválida (máximo ${MAX_DESTINATARIOS})` }); return;
+  }
+  // Copia (9-dic, Mercedes: «un campo de CC fijo por convocatoria», Operaciones y RR. HH. ven las respuestas) y copia
+  // oculta («un solo mail con todas en BCC, como en Gmail»). Resend acepta hasta 50 en total por mail.
+  const lista = v => (Array.isArray(v) ? v : v ? [v] : []).map(x => String(x || '').trim()).filter(Boolean);
+  const cc = lista(req.body.cc), bcc = lista(req.body.bcc);
+  if ([...destinatarios, ...cc, ...bcc].some(x => !MAIL_OK.test(casillaDe(x)))) {
+    res.status(400).json({ error: 'Hay una dirección de mail mal escrita (en Para, CC o CCO)' }); return;
+  }
+  if (cc.length > MAX_CC || destinatarios.length + cc.length + bcc.length > MAX_TOTAL) {
+    res.status(400).json({ error: `Demasiados destinatarios en un mail (hasta ${MAX_CC} en copia y ${MAX_TOTAL} en total)` }); return;
+  }
+  // Los adjuntos: los PDF que arma el panel (content) y las imágenes de los puestos (url de la carpeta de imágenes).
+  let adjuntos = [];
+  for (const a of (Array.isArray(attachments) ? attachments : [])) {
+    if (a && a.url) { const x = await adjuntoDeImagen(a); if (x) adjuntos.push(x); }
+    else if (a && a.content) adjuntos.push(a);
   }
 
   if (!process.env.RESEND_API_KEY) {
@@ -198,8 +228,10 @@ export default async function handler(req, res) {
         },
         body: JSON.stringify({
           from, to, subject, text,
+          ...(cc.length ? { cc } : {}),
+          ...(bcc.length ? { bcc } : {}),
           ...(html ? { html } : {}),
-          ...(Array.isArray(attachments) && attachments.length ? { attachments } : {})
+          ...(adjuntos.length ? { attachments: adjuntos } : {})
         })
       });
       data = await response.json();
