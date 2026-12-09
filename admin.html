@@ -13914,7 +13914,7 @@ function tgMatriz(c) {
     for (let i = 0; i < alto; i++) filas.push({ nombre: f.nombre, horario: f.horarioUnico ? f.horario : '', i, celdas: porDia.map(x => {
       if (!x || (i >= x.cupo && i >= x.en.length)) return null;
       const p = x.en[i]; if (!p) return { libre: true, texto: x.t.horario || '' };
-      return { x: p, estado: asignacionesDe(p)[x.t.id], conf: asignacionesDe(p)[x.t.id] === 'confirmado', presente: presentesDe(p)[x.t.id] === 'presente', texto: tgNombreCorto(p) };
+      return { x: p, estado: asignacionesDe(p)[x.t.id], conf: asignacionesDe(p)[x.t.id] === 'confirmado', presente: presentesDe(p)[x.t.id] === 'presente', texto: tgNombreCorto(p), hor: x.t.horario || '' };
     }) });
   });
   return { dias: g.dias, filas };
@@ -13953,12 +13953,27 @@ function tgPlFilas(c) {
   });
   return { m, filas, celdas };
 }
+// La segunda hoja del Excel (9-dic, Thomas: «que tenga columna de apellido, nombre y CUIL»): una fila por persona y día,
+// en el orden de los días, para filtrar u ordenar.
+function tgPlPersonas(c, m) {
+  const diaTxt = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('es-AR', { weekday: 'long' }) + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
+  const filas = [['Día', 'Cargo', 'Horario', 'Apellido', 'Nombre', 'CUIL', 'Estado', 'Presente']];
+  m.dias.forEach((d, j) => {
+    const delDia = [];
+    m.filas.forEach(f => { const x = f.celdas[j]; if (!x || x.libre) return;
+      const per = people.find(p => p.id === x.x.personaId), a = apellidoYNombre(tgNombreDe(x.x));
+      delDia.push([diaTxt(d), f.nombre, f.horario || x.hor || '', a.apellido || '', a.nombre || '', (per && per.cuit) || x.x.cuit || '', x.conf ? 'Confirmó' : x.estado === 'avisado' ? 'Falta confirmar' : 'Sin mail', x.presente ? 'P' : '']); });
+    delDia.sort((p, q) => String(p[1]).localeCompare(String(q[1]), 'es') || String(p[2]).localeCompare(String(q[2])) || String(p[3]).localeCompare(String(q[3]), 'es')).forEach(r => filas.push(r));
+  });
+  return filas;
+}
 async function tgExcelGrilla() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   const { m, filas, celdas } = tgPlFilas(c); if (!m.filas.length) { toast('Todavía no hay turnos cargados'); return; }
   const nombre = String(c.nombre || 'evento').split(' — ')[0];
   await descargarLibro('grilla-' + nombre.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + (tgPlDias.size ? '-' + m.dias.join('_') : '') + '.xlsx',
-    [{ nombre: 'Grilla', filas, celdas, cabeceras: [0], negritas: [0], titulo: 'Grilla de turnos · ' + nombre, subtitulo: (c.venue ? c.venue + ' · ' : '') + m.dias.length + ' día' + (m.dias.length === 1 ? '' : 's') + ' · azul confirmó, naranja mail enviado, blanco sin mail, gris libre' }]);
+    [{ nombre: 'Grilla', filas, celdas, cabeceras: [0], negritas: [0], titulo: 'Grilla de turnos · ' + nombre, subtitulo: (c.venue ? c.venue + ' · ' : '') + m.dias.length + ' día' + (m.dias.length === 1 ? '' : 's') + ' · azul confirmó, naranja mail enviado, blanco sin mail, gris libre' },
+     { nombre: 'Personas', filas: tgPlPersonas(c, m), cabeceras: [0], negritas: [0], titulo: 'Quién va cada día · ' + nombre, subtitulo: 'Una fila por persona y día, con apellido, nombre y CUIL' }]);
 }
 // La planilla en PDF: se abre en una pestaña, con los colores, lista para "Guardar como PDF" o imprimir (apaisada).
 function tgPdfGrilla() {
