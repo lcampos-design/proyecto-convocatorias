@@ -2047,6 +2047,17 @@ tr:hover td{background:#f9f9fb}
 /* Postulaciones: los que no respondieron el mail (3-dic) */
 .g-faltan{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:12.5px;color:#9a3412}
 .g-faltan-t{margin-right:auto}
+.gm-fila{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}
+.gm-td{white-space:nowrap}
+#mGestionar .modal-xl{max-width:980px}
+#mGestionar td.cn{min-width:190px}
+.gm-est{display:inline-block;border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600;background:#f3f4f6;color:#6b7280;cursor:default}
+.gm-est.nose{background:#fff;border:1px dashed #d1d5db;color:#9ca3af}
+.gm-est.env{background:#e0f2fe;color:#0369a1}
+.gm-est.entr,.gm-est.abr{background:#d1fae5;color:#065f46}
+.gm-est.dem{background:#fff7ed;color:#9a3412}
+.gm-est.reb,.gm-est.fallo,.gm-est.spam{background:#fee2e2;color:#991b1b}
+.gm-det{display:block;font-size:10.5px;color:#9ca3af;margin-top:2px}
 .g-falta{display:inline-block;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:4px;font-size:10px;padding:1px 6px;font-weight:600;margin-left:2px}
 .g-tel{font-size:11.5px;font-weight:600;color:#15803d;text-decoration:underline;text-underline-offset:2px;margin-left:4px;white-space:nowrap}
 .g-tel.sin{color:#9ca3af;text-decoration:none;font-weight:500}
@@ -2965,13 +2976,15 @@ tr:hover td{background:#f9f9fb}
         <option value="aprobado">Aprobado</option><option value="confirmado">Confirmado</option><option value="rechazado">Rechazado</option>
       </select>
       <select class="filt" id="gOutFilter" onchange="renderGestList()" title="Filtrar por OUT" style="font-size:12px;padding:5px 8px"><option value="">Todos</option><option value="out">Solo OUTS</option><option value="no_out">Sin OUTS</option></select>
+      <select class="filt" id="gMailFilter" onchange="renderGestList()" title="Filtrar por el estado del mail" style="font-size:12px;padding:5px 8px"><option value="">Mail: todos</option><option value="sin">Sin enviar</option><option value="falta">Enviado, sin responder</option><option value="mal">Rebotó o no salió</option><option value="nose">Sin registro</option></select>
+      <button class="btn btn-sec btn-sm" onclick="gmActualizar(true)" title="Le pregunta a Resend si los mails llegaron o rebotaron">↻ Mails</button>
       <button class="btn btn-primary btn-sm" onclick="openMasiva()" title="La nómina con los filtros: agregar de a una o a todos los que se ven">+ Agregar personas</button>
     </div>
     <div class="g-faltan" id="gFaltan" style="display:none"></div>
     <div class="post-table-wrap"><table>
       <thead><tr>
         <th><input type="checkbox" class="cb" id="gSelAll" onchange="toggleGestAll()"></th>
-        <th>Nombre</th><th>Estado</th><th title="Qué días de este puesto trabaja cada uno: con turnos de la grilla, los de sus turnos">Días</th><th>Origen</th><th>Asist.</th><th>Notas</th><th style="width:70px">Acc.</th>
+        <th>Nombre</th><th>Estado</th><th title="El mail de confirmación: si se le mandó, cuándo y si llegó">Mail</th><th title="Qué días de este puesto trabaja cada uno: con turnos de la grilla, los de sus turnos">Días</th><th>Origen</th><th>Asist.</th><th>Notas</th><th style="width:70px">Acc.</th>
       </tr></thead>
       <tbody id="gTbody"></tbody>
     </table></div>
@@ -4699,7 +4712,7 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, dias: p.dias || '' };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, dias: p.dias || '' };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
@@ -12674,7 +12687,7 @@ async function delPuesto(pid) {
 }
 
 // ── GESTIONAR POSTULACIONES ──
-function openGestionar(pid) { currentPuestoId = pid; const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === pid); if (!p) return; document.getElementById('mGestTitle').textContent = `Postulaciones — ${p.nombre}`; document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gCupoTotal').textContent = p.cupos; renderGestList(); showM('mGestionar'); }
+function openGestionar(pid) { currentPuestoId = pid; const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === pid); if (!p) return; document.getElementById('mGestTitle').textContent = `Postulaciones — ${p.nombre}`; document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gCupoTotal').textContent = p.cupos; document.getElementById('gMailFilter').value = ''; renderGestList(); showM('mGestionar'); gmCargar(currentConvId); }
 // ── Los que no respondieron el mail de confirmación (3-dic) ──
 function gSinResponder(x) { return !!x && x.estado !== 'rechazado' && x.estado !== 'confirmado' && !x.confirmacion && !Object.values(asignacionesDe(x)).includes('confirmado'); }
 // El teléfono: el de la nómina o, si no está, el de su inscripción (por el CUIL de la fila o el de la persona).
@@ -12702,40 +12715,208 @@ function gFaltaHTML(x, c) {
 }
 async function gCopiarTel(postId) { const x = posts.find(p => p.id === postId); const t = x ? telDePost(x) : ''; if (!t) return; const ok = await copiarAlPortapapeles(t); toast(ok ? 'Número copiado' : 'No se pudo copiar: ' + t); }
 async function gCopiarTelefonos() {
-  const l = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gSinResponder(x));
+  const l = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gFaltaResp(x));
   const txt = l.map(x => tgApNom(x.nombre) + ' — ' + (telDePost(x) || 'sin teléfono')).join('\n');
   const ok = await copiarAlPortapapeles(txt); toast(ok ? 'Teléfonos copiados (' + l.length + ')' : 'No se pudo copiar');
 }
 // Recordarles por mail: el mismo mail de confirmación (con los botones), a los que no respondieron.
 function gRecordar() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const ids = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gSinResponder(x)).map(x => x.id)); if (!ids.size) return;
-  document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = '';
+  const ids = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gFaltaResp(x)).map(x => x.id)); if (!ids.size) return;
+  document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = ''; document.getElementById('gMailFilter').value = '';
   renderGestList();
   document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
   checkGestBulk();
   openBulkMail(true);
   if (document.getElementById('mBulkMail').style.display !== 'none') prepBulkTemplate(normArea(c.area) === 'movistar_arena' ? 'movistar' : 'externos');
 }
+// ── EL ESTADO DEL MAIL EN LA LISTA DEL PUESTO (9-dic, Thomas: «sumar estado del mail, enviado, no enviado, etc.», Servicios) ──
+// Cada mail de confirmación o recordatorio que sale desde la lista del puesto queda en turnos_mails (el mismo historial
+// de los turnos de Acreditaciones), con el id que devuelve Resend; con mails-estado.sql se guarda además cómo siguió
+// (entregado, rebotó, demorado…), que se le pregunta a Resend al abrir la lista. De los envíos de antes del registro no
+// se sabe: dicen «Sin registro» (no «Sin enviar») y se pueden recuperar de Resend con «Buscar los envíos anteriores».
+const GM_DESDE = Date.parse('2026-12-09T13:30:00-03:00');
+const GM_CUENTAN = ['confirmacion', 'recordatorio', 'aviso', 'reenvio'];
+const GM_EST = { sin: 'Sin enviar', nose: 'Sin registro', env: 'Enviado', entr: 'Entregado', abr: 'Lo abrió', dem: 'Demorado', reb: 'Rebotó', spam: 'Marcado como spam', fallo: 'No salió' };
+const GM_AYUDA = {
+  sin: 'Todavía no se le mandó el mail de confirmación desde acá.',
+  nose: 'Se sumó antes de que se guardara el registro de mails (9-dic): el mail puede haber salido. «Buscar los envíos anteriores» lo trae de Resend.',
+  env: 'El mail salió.', entr: 'El servidor de la persona lo recibió.', abr: 'La persona abrió el mail.',
+  dem: 'El servidor de la persona todavía no lo aceptó (suele pasar con Hotmail y Outlook); se sigue intentando solo.',
+  reb: 'La dirección no existe o lo rechazó: revisá el mail de la persona en su ficha.',
+  spam: 'La persona lo marcó como correo no deseado.', fallo: 'El mail no salió.'
+};
+let gm = { convId: null, filas: [], cols: true, restringida: false, consultado: {}, buscando: false };
+async function gmCargar(convId) {
+  let filas = [], cols = true;
+  try {
+    const q = campos => sb.from('turnos_mails').select(campos).eq('conv_id', convId).order('fecha', { ascending: false }).range(0, 1999);
+    let r = await q('id,postulacion_id,email,tipo,enviado_por,fecha,resend_id,estado,detalle');
+    if (r.error) { cols = false; r = await q('id,postulacion_id,email,tipo,enviado_por,fecha'); }
+    if (!r.error) filas = r.data || [];
+  } catch (_) {}
+  gm.convId = convId; gm.filas = filas; gm.cols = cols;
+  gmPintar(); gmActualizar();
+}
+function gmPintar() { const m = document.getElementById('mGestionar'); if (m && m.style.display !== 'none' && currentPuestoId) renderGestList(); }
+function gmDe(postId) { return gm.convId === currentConvId ? gm.filas.filter(f => f.postulacion_id === postId && GM_CUENTAN.includes(f.tipo)) : []; }
+function gmClave(ev) {
+  ev = String(ev || '').toLowerCase();
+  return ['fallo', 'failed', 'canceled', 'suppressed'].includes(ev) ? 'fallo' : ev === 'bounced' ? 'reb' : ev === 'complained' ? 'spam' : ev === 'delivery_delayed' ? 'dem'
+    : ev === 'delivered' ? 'entr' : (ev === 'opened' || ev === 'clicked') ? 'abr' : 'env';
+}
+function gmEstadoDe(x) {
+  const l = gmDe(x.id), m = l[0];
+  if (!m) {
+    if (x.confirmacion) return { k: 'env', det: '', t: 'Respondió desde el mail.' };
+    const nueva = !!x.creado && Date.parse(x.creado) >= GM_DESDE;
+    return nueva ? { k: 'sin', det: '', t: GM_AYUDA.sin } : { k: 'nose', det: '', t: GM_AYUDA.nose };
+  }
+  const k = gmClave(m.estado), salieron = l.filter(f => gmClave(f.estado) !== 'fallo').length;
+  const det = [tgFechaHora(m.fecha), m.tipo === 'recordatorio' ? 'recordatorio' : (m.tipo === 'aviso' || m.tipo === 'reenvio') ? 'de turnos' : '', salieron > 1 ? salieron + ' envíos' : ''].filter(Boolean).join(' · ');
+  const t = GM_AYUDA[k] + (k === 'fallo' && m.detalle ? ' ' + m.detalle : '') + (m.detalle === 'cco' ? ' Fue en copia oculta: no se sabe si a esta persona le llegó.' : '') + (m.email ? ' A ' + m.email + '.' : '') + (m.enviado_por ? ' Lo mandó ' + m.enviado_por + '.' : '');
+  return { k, det, t };
+}
+function gmCelda(x) {
+  const s = gmEstadoDe(x);
+  return '<span class="gm-est ' + s.k + '" title="' + e(s.t) + '">' + GM_EST[s.k] + '</span>' + (s.det ? '<span class="gm-det">' + e(s.det) + '</span>' : '');
+}
+// Falta responder: sólo quien ya tiene (o puede tener) el mail. A quien no se le mandó, no le falta responder.
+function gFaltaResp(x) { return gSinResponder(x) && gmEstadoDe(x).k !== 'sin'; }
+function gSinMail(x) { return !!x && x.estado !== 'rechazado' && !x.confirmacion && gmEstadoDe(x).k === 'sin'; }
+function gMailMal(x) { return !!x && x.estado !== 'rechazado' && ['reb', 'fallo', 'spam'].includes(gmEstadoDe(x).k); }
+function gmPasaFiltro(x, f) {
+  if (!f) return true;
+  const k = gmEstadoDe(x).k;
+  return f === 'sin' ? k === 'sin' : f === 'falta' ? gFaltaResp(x) : f === 'mal' ? ['reb', 'fallo', 'spam'].includes(k) : f === 'nose' ? k === 'nose' : true;
+}
+function gmVer(f) { document.getElementById('gMailFilter').value = f; renderGestList(); }
+// El aviso de arriba de la lista: quién no tiene el mail, quién no respondió y a quién no le llegó.
+function gmAvisoHTML(myPosts) {
+  const sinMail = myPosts.filter(gSinMail), faltan = myPosts.filter(gFaltaResp), mal = myPosts.filter(gMailMal), nose = myPosts.filter(x => x.estado !== 'rechazado' && gmEstadoDe(x).k === 'nose');
+  const fila = (txt, botones) => '<div class="gm-fila"><span class="g-faltan-t">' + txt + '</span>' + botones + '</div>';
+  let h = '';
+  if (sinMail.length) h += fila('✉ <b>' + sinMail.length + '</b> todavía sin el mail de confirmación',
+    '<button class="btn btn-sec btn-xs" onclick="gEnviarSinMail()" title="Los selecciona y abre el mail de confirmación">Enviarles el mail</button><button class="btn btn-sec btn-xs" onclick="gmVer(\'sin\')">Verlos</button>');
+  if (faltan.length) h += fila('⚠ <b>' + faltan.length + '</b> todavía no ' + (faltan.length === 1 ? 'respondió' : 'respondieron') + ' el mail',
+    '<button class="btn btn-sec btn-xs" onclick="gRecordar()" title="Les vuelve a mandar el mail de confirmación, con el asunto «Recordatorio» y una línea arriba">✉ Recordarles por mail</button>'
+    + '<button class="btn btn-sec btn-xs" onclick="gCopiarTelefonos()" title="Nombre y teléfono de cada uno, para escribirles">Copiar los teléfonos</button>');
+  if (mal.length) h += fila('✕ <b>' + mal.length + '</b> con el mail rebotado o que no salió', '<button class="btn btn-sec btn-xs" onclick="gmVer(\'mal\')">Verlos</button>');
+  if (nose.length && !gm.restringida) h += fila('<b>' + nose.length + '</b> de antes del registro de mails (9-dic): no se sabe si se les mandó',
+    '<button class="btn btn-sec btn-xs" id="gmBuscarBtn" onclick="gmBuscarAnteriores()"' + (gm.buscando ? ' disabled' : '') + ' title="Busca en Resend los mails de este evento que les llegaron y los suma al registro">' + (gm.buscando ? 'Buscando…' : 'Buscar los envíos anteriores') + '</button>');
+  return h;
+}
+// Enviarles el mail a los que todavía no lo tienen: los deja seleccionados y abre el envío.
+function gEnviarSinMail() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const ids = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gSinMail(x)).map(x => x.id)); if (!ids.size) return;
+  document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = ''; document.getElementById('gMailFilter').value = '';
+  renderGestList();
+  document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
+  checkGestBulk();
+  openBulkMail();
+}
+// Anota un mail que salió (o que no salió) desde la lista del puesto. r: { postulacionId, personaId, email }.
+async function gmRegistrar(r, convId, tipo, resp, falla, cco) {
+  if (!r || !r.postulacionId || !convId) return;
+  const id = (crypto.randomUUID && crypto.randomUUID()) || null;
+  const base = { conv_id: convId, postulacion_id: r.postulacionId, persona_id: r.personaId || null, email: r.email || null, turnos: [], tipo, enviado_por: currentUserName || null };
+  if (id) base.id = id;
+  const extra = { resend_id: (!cco && resp && resp.id) || null, estado: falla ? 'fallo' : 'sent', detalle: falla ? String(falla).slice(0, 200) : cco ? 'cco' : null };
+  let fila = null;
+  try {
+    if (gm.cols) { const { error } = await sb.from('turnos_mails').insert([Object.assign({}, base, extra)]); if (error) gm.cols = false; else fila = Object.assign({}, base, extra); }
+    // Sin mails-estado.sql no hay dónde anotar que falló: una fila es un mail que salió.
+    if (!fila && !falla) { const { error } = await sb.from('turnos_mails').insert([base]); if (!error) fila = base; }
+  } catch (_) {}
+  if (fila && gm.convId === convId) gm.filas.unshift(Object.assign({ fecha: new Date().toISOString() }, fila));
+}
+// Le pregunta a Resend cómo siguieron los mails que todavía pueden cambiar (los de los últimos días).
+async function gmActualizar(aMano) {
+  const convId = gm.convId; if (!convId) return;
+  if (gm.restringida || !gm.cols) { if (aMano) toast(gm.restringida ? 'La clave de Resend del sitio es sólo de envío: no deja consultar si llegó' : 'Para ver si llegó o rebotó falta correr mails-estado.sql en Supabase'); return; }
+  const ahora = Date.now(), dia = 86400000;
+  if (!aMano && ahora - (gm.consultado[convId] || 0) < 60000) return;
+  const pend = gm.filas.filter(f => {
+    if (!f.resend_id) return false;
+    const k = gmClave(f.estado), edad = ahora - Date.parse(f.fecha);
+    return k === 'env' || k === 'dem' ? edad < 10 * dia : k === 'entr' ? edad < 2 * dia : false;
+  });
+  if (!pend.length) { if (aMano) toast('No hay mails recientes para consultar'); return; }
+  gm.consultado[convId] = ahora;
+  const ids = pend.map(f => f.resend_id), desde = new Date(Math.min.apply(null, pend.map(f => Date.parse(f.fecha))) - 10 * 60000).toISOString();
+  const hallados = await gmPedir({ ids, desde }, 12);
+  if (!hallados) { if (aMano && gm.restringida) toast('La clave de Resend del sitio es sólo de envío: no deja consultar si llegó'); gmPintar(); return; }
+  const cambios = {};
+  hallados.forEach(m => { const f = gm.filas.find(y => y.resend_id === m.id); if (f && m.estado && m.estado !== f.estado) { f.estado = m.estado; (cambios[m.estado] = cambios[m.estado] || []).push(f.id); } });
+  for (const est of Object.keys(cambios)) { const l = cambios[est].filter(Boolean); if (l.length) try { await sb.from('turnos_mails').update({ estado: est }).in('id', l); } catch (_) {} }
+  if (gm.convId === convId) gmPintar();
+  if (aMano) toast('Estado de los mails actualizado');
+}
+// Pide a /api/send-email los mails (por id o por destinatario); sigue mientras el servidor diga que hay más.
+async function gmPedir(pedido, vueltas, cada) {
+  const todos = []; let after = null;
+  for (let i = 0; i < vueltas; i++) {
+    let d = null;
+    try {
+      const r = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ estado_mails: Object.assign({}, pedido, after ? { after } : {}) }) });
+      d = await r.json().catch(() => null);
+    } catch (_) {}
+    if (!d) return todos.length ? todos : null;
+    if (d.restringida) { gm.restringida = true; return null; }
+    (d.mails || []).forEach(m => todos.push(m));
+    if (cada) cada(todos, i + 1);
+    if (d.error || !d.sigue) break;
+    after = d.sigue;
+  }
+  return todos;
+}
+function gmNorm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+// Los envíos de antes del registro: busca en Resend los mails de este evento a quienes están «Sin registro».
+async function gmBuscarAnteriores() {
+  const c = convs.find(x => x.id === currentConvId); if (!c || gm.buscando) return;
+  const convId = c.id, l = posts.filter(x => x.convId === convId && x.puestoId === currentPuestoId && x.estado !== 'rechazado' && gmEstadoDe(x).k === 'nose');
+  const porMail = new Map(); l.forEach(x => { const m = String(getPersonaEmail(x) || '').trim().toLowerCase(); if (m) porMail.set(m, x); });
+  if (!porMail.size) { toast('Ninguno tiene mail cargado'); return; }
+  const dia = 86400000, creados = l.map(x => Date.parse(x.creado)).filter(n => !isNaN(n));
+  const desde = new Date(Math.max(Date.now() - 60 * dia, (creados.length ? Math.min.apply(null, creados) : Date.now() - 45 * dia) - dia)).toISOString();
+  gm.buscando = true; gmPintar();
+  const evento = gmNorm(String(c.nombre || '').split(' — ')[0]);
+  let hallados = null;
+  try { hallados = await gmPedir({ para: [...porMail.keys()], desde }, 60, (t, n) => { const b = document.getElementById('gmBuscarBtn'); if (b) b.textContent = 'Buscando… (' + (n * 600) + ' mails revisados)'; }); } catch (_) {}
+  gm.buscando = false;
+  if (!hallados) { gmPintar(); toast(gm.restringida ? 'La clave de Resend del sitio es sólo de envío: no deja buscar los envíos' : 'No se pudo consultar a Resend: probá de nuevo'); return; }
+  const ya = new Set(gm.filas.map(f => f.resend_id).filter(Boolean));
+  const nuevos = hallados.filter(m => m.id && !ya.has(m.id) && porMail.has(String(m.to || '').toLowerCase()) && evento && gmNorm(m.subject).includes(evento) && m.fecha);
+  const filas = nuevos.map(m => {
+    const x = porMail.get(String(m.to).toLowerCase());
+    const base = { conv_id: convId, postulacion_id: x.id, persona_id: x.personaId || null, email: m.to, turnos: [], tipo: /^recordatorio/i.test(m.subject || '') ? 'recordatorio' : 'confirmacion', enviado_por: null, fecha: m.fecha };
+    if (crypto.randomUUID) base.id = crypto.randomUUID();
+    return gm.cols ? Object.assign(base, { resend_id: m.id, estado: m.estado || 'sent', detalle: null }) : base;
+  });
+  if (filas.length) {
+    try { const { error } = await sb.from('turnos_mails').insert(filas); if (error) { gmPintar(); toast('No se pudo guardar lo encontrado: ' + (error.message || '')); return; } } catch (_) { gmPintar(); return; }
+    if (gm.convId === convId) { gm.filas = gm.filas.concat(filas).sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha)); }
+  }
+  gmPintar();
+  const personas = new Set(filas.map(f => f.postulacion_id)).size;
+  toast(filas.length ? 'Se encontraron ' + filas.length + ' envíos de ' + personas + ' persona' + (personas === 1 ? '' : 's') : 'No se encontraron mails de este evento para esas personas');
+}
+
 function renderGestList() {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
-  const q = document.getElementById('gSrch').value.toLowerCase().trim(); const sf = document.getElementById('gStFilter').value; const outF = document.getElementById('gOutFilter').value;
+  const q = document.getElementById('gSrch').value.toLowerCase().trim(); const sf = document.getElementById('gStFilter').value; const outF = document.getElementById('gOutFilter').value, mailF = document.getElementById('gMailFilter').value;
   const myPosts = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId);
   const usados = myPosts.filter(x => x.estado !== 'rechazado').length;
   document.getElementById('gCupoUsados').textContent = usados;
   const pct = p.cupos > 0 ? Math.min(100, Math.round(usados / p.cupos * 100)) : 0;
   document.getElementById('gProgFill').style.width = pct + '%'; document.getElementById('gProgPct').textContent = pct + '%';
-  const shown = myPosts.filter(x => { if (sf && x.estado !== sf) return false; if (outF) { const pr = people.find(pp => pp.id === x.personaId); if (outF === 'out' && !pr?.out_flag) return false; if (outF === 'no_out' && pr?.out_flag) return false; } if (q && !x.nombre.toLowerCase().includes(q)) return false; return true; });
-  // Los que todavía no respondieron el mail (3-dic): el aviso con el recordatorio y los teléfonos.
-  const faltan = myPosts.filter(gSinResponder), av = document.getElementById('gFaltan');
-  if (av) {
-    av.style.display = faltan.length ? '' : 'none';
-    av.innerHTML = faltan.length ? '<span class="g-faltan-t">⚠ <b>' + faltan.length + '</b> todavía no ' + (faltan.length === 1 ? 'respondió' : 'respondieron') + ' el mail</span>'
-      + '<button class="btn btn-sec btn-xs" onclick="gRecordar()" title="Les vuelve a mandar el mail de confirmación, con el asunto «Recordatorio» y una línea arriba">✉ Recordarles por mail</button>'
-      + '<button class="btn btn-sec btn-xs" onclick="gCopiarTelefonos()" title="Nombre y teléfono de cada uno, para escribirles">Copiar los teléfonos</button>' : '';
-  }
+  const shown = myPosts.filter(x => { if (sf && x.estado !== sf) return false; if (outF) { const pr = people.find(pp => pp.id === x.personaId); if (outF === 'out' && !pr?.out_flag) return false; if (outF === 'no_out' && pr?.out_flag) return false; } if (q && !x.nombre.toLowerCase().includes(q)) return false; if (!gmPasaFiltro(x, mailF)) return false; return true; });
+  // El aviso (3-dic y 9-dic): quién no tiene el mail, quién no respondió, a quién no le llegó.
+  const av = document.getElementById('gFaltan');
+  if (av) { const h = gmAvisoHTML(myPosts); av.style.display = h ? '' : 'none'; av.innerHTML = h; }
   const tbody = document.getElementById('gTbody');
-  if (!shown.length) { tbody.innerHTML = `<tr><td colspan="8"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
+  if (!shown.length) { tbody.innerHTML = `<tr><td colspan="9"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
   const diasPu = fechasDePuesto(c, p);
   tbody.innerHTML = shown.map(x => {
     const pers = people.find(pp => pp.id === x.personaId);
@@ -12747,7 +12928,7 @@ function renderGestList() {
     const asistBadge = !marcas.length
       ? `<span style="background:#f3f4f6;color:#9ca3af;border-radius:4px;font-size:11px;padding:2px 8px" title="Todavía no se pasó lista">—</span>`
       : `<span style="background:${vino ? '#d1fae5' : '#fee2e2'};color:${vino ? '#065f46' : '#991b1b'};border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600" title="${vino} presente(s)${falto ? ', ' + falto + ' falta(s)' : ''} de ${totalTurnos} turno(s)">${vino}/${totalTurnos}</span>`;
-    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gSinResponder(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
+    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
   }).join('');
 }
 
@@ -14776,7 +14957,7 @@ async function tgRegistrarMail(x, c, para, ts, tipo) {
 function tgFechaHora(iso) { const d = new Date(iso); if (isNaN(d)) return ''; return d.getDate() + '/' + (d.getMonth() + 1) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 // Abrió el último mail (o el link, si no hay historial): si lo abrió antes del último envío, no cuenta.
 function tgVistoDe(x, m) { const v = x.turnosVisto; if (!v) return null; return (!m || Date.parse(v) >= Date.parse(m.fecha)) ? v : null; }
-function tgUltimoMail(x) { return tgMails.convId === tgConvId ? tgMails.filas.find(f => f.postulacion_id === x.id && f.tipo !== 'cancelado') || null : null; }
+function tgUltimoMail(x) { return tgMails.convId === tgConvId ? tgMails.filas.find(f => f.postulacion_id === x.id && !['cancelado', 'confirmacion', 'recordatorio'].includes(f.tipo)) || null : null; }
 const TG_MAIL_EST = { prop: 'Sin enviar', falta: 'Enviado', conf: 'Confirmó', no: 'No puede' };
 // El estado del mail de una persona en el evento, como los contratos: Sin enviar · Enviado (no lo abrió / lo abrió /
 // falta confirmar) · Confirmó (todos, o n de m) · No puede. Mira sus turnos de este evento.
@@ -14817,7 +14998,7 @@ function tgMailsHTML(c) {
   const nom = id => { const t = tgSlot(c, id); return t ? tgDia(t.fecha) + ' ' + (t.nombre || 'turno') : /\s/.test(String(id)) ? String(id) : 'turno borrado'; };
   const hist = tgMails.filas.length ? `<table class="tg-mails"><thead><tr><th>Cuándo</th><th>A quién</th><th>Qué</th><th>Turnos del mail</th><th>Quién lo mandó</th></tr></thead><tbody>${tgMails.filas.slice(0, 300).map(u => {
     const x = posts.find(p => p.id === u.postulacion_id);
-    return `<tr data-pid="${e((x && x.personaId) || u.persona_id || '')}"><td>${e(tgFechaHora(u.fecha))}</td><td><b>${e(x ? tgNombreCorto(x) : 'Ya no está en el evento')}</b><br><span class="tg-gris">${e(u.email || '')}</span></td><td>${({ reenvio: 'Reenvío', cancelado: 'Cancelación', horario: 'Cambio de horario' })[u.tipo] || 'Aviso'}</td><td>${(Array.isArray(u.turnos) ? u.turnos : []).map(id => e(nom(id))).join(' · ')}</td><td>${e(u.enviado_por || '')}</td></tr>`;
+    return `<tr data-pid="${e((x && x.personaId) || u.persona_id || '')}"><td>${e(tgFechaHora(u.fecha))}</td><td><b>${e(x ? tgNombreCorto(x) : 'Ya no está en el evento')}</b><br><span class="tg-gris">${e(u.email || '')}</span></td><td>${({ reenvio: 'Reenvío', cancelado: 'Cancelación', horario: 'Cambio de horario', confirmacion: 'Confirmación del puesto', recordatorio: 'Recordatorio del puesto' })[u.tipo] || 'Aviso'}</td><td>${(Array.isArray(u.turnos) ? u.turnos : []).map(id => e(nom(id))).join(' · ')}</td><td>${e(u.enviado_por || '')}</td></tr>`;
   }).join('')}</tbody></table>${tgMails.filas.length > 300 ? '<div class="tg-gris">Se ven los últimos 300 envíos.</div>' : ''}`
     : `<div class="empty">${tgMails.sql ? 'Todavía no hay envíos registrados: el historial arranca con el próximo mail que salga desde acá.' : 'Sin el SQL no se guarda el historial.'}</div>`;
   return aviso + resumen + '<h4 class="tg-mails-h">Estado por persona</h4>' + tabla + '<h4 class="tg-mails-h">Historial de envíos</h4>' + hist;
@@ -14912,7 +15093,7 @@ function datosDelMail(c, f, horarios) {
   const arena = normArea(c.area) === 'movistar_arena', ps = c.puestos || [];
   const dePuesto = (k, def) => { const l = ps.map(p => [p.nombre, p[k] || def]).filter(x => x[1]); return l.length && new Set(l.map(x => x[1])).size > 1 ? l.map(x => x[0] + ': ' + x[1]).join(' · ') : (l[0] ? l[0][1] : def || ''); };
   const d = new Date(f + 'T12:00:00'), fecha = isNaN(d) ? f : (t => t.charAt(0).toUpperCase() + t.slice(1))(d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
-  const filas = [['Fecha', fecha], ['Horario', dePuesto('horario', '') || horarios || c.horario || ''], ['Venue', arena ? 'MOVISTAR ARENA - HUMBOLDT 450/VILLA CRESPO' : (c.venue || '')], ['Remuneración', dePuesto('remuneracion', c.remuneracion || '')]];
+  const filas = [['Fecha', fecha], ['Horario', dePuesto('horario', '') || horarios || c.horario || ''], ['Venue', arena ? 'MOVISTAR ARENA - HUMBOLDT 450/VILLA CRESPO' : (c.venue || '')], [remuRotulo(dePuesto('remuneracion', c.remuneracion || '')), dePuesto('remuneracion', c.remuneracion || '')]];
   if (arena) filas.push(['Pago', 'Quincenal: el 5to día hábil cerrada la quincena'], ['Llegada tarde', 'Se descuenta un 10% de la remuneración total del servicio'], ['Confirmar hasta', c.fecha_limite || '']);
   else filas.push(['Forma de pago', 'Transferencia bancaria, aproximadamente a los 15 días hábiles de finalizado el evento'], ['Vianda', 'Sin vianda: pueden traer un snack y algo para hidratarse durante la jornada'], ['Vestimenta', 'Total black (todo negro), sin logos de fútbol ni escudos'], ['Grupo de WhatsApp', c.link_whatsapp || '']);
   if (c.descripcion) filas.push(['Descripción', c.descripcion]);
@@ -16285,7 +16466,7 @@ Detallamos propuesta laboral:
 Fecha: ${fecha}
 Horario: ${horario}
 Venue: MOVISTAR ARENA - HUMBOLDT 450/VILLA CRESPO
-Remuneración: ${monto}
+${remuRotulo(monto)}: ${monto}
 
 IMPORTANTE:
 • Recuerden que van a estar rotando TODOS.
@@ -16418,7 +16599,7 @@ function externosBodyFromFields(saludo, fecha, horario, venue, monto, sector, wh
     t('desc') && 'Descripción del puesto:\n' + t('desc'),
     'A continuación, detallamos la propuesta laboral:',
     `Fecha: ${fecha}\nHorario: ${horario}\nVenue: ${venue}`,
-    `Remuneración: ${monto}\nForma de pago: ${ex.pago}`,
+    `${remuRotulo(monto)}: ${monto}\nForma de pago: ${ex.pago}`,
     t('aclaraciones') && 'Sobre el pago:\n' + t('aclaraciones'),
     t('tareas') && 'Tareas del puesto:\n' + t('tareas'),
     t('capacitacion') && 'Capacitación:\n' + t('capacitacion'),
@@ -16844,6 +17025,7 @@ async function sendConfirmationMail() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || data.error || 'Error al enviar');
     if (contratoRow && !diferido) await marcarContratoEnviado(contratoRow.id);
+    if (postMail && !soloContrato) { await gmRegistrar({ postulacionId: postMail.id, personaId: postMail.personaId, email: to }, postMail.convId, 'confirmacion', data); gmPintar(); }
     toast('✓ Mail enviado a ' + to + (diferido ? ' · el contrato sale cuando confirme' : ''));
     closeM('mMailConf');
   } catch (err) {
@@ -16897,6 +17079,11 @@ function remuneracionDe(conv, puestoId) {
   return montoTexto((p && p.remuneracion) || (conv && conv.remuneracion) || '');
 }
 // Para el mail de confirmación (7-dic): si el puesto se paga por el total del período, lo dice al lado del monto.
+// El rótulo del monto en los mails (9-dic, Thomas: «que diga Remuneración por jornada, no Remuneración sola, si no
+// confunde»). Si el monto ya dice que es por jornada o por el total del período, queda «Remuneración».
+function remuRotulo(monto) { return /jornada|per[ií]odo/i.test(String(monto || '')) ? 'Remuneración' : 'Remuneración por jornada'; }
+// Después de poner el monto de cada uno en el texto (el {monto} del envío a varios puestos).
+function remuArreglar(body) { return String(body || '').replace(/^Remuneración( por jornada)?: (.*)$/gm, (_, __, m) => remuRotulo(m) + ': ' + m); }
 function montoMailDe(conv, puestoId) {
   const p = (conv?.puestos || []).find(x => x.id === puestoId), m = remuneracionDe(conv, puestoId);
   return m && p && esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? m + ' por el total del período' : m;
@@ -17081,6 +17268,7 @@ async function sendBulkMail() {
     let body = bodyTpl.replace(/\{nombre\}/g, r.nombre || '')
       .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
       .replace(/\{monto\}/g, montoMailDe(conv, r.puestoId) || v('bmFMonto'));
+    body = remuArreglar(body);
     if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
       const md = mailDatosPuesto(conv, r.puestoId, r.postulacionId ? posts.find(x => x.id === r.postulacionId) : null);
       body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
@@ -17110,13 +17298,14 @@ async function sendBulkMail() {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
         body: JSON.stringify({ from, to: [r.email], ...(ccR.length ? { cc: ccR } : {}), subject, html: renderEmailHtml(body, from, bmFromArea, (que === 'contrato' || soloDoc) ? null : { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }), text: body, ...(adjR.length ? { attachments: adjR } : {}) })
       });
-      if (res.ok) { ok++; if (contratoRow && !diferido) await marcarContratoEnviado(contratoRow.id); }
+      if (res.ok) { ok++; if (contratoRow && !diferido) await marcarContratoEnviado(contratoRow.id); if (que === 'conf' || que === 'ambos') await gmRegistrar(r, currentConvId, bmRecordatorio ? 'recordatorio' : 'confirmacion', await res.json().catch(() => null)); }
       else {
         // Si Resend llegó a su tope (100 por día en el plan gratis), seguir es fallar uno
         // por uno: se frena acá, se dice cuántos faltan y se deja retomar desde ese.
         const data = await res.json().catch(() => null);
         if (data && data.cuota) { tope = data; cortadoEn = i; break; }
         fail++;
+        if (que === 'conf' || que === 'ambos') await gmRegistrar(r, currentConvId, bmRecordatorio ? 'recordatorio' : 'confirmacion', null, (data && data.error) || 'El servidor no aceptó el envío.');
       }
     } catch (_) { fail++; }
     await new Promise(res => setTimeout(res, 600));
@@ -17130,7 +17319,7 @@ async function sendBulkMail() {
     return;
   }
   prog.style.display = 'none'; prog.textContent = '';
-  toast(`✓ Enviados: ${ok}${fail ? ` · Fallaron: ${fail}` : ''}`);
+  toast(`✓ Enviados: ${ok}${fail ? ` · Fallaron: ${fail}` : ''}`); gmPintar();
   if (!fail) closeM('mBulkMail');
 }
 // Un solo mail con todos en copia oculta (ver bmModo): de a tandas, con la copia y la imagen; si Resend frena, se retoma.
@@ -17143,6 +17332,7 @@ async function sendBulkMailCco(subject, bodyTpl) {
   const puestoR = (conv?.puestos || []).find(x => x.id === r0.puestoId);
   // Los datos de su puesto, como en el de a uno (son todos del mismo puesto); sin el nombre de nadie.
   let body = textoCco(bodyTpl).replace(/\{puesto\}/g, (puestoR && puestoR.nombre) || v('bmcPuesto') || 'STAFF').replace(/\{monto\}/g, montoMailDe(conv, r0.puestoId) || v('bmFMonto'));
+  body = remuArreglar(body);
   if (bmFromArea !== 'movistar' && conv) {
     const md = mailDatosPuesto(conv, r0.puestoId);
     body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
@@ -17160,7 +17350,7 @@ async function sendBulkMailCco(subject, bodyTpl) {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
         body: JSON.stringify({ from, to: [from], bcc, ...(cc.length ? { cc } : {}), subject, html, text: body, ...(adj.length ? { attachments: adj } : {}) })
       });
-      if (res.ok) ok += tanda.length;
+      if (res.ok) { ok += tanda.length; for (const r of tanda) await gmRegistrar(r, currentConvId, bmRecordatorio ? 'recordatorio' : 'confirmacion', null, null, true); }
       else { const data = await res.json().catch(() => null); if (data && data.cuota) { tope = data; cortadoEn = i; break; } fail += tanda.length; }
     } catch (_) { fail += tanda.length; }
     if (i + BM_CCO_TANDA < n) await new Promise(res => setTimeout(res, 700));
@@ -17173,7 +17363,7 @@ async function sendBulkMailCco(subject, bodyTpl) {
     return;
   }
   prog.style.display = 'none'; prog.textContent = '';
-  toast(`✓ ${tandas > 1 ? tandas + ' mails' : 'Mail'} en copia oculta a ${ok} persona${ok === 1 ? '' : 's'}${fail ? ` · No salieron: ${fail}` : ''}`);
+  toast(`✓ ${tandas > 1 ? tandas + ' mails' : 'Mail'} en copia oculta a ${ok} persona${ok === 1 ? '' : 's'}${fail ? ` · No salieron: ${fail}` : ''}`); gmPintar();
   if (!fail) closeM('mBulkMail');
 }
 // El aviso cuando Resend frena un envío masivo por su tope: cuántos salieron y

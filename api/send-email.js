@@ -210,6 +210,58 @@ async function enviarLote(res, lote) {
   }
 }
 
+// ── El estado de los mails (9-dic, Thomas: «sumar estado del mail, enviado, no enviado, etc.») ──
+// El panel guarda el id que devuelve Resend al enviar; acá se le pregunta a Resend cómo siguió cada uno (entregado,
+// rebotó, demorado…). Se recorre su lista de enviados, de a 100 y de los más nuevos hacia atrás, hasta «desde» o hasta
+// encontrarlos todos; si no alcanza en una llamada, vuelve «sigue» y el panel pide la siguiente. Con «para» también
+// devuelve los mails a esas direcciones (para recuperar los envíos de antes de que se guardara el registro).
+// Sólo vuelven los mails pedidos (por id o por destinatario), nunca la lista entera.
+const PAGINAS_ESTADO = 6;
+const fechaResend = t => { const n = Date.parse(String(t || '').replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/\+00(:00)?$/, 'Z')); return isNaN(n) ? 0 : n; };
+async function estadoMails(res, pedido) {
+  const clave = process.env.RESEND_API_KEY || '';
+  if (!clave) { res.status(500).json({ error: 'El servidor no tiene configurada la clave de Resend (RESEND_API_KEY en Vercel).' }); return; }
+  const ids = new Set((Array.isArray(pedido && pedido.ids) ? pedido.ids : []).slice(0, 1000).map(x => String(x || '').trim()).filter(Boolean));
+  const para = new Set((Array.isArray(pedido && pedido.para) ? pedido.para : []).slice(0, 1000).map(x => String(x || '').trim().toLowerCase()).filter(x => MAIL_OK.test(x)));
+  if (!ids.size && !para.size) { res.status(200).json({ mails: [], sigue: null }); return; }
+  const desde = Date.parse(String((pedido && pedido.desde) || '')) || 0;
+  let after = /^[\w-]{8,64}$/.test(String((pedido && pedido.after) || '')) ? String(pedido.after) : '';
+  const mails = [], faltan = new Set(ids);
+  try {
+    for (let pag = 0; pag < PAGINAS_ESTADO; pag++) {
+      let r, data;
+      for (let intento = 0; ; intento++) {
+        r = await fetch('https://api.resend.com/emails?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), { headers: { 'Authorization': `Bearer ${clave}` } });
+        data = await r.json().catch(() => ({}));
+        if (r.status === 429 && intento === 0) { await new Promise(x => setTimeout(x, esperaResend(r))); continue; }
+        break;
+      }
+      if (!r.ok) {
+        // Una clave de sólo envío no puede consultar: el panel lo dice una vez y sigue mostrando «Enviado».
+        if ((r.status === 401 || r.status === 403) && esClaveRestringida(data)) { res.status(200).json({ restringida: true, mails: [], sigue: null }); return; }
+        res.status(200).json({ error: 'Resend no dejó consultar el estado' + (data && data.message ? ': ' + data.message : '') + '.', mails, sigue: null }); return;
+      }
+      const items = Array.isArray(data && data.data) ? data.data : [];
+      for (const it of items) {
+        const a = (Array.isArray(it.to) ? it.to : [it.to]).map(x => String(x || '').trim().toLowerCase()).filter(Boolean);
+        const porId = ids.has(it.id), quien = a.find(x => para.has(x));
+        if (!porId && !quien) continue;
+        faltan.delete(it.id);
+        mails.push({ id: it.id, to: quien || a[0] || '', subject: String(it.subject || '').slice(0, 200), fecha: fechaResend(it.created_at) ? new Date(fechaResend(it.created_at)).toISOString() : null, estado: String(it.last_event || '') });
+      }
+      const ultimo = items[items.length - 1];
+      after = ultimo && data.has_more ? String(ultimo.id || '') : '';
+      if (!after) break;
+      if (desde && fechaResend(ultimo.created_at) && fechaResend(ultimo.created_at) < desde) { after = ''; break; }
+      if (!para.size && !faltan.size) { after = ''; break; }
+      if (pag < PAGINAS_ESTADO - 1) await new Promise(x => setTimeout(x, 550));
+    }
+    res.status(200).json({ mails, sigue: after || null });
+  } catch (err) {
+    res.status(200).json({ error: 'No se pudo consultar a Resend: ' + String((err && err.message) || err).slice(0, 160), mails, sigue: null });
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -233,6 +285,9 @@ export default async function handler(req, res) {
     catch (err) { res.status(400).json({ error: String((err && err.message) || err).slice(0, 200) }); }
     return;
   }
+
+  // El estado de los mails enviados (9-dic): sólo consulta.
+  if (req.body && req.body.estado_mails) { await estadoMails(res, req.body.estado_mails); return; }
 
   // La dispo del mes a toda la nómina (9-dic): de a 100 por llamada.
   if (req.body && req.body.lote) { await enviarLote(res, req.body.lote); return; }
