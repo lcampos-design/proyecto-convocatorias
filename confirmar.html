@@ -26,6 +26,17 @@ html{background:#E8E7E3}
 .t{font-size:20px;font-weight:700;color:#111827;margin-bottom:10px}
 .center{color:#4b5563;line-height:1.6}
 .note{font-size:12px;color:#9ca3af;margin-top:18px}
+/* Día por día (9-dic). */
+.dias{display:flex;flex-direction:column;gap:8px;margin:20px 0 6px;text-align:left}
+.dia{display:flex;align-items:center;gap:12px;border:1.5px solid #D6D5D1;border-radius:12px;padding:13px 14px;cursor:pointer;background:#fff}
+.dia.on{border-color:#1a1a1a;background:#F4F4F2}
+.dia input{width:20px;height:20px;accent-color:#1a1a1a;flex:none}
+.dia span{flex:1;font-weight:500;color:#111827}
+.dia b{font-size:12px;font-weight:600;color:#9ca3af}.dia.on b{color:#1a1a1a}
+.btn-conf{display:block;width:100%;margin-top:16px;background:#1a1a1a;color:#fff;border:0;border-radius:12px;padding:14px 16px;font-size:15px;font-weight:600;cursor:pointer}
+.btn-conf:disabled{opacity:.6;cursor:default}
+.aviso{margin-top:12px;font-size:13px;color:#991b1b}
+.resumen{margin:14px auto 0;text-align:left;display:inline-block;line-height:1.7;color:#111827}.resumen .no{color:#6b7280}
 
 /* Los controles de formulario no heredan la tipografia de la pagina: hay que pedirselo. */
 button,input,select,textarea,optgroup,option{font-family:inherit}
@@ -68,9 +79,15 @@ async function go(){
   if (!FIRMA) {
     show('<div class="center">Este link ya no sirve. Escribile a la coordinación y te reenvían el mail para confirmar.</div>'); return;
   }
+  // 9-dic (Thomas): con dos días o más, la persona dice a cuáles sí y a cuáles no (confirmacion-por-dia.sql).
+  if (await porDia()) return;
+  await registrar(RESP);
+}
+// Todo o nada, como siempre: confirma o avisa que no va.
+async function registrar(resp){
   try {
     // Con la firma de la base: sólo registra con la firma justa de esa persona y esa convocatoria.
-    const { data, error } = await sb.rpc('registrar_confirmacion_firmada', { p_cuit: CUIT, p_conv_id: CONV, p_respuesta: RESP, p_firma: FIRMA });
+    const { data, error } = await sb.rpc('registrar_confirmacion_firmada', { p_cuit: CUIT, p_conv_id: CONV, p_respuesta: resp, p_firma: FIRMA });
     if (error) throw error;
     if (data && data.ok === false && data.motivo === 'firma') {
       show('<div class="center">Este link no es válido. Escribile a la coordinación y te reenvían el mail para confirmar.</div>'); return;
@@ -78,7 +95,7 @@ async function go(){
     if (data && data.ok) {
       const nombre = data.nombre ? (', ' + String(data.nombre).split(' ')[0]) : '';
       const conv = data.convocatoria ? (' para <strong>' + esc(data.convocatoria) + '</strong>') : '';
-      if (RESP === 'si') {
+      if (resp === 'si') {
         show('<div class="ic">' + ICONO_SI + '</div><div class="t">¡Gracias' + esc(nombre) + '!</div>'
           + '<div class="center">Registramos que <strong>CONFIRMÁS</strong> tu asistencia' + conv + '. ¡Nos vemos!</div>'
           + '<div class="note">¿Te equivocaste? Volvé al mail y tocá el otro botón.</div>');
@@ -94,6 +111,45 @@ async function go(){
     // Con el detalle: si falla, que se pueda saber qué pasó sin adivinar.
     const det = e && (e.message || e.details) ? ' <span style="color:#9ca3af;font-size:12px">(' + esc((e.code ? '[' + e.code + '] ' : '') + (e.message || '') + (e.details ? ' — ' + e.details : '')) + ')</span>' : '';
     show('<div class="center">Hubo un error al registrar tu respuesta. Probá de nuevo en un rato.' + det + '</div>');
+  }
+}
+// ── Día por día ──
+let DIAS = [], ELEG = new Set(), QUIEN = '', EVENTO = '';
+function diaLargo(f){ const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const t = d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+function listaY(l){ return l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1]; }
+// Devuelve true si la página quedó a cargo (mostró los días); false si va todo o nada.
+async function porDia(){
+  let d = null;
+  try { const r = await sb.rpc('confirmacion_dias', { p_cuit: CUIT, p_conv_id: CONV, p_firma: FIRMA }); if (r.error) return false; d = r.data; } catch (_) { return false; }
+  if (!d || !d.ok || !d.por_dia || !Array.isArray(d.dias) || d.dias.length < 2) return false;
+  DIAS = d.dias; QUIEN = d.nombre ? String(d.nombre).split(' ')[0] : ''; EVENTO = d.convocatoria || '';
+  // Si ya respondió, lo que eligió; si no, todos tildados con «Confirmo» y ninguno con «No puedo».
+  ELEG = new Set(d.respondio && Array.isArray(d.elegidos) ? d.elegidos : (RESP === 'si' ? DIAS : []));
+  pintarDias(); return true;
+}
+function pintarDias(aviso){
+  const n = ELEG.size;
+  show('<div class="t">' + (QUIEN ? esc(QUIEN) + ', ¿' : '¿') + 'qué días podés?</div>'
+    + '<div class="center">' + (EVENTO ? '<strong>' + esc(EVENTO) + '</strong> son ' + DIAS.length + ' días. ' : '') + 'Tildá los días a los que vas; los que no tildes quedan como que no podés.</div>'
+    + '<div class="dias">' + DIAS.map(f => '<label class="dia' + (ELEG.has(f) ? ' on' : '') + '"><input type="checkbox" value="' + esc(f) + '"' + (ELEG.has(f) ? ' checked' : '') + ' onchange="tocarDia(this)"><span>' + esc(diaLargo(f)) + '</span><b>' + (ELEG.has(f) ? 'Voy' : 'No puedo') + '</b></label>').join('') + '</div>'
+    + (aviso ? '<div class="aviso">' + esc(aviso) + '</div>' : '')
+    + '<button type="button" class="btn-conf" id="btnDias" onclick="enviarDias()">' + (n === 0 ? 'Avisar que no puedo ningún día' : n === DIAS.length ? 'Confirmar los ' + n + ' días' : 'Confirmar ' + (n === 1 ? 'ese día' : 'esos ' + n + ' días')) + '</button>');
+}
+function tocarDia(cb){ if (cb.checked) ELEG.add(cb.value); else ELEG.delete(cb.value); pintarDias(); }
+async function enviarDias(){
+  const si = DIAS.filter(f => ELEG.has(f)), no = DIAS.filter(f => !ELEG.has(f));
+  if (!si.length) { await registrar('no'); return; }
+  const b = document.getElementById('btnDias'); if (b) { b.disabled = true; b.textContent = 'Enviando…'; }
+  try {
+    const { data, error } = await sb.rpc('registrar_confirmacion_dias', { p_cuit: CUIT, p_conv_id: CONV, p_dias: si, p_firma: FIRMA });
+    if (error) throw error;
+    if (!data || !data.ok) { pintarDias('No pudimos registrar tu respuesta. Escribile a la coordinación.'); return; }
+    show('<div class="ic">' + ICONO_SI + '</div><div class="t">¡Gracias' + (QUIEN ? ', ' + esc(QUIEN) : '') + '!</div>'
+      + '<div class="center">Registramos que <strong>CONFIRMÁS</strong>' + (EVENTO ? ' para <strong>' + esc(EVENTO) + '</strong>' : '') + ':</div>'
+      + '<div class="resumen"><div><b>Vas</b> ' + esc(listaY(si.map(diaLargo))) + '</div>' + (no.length ? '<div class="no"><b>No podés</b> ' + esc(listaY(no.map(diaLargo))) + '</div>' : '') + '</div>'
+      + '<div class="note">¿Te equivocaste o cambió algo? Volvé al mail, tocá el botón y elegí de nuevo.</div>');
+  } catch (e) {
+    pintarDias('Hubo un error al registrar tu respuesta. Probá de nuevo en un rato.');
   }
 }
 go();

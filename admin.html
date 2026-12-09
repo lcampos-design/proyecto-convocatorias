@@ -614,6 +614,11 @@ textarea.fi{height:64px;resize:vertical}
 .det-meta{font-size:12px;color:#9ca3af;margin-top:5px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .det-stats{display:flex;gap:20px;margin-top:8px;flex-wrap:wrap}
 .dstat{font-size:12px;color:#6b7280}.dstat strong{font-weight:600;color:#111827}
+.dstat-fechas{flex-basis:100%;max-height:190px;overflow:auto}
+.dstat-fechas table{border-collapse:collapse;font-size:12px;color:#6b7280}
+.dstat-fechas th{font-weight:500;text-align:left;padding:3px 18px 3px 0;color:#9ca3af;position:sticky;top:0;background:inherit}
+.dstat-fechas td{padding:3px 18px 3px 0}
+.dstat-fechas td strong{font-weight:600;color:#111827}
 .dstat-link{cursor:pointer;border-bottom:1px dashed #d1d5db}.dstat-link:hover{color:#111827;border-bottom-color:#111827}
 .puestos-sec{padding:20px 24px}
 .puestos-sec-title{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#9ca3af;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between}
@@ -4712,7 +4717,7 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, dias: p.dias || '' };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, diasNo: p.dias_no || '', dias: p.dias || '' };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
@@ -12055,7 +12060,36 @@ function renderDetStats() {
     (n('rechazado') ? `<span class="dstat dstat-link" onclick="openConfirmaciones('no')" title="Los que avisaron que no vienen o rechazaste">Rechazados: <strong style="color:#991b1b">${n('rechazado')}</strong></span>` : '') +
     // Los contratos de este evento salen por LEG (30-nov): bien a la vista, para no mandar uno por la empresa equivocada.
     (esEventoExt(c) ? `<span class="dstat" title="${parte ? 'De qué disponibilidad sale la gente de ' + PARTES[parte] + ' (cada parte tiene la suya)' : 'De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)'}">Dispo${parte ? ' de ' + PARTES[parte] : ''}: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c, parte) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}${dispoOtrasGenerales(c).length ? '<optgroup label="Otra disponibilidad general">' + dispoOtrasGenerales(c).map(g => `<option value="${g.id}"${(dispoElegidaDe(c, parte) || {}).id === g.id ? ' selected' : ''}>${e(g.nombre)}</option>`).join('') + '</optgroup>' : ''}</select></span>` : '') +
-    (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '');
+    (empresaContrato(c) === 'leg' ? `<span class="dstat dstat-link" onclick="editCurrentConv()" title="Los contratos de este evento salen por LEG (Live Entertainment Group). Se cambia en Editar → Contratos por">Contratos por: <strong>LEG</strong></span>` : '') +
+    totalesPorFechaHTML(c, cPosts, (c.puestos || []).filter(p => !parte || parteDePuesto(c, p) === parte));
+}
+// ── Los totales por fecha (9-dic, Thomas: «cuando son 2 fechas o más, que me divida los totales… quedan los totales
+// sumando ambas fechas; si cada persona confirma y selecciona cada fecha, el reporte tendría que seguir la misma línea») ──
+// Cada persona cuenta en sus días (los de sus turnos, los que se le eligieron o confirmó, o los del puesto); «No vienen»
+// son los rechazados en sus días y quienes dijeron que ese día no pueden (postulaciones.dias_no).
+function diasNoDePost(x) { return String((x && x.diasNo) || '').split(',').map(t => t.trim()).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t)); }
+function totalesPorFecha(c, cPosts, puestos) {
+  const dias = convFechasArr(c).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  if (dias.length < 2 || esFijo(c.area)) return [];
+  const t = new Map(dias.map(d => [d, { fecha: d, cupo: 0, total: 0, conf: 0, pend: 0, no: 0, faltan: 0 }]));
+  // El cupo de cada día: el de los puestos que trabajan ese día.
+  (puestos || c.puestos || []).forEach(p => fechasDePuesto(c, p).forEach(d => { const r = t.get(d); if (r) r.cupo += Number(p.cupos) || 0; }));
+  cPosts.forEach(x => {
+    const no = diasNoDePost(x);
+    if (x.estado === 'rechazado') { new Set(fechasDePost(c, x).concat(no)).forEach(d => { const r = t.get(d); if (r) r.no++; }); return; }
+    const suyos = diasRealesDePost(c, x), ok = esAprobado(x);
+    suyos.forEach(d => { const r = t.get(d); if (!r) return; r.total++; if (ok) r.conf++; else r.pend++; });
+    no.filter(d => !suyos.includes(d)).forEach(d => { const r = t.get(d); if (r) r.no++; });
+  });
+  t.forEach(r => { r.faltan = Math.max(0, r.cupo - r.conf); });
+  return [...t.values()];
+}
+function totalesPorFechaHTML(c, cPosts, puestos) {
+  const l = totalesPorFecha(c, cPosts, puestos); if (!l.length) return '';
+  const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][x.getDay()] + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
+  return '<div class="dstat-fechas" title="Cada persona cuenta en los días que trabaja de verdad: los de sus turnos, los que eligió al confirmar o se le eligieron, o los del puesto"><table><thead><tr><th>Por fecha</th><th title="El cupo de los puestos que trabajan ese día">Cupo</th><th title="Confirmaron o los aprobaste">Confirmados</th><th title="Sumados a ese día que todavía no confirmaron: para llamar">Sin confirmar</th><th title="Avisaron que no vienen ese día o los rechazaste">Rechazados</th><th title="Cupo menos confirmados: los que hay que conseguir para completar el día">Faltan para completar</th></tr></thead><tbody>'
+    + l.map(r => '<tr><td>' + dia(r.fecha) + '</td><td><strong>' + r.cupo + '</strong></td><td><strong style="color:#0f6e56">' + r.conf + '</strong></td><td><strong style="color:#854F0B">' + r.pend + '</strong></td><td><strong style="color:#991b1b">' + r.no + '</strong></td><td><strong>' + (r.faltan || '—') + '</strong></td></tr>').join('')
+    + '</tbody></table></div>';
 }
 function renderPuestos() {
   try { renderDetRevision(); } catch (_) {}
@@ -12928,7 +12962,7 @@ function renderGestList() {
     const asistBadge = !marcas.length
       ? `<span style="background:#f3f4f6;color:#9ca3af;border-radius:4px;font-size:11px;padding:2px 8px" title="Todavía no se pasó lista">—</span>`
       : `<span style="background:${vino ? '#d1fae5' : '#fee2e2'};color:${vino ? '#065f46' : '#991b1b'};border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600" title="${vino} presente(s)${falto ? ', ' + falto + ' falta(s)' : ''} de ${totalTurnos} turno(s)">${vino}/${totalTurnos}</span>`;
-    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
+    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó${diasNoDePost(x).length ? ' · no puede el ' + e(diasNoDePost(x).map(d => fechaDMA(d).slice(0, 5)).join(', ')) : ''}</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
   }).join('');
 }
 
