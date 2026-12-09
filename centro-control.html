@@ -356,8 +356,8 @@ button:focus-visible,.show:focus-visible{outline:2px solid var(--tinta);outline-
     <div class="login-card">
       <div class="login-marcas"><img class="login-logo" src="logo-sbs-calado.png" alt="SBS"><svg class="login-y" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 2.5 15.5 15.5M15.5 2.5 2.5 15.5"/></svg><img class="login-m" src="logo-movistar-m.png" alt="Movistar Arena"></div>
       <div class="login-t">Movistar Arena<span class="mano">Centro de Control</span></div>
-      <label class="lbl" for="lgEmail">Email</label>
-      <input class="in" type="email" id="lgEmail" autocomplete="username" placeholder="tu@email.com" onpaste="pegarAcceso(event,'lgEmail','lgPass')" onkeydown="if(event.key==='Enter')ingresar()">
+      <label class="lbl" for="lgEmail">Usuario o email</label>
+      <input class="in" type="text" id="lgEmail" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tu usuario o tu email" onpaste="pegarAcceso(event,'lgEmail','lgPass')" onkeydown="if(event.key==='Enter')ingresar()">
       <label class="lbl" for="lgPass">Contraseña</label>
       <div class="clave-caja"><input class="in" type="password" id="lgPass" autocomplete="current-password" placeholder="••••••••" onpaste="pegarAcceso(event,'lgEmail','lgPass')" onkeydown="if(event.key==='Enter')ingresar()"><button type="button" class="clave-ver" onclick="verClave(this)" aria-label="Mostrar contraseña" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
       <div class="err" id="lgErr"></div>
@@ -3796,13 +3796,38 @@ function verClave(btn) {
 async function ingresar() {
   const err = document.getElementById('lgErr'), btn = document.getElementById('lgBtn');
   err.style.display = 'none'; btn.disabled = true; btn.textContent = 'Ingresando…';
-  const email = document.getElementById('lgEmail').value.trim(), pass = document.getElementById('lgPass').value;
+  const email = usuarioAMail(document.getElementById('lgEmail').value), pass = document.getElementById('lgPass').value;
   let { error } = await sb.auth.signInWithPassword({ email, password: pass });
   // Con un espacio o un salto de línea en las puntas (copiado de un mensaje), se prueba también sin eso.
   if (error && pass.trim() && pass.trim() !== pass) ({ error } = await sb.auth.signInWithPassword({ email, password: pass.trim() }));
   btn.disabled = false; btn.textContent = 'Ingresar';
-  if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'Email o contraseña incorrectos' : error.message; err.style.display = 'block'; return; }
+  if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'Usuario o contraseña incorrectos' : error.message; err.style.display = 'block'; return; }
   entrar();
+}
+// El usuario corto de las cuentas de zona («plateabaja», «corporativo»), como en la app de supervisores (9-dic, Thomas:
+// en /arena «no toma los usuarios y contraseñas; si entrás con el de supervisor-mobile, sí»): se le pone el dominio.
+function usuarioAMail(u) { u = String(u || '').trim(); return u && !u.includes('@') ? u.toLowerCase().replace(/\s+/g, '') + '@zonas.show-bs.com' : u; }
+// Una cuenta de la app de supervisores que entra acá va a su app, ya adentro: la sesión se pasa (como la del panel) y no
+// se cierra, porque cerrarla la anula en el servidor y había que volver a escribir todo. Las de Externos, a /externos.
+const ZONAS_EXT = ['servicios', 'acreditaciones', 'asistente_acreditaciones', 'corporativo_externos'];
+async function pasarALaApp() {
+  let ext = false;
+  try { const { data: z } = await sb.rpc('sup_mi_zona'); ext = ZONAS_EXT.includes(z); } catch (_) {}
+  const ruta = ext ? '/externos' : '/supervisor-mobile';
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) {
+      sb.auth.stopAutoRefresh();
+      const app = supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: ext ? 'sbs-externos' : 'sbs-supervisor', autoRefreshToken: false, detectSessionInUrl: false } });
+      const { error } = await app.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+      if (!error) {
+        try { localStorage.setItem('svIngreso:' + session.user.id, String(Date.now())); } catch (_) {}   // la app la toma como recién entrada
+        localStorage.removeItem('sbs-centro-control');
+        location.replace(ruta); return;
+      }
+    }
+  } catch (_) {}
+  await sb.auth.signOut({ scope: 'local' }); location.replace(ruta);
 }
 // Pegar el acceso (1-dic, Thomas: "cuando copiás y pegás la contraseña salta contraseña incorrecta"). Lo pegado en la
 // contraseña reemplaza lo que hubiera (el navegador suele dejar puesta la guardada y lo pegado se sumaba al final) y va
@@ -3841,9 +3866,9 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape') cerrarTema
 try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', colorBarra); } catch (_) {}
 colorBarra();
 async function entrar() {
-  // Un supervisor que entra acá va a su app (y entra ahí).
+  // Un supervisor que entra acá va a su app, ya adentro.
   const { data: rol } = await sb.rpc('mi_rol');
-  if (rol === 'supervisor') { await sb.auth.signOut({ scope: 'local' }); location.replace('/supervisor-mobile'); return; }
+  if (rol === 'supervisor') { await pasarALaApp(); return; }
   pantalla('pShows');
   await cargarShows();
 }

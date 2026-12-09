@@ -173,10 +173,25 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).send('Método no permitido'); }
   const secreto = process.env.PRESENTES_CLAVE || '', servicio = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   const t = String((req.query && req.query.t) || ''), quierePdf = String((req.query && req.query.pdf) || '') === '1';
+  // Los links de las carpetas, para el panel (9-dic, Thomas: el de «Informes» del Centro de Control › Acceso Arena era
+  // /informes sin la firma y decía «Link inválido»). La firma la tiene sólo el servidor: se la pide el panel, logueado.
+  if (String((req.query && req.query.vista) || '') === 'link') {
+    const token = String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token || !servicio || !secreto) return res.status(401).json({ error: 'Falta la sesión del panel' });
+    const ru = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: servicio, Authorization: `Bearer ${token}` } });
+    const u = ru.ok ? await ru.json().catch(() => null) : null;
+    if (!u || !/^[0-9a-f-]{36}$/i.test(String(u.id || ''))) return res.status(401).json({ error: 'Sesión inválida o vencida' });
+    const rp = await sb(servicio, `user_profiles?id=eq.${u.id}&select=rol`);
+    const rol = rp.ok && Array.isArray(rp.data) && rp.data[0] ? rp.data[0].rol : null;
+    if (!['admin', 'admin_movistar', 'admin_externos'].includes(rol)) return res.status(403).json({ error: 'Sin permiso' });
+    return res.status(200).json({ informe: linkTodos(secreto, 'informe'), socios: linkTodos(secreto, 'socios') });
+  }
   if (String((req.query && req.query.vista) || '') === 'todos') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     const anterior = process.env.INFORME_CLAVE_ANTERIOR || '';
     const tt = String((req.query && req.query.t) || ''), tipoT = leerTodos(secreto, tt) || (anterior && anterior !== secreto ? leerTodos(anterior, tt) : null);
+    // Sin la firma (/informes pelado, escrito a mano): se dice cuál es el link que sirve.
+    if (!tipoT && !tt) return res.status(404).send(pagina('Falta el link completo', 'A los informes se entra con el link completo: el de «ver todos los informes» del mail del reporte. Si no lo tenés, pedíselo a Show Business Solutions.'));
     if (!tipoT) return res.status(404).send(pagina('Link inválido', 'Este link no es válido. Pedile los informes a Show Business Solutions.'));
     if (!servicio) return res.status(500).send(pagina('No disponible', 'Los informes no están disponibles en este momento. Probá de nuevo en un rato.'));
     const rc = await sb(servicio, 'convocatorias?select=id,nombre,fecha,area,centro_control&centro_control=eq.true&limit=1000');

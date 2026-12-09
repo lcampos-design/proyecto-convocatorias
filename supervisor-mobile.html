@@ -1075,13 +1075,24 @@ function pegarAcceso(ev, idMail, idClave) {
 }
 
 // Salir cierra sólo esta: no la del panel ni la de otros equipos.
+// Pasar la sesión a otra página del sitio y abrirla, ya adentro (9-dic, Thomas: entrar con una cuenta por el link que no
+// era la sacaba y había que escribir todo de nuevo). Cada página guarda la suya aparte; se pasa tal cual y no se cierra,
+// porque cerrarla la anula en el servidor. Si algo falla, como antes: se cierra y la otra página pide entrar.
+async function svPasarSesionA(ruta, storageKey) {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) {
+      sb.auth.stopAutoRefresh();
+      const otra = supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey, autoRefreshToken: false, detectSessionInUrl: false } });
+      const { error } = await otra.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+      if (!error) { svMarcarIngreso(session.user.id); localStorage.removeItem(SV_APP_EXT ? 'sbs-externos' : 'sbs-supervisor'); location.replace(ruta); return; }
+    }
+  } catch (_) {}
+  await sb.auth.signOut({ scope: 'local' }); location.replace(ruta);
+}
 async function svCuentaDeLaOtraApp(esExt) {
-  await sb.auth.signOut({ scope: 'local' }); currentUser = null; currentUserId = null; svZona = null;
-  const url = location.origin + (esExt ? '/externos' : '/supervisor-mobile');
-  const err = document.getElementById('loginErr');
-  err.innerHTML = (esExt ? 'Esta cuenta es de Eventos externos: entrá por ' : 'Esta cuenta es del Movistar Arena: entrá por ') + '<a href="' + url + '" style="color:inherit;font-weight:700">' + url.replace(/^https?:\/\//, '') + '</a>';
-  err.style.display = 'block';
-  showScreen('screenLogin');
+  // La cuenta es de la otra app: a esa, ya adentro.
+  await svPasarSesionA(esExt ? '/externos' : '/supervisor-mobile', esExt ? 'sbs-externos' : 'sbs-supervisor');
 }
 // Cambiar la contraseña propia (3-dic): sólo las cuentas personales (las de zona las comparten varios).
 function svCambiarClave() {
@@ -1125,7 +1136,7 @@ async function loadData() {
     // La gerencia del Arena tiene su propia página. En la app de Externos entra la que tiene el permiso (3-dic, Gonza y Ana,
     // del corporativo: config.gerencia_externos), con todas las funciones: ve los eventos que el panel le asignó.
     const { data: rol } = await sb.rpc('mi_rol');
-    if (rol === 'gerencia' && !SV_APP_EXT) { await sb.auth.signOut({ scope: 'local' }); location.replace('/arena'); return; }
+    if (rol === 'gerencia' && !SV_APP_EXT) { await svPasarSesionA('/arena', 'sbs-centro-control'); return; }
     // ¿Es la cuenta de una zona? (sin cuentas-zona.sql, la función no está: es la de una persona).
     svZona = null;
     try { const { data: z, error: zErr } = await sb.rpc('sup_mi_zona'); if (!zErr && z && SV_ZONAS[z]) svZona = z; } catch (_) {}

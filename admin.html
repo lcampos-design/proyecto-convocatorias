@@ -10815,11 +10815,24 @@ function ccPintarPortada(v) {
 }
 // Un link para abrir o copiar (la app de supervisores, el proyecto 3D, los informes, la app de Externos).
 function ccLinkCard(t, ruta) {
-  const u = location.origin + ruta;
+  const u = /^https?:/.test(ruta) ? ruta : location.origin + ruta;
   return '<div class="cc-link"><div class="cc-link-t">' + e(t) + '</div><a class="cc-link-u" href="' + e(u) + '" target="_blank" rel="noopener">' + e(u.replace(/^https?:\/\//, '')) + '</a>'
     + '<div class="cc-link-b"><a class="btn btn-primary btn-sm" href="' + e(u) + '" target="_blank" rel="noopener">Abrir ↗</a><button class="btn btn-sec btn-sm" onclick="ccCopiarLink(\'' + ruta + '\')">Copiar link</button></div></div>';
 }
-async function ccCopiarLink(ruta) { const u = location.origin + ruta, ok = await copiarAlPortapapeles(u); toast(ok ? 'Link copiado' : 'No se pudo copiar: ' + u); }
+async function ccCopiarLink(ruta) { const u = /^https?:/.test(ruta) ? ruta : location.origin + ruta, ok = await copiarAlPortapapeles(u); toast(ok ? 'Link copiado' : 'No se pudo copiar: ' + u); }
+// Los links de los informes van firmados (9-dic, Thomas: «el de informes dice link inválido»: era /informes sin la firma).
+// La firma la tiene el servidor: se le pide una vez y queda para la sesión. Sin respuesta, se dice y se puede reintentar.
+let ccLinksInformes = null;
+async function ccPintarLinksArena() {
+  const caja = document.getElementById('ccLinksArena'); if (!caja) return;
+  if (ccLinksInformes === false) ccLinksInformes = null;   // falló la vez anterior: se vuelve a pedir
+  const espera = t => '<div class="cc-link"><div class="cc-link-t">' + e(t) + '</div><div class="cc-link-u" style="color:var(--r-muted,#6b6b6b);text-decoration:none">' + (ccLinksInformes === false ? 'No se pudo traer el link. <a href="#" onclick="ccLinksInformes=null;ccPintarLinksArena();return false">Reintentar</a>' : 'Trayendo el link…') + '</div></div>';
+  const pintar = () => { caja.innerHTML = ccLinkCard('Proyecto 3D', '/arena') + (ccLinksInformes ? ccLinkCard('Informes', ccLinksInformes.informe) + ccLinkCard('Informes para socios', ccLinksInformes.socios) : espera('Informes')); };
+  pintar();
+  if (ccLinksInformes) return;
+  try { const r = await fetch('/api/informe?vista=link', { headers: await authHeader() }), j = await r.json().catch(() => ({})); ccLinksInformes = r.ok && j.informe && j.socios ? j : false; } catch (_) { ccLinksInformes = false; }
+  if (document.getElementById('ccLinksArena') === caja) pintar();
+}
 // Lo de antes (las pestañas de áreas de Supervisores): ir a un área.
 function ccArea(v) { ccIr(v === 'externos' ? 'externos' : (ccTabActual === 'supervisores' || ccTabActual === 'plano' || ccTabActual === 'accarena' ? ccTabActual : 'arena')); }
 const CC_VISTAS_ARENA = { shows: 'ccShows', plano: 'ccPlano', supervisores: 'ccAccSup', accarena: 'ccAccArena', resumen: 'ccResumen' };
@@ -10829,7 +10842,7 @@ function ccTab(t) {
   ccTabActual = t;
   Object.entries(CC_VISTAS_ARENA).forEach(([k, id]) => { const s = document.getElementById(id); if (s) s.style.display = t === k ? '' : 'none'; });
   if (t === 'supervisores') { document.getElementById('ccLinkSup').innerHTML = ccLinkCard('App de supervisores', '/supervisor-mobile'); if (currentUserRole === 'admin') renderSupList(); }
-  if (t === 'accarena') { document.getElementById('ccLinksArena').innerHTML = ccLinkCard('Proyecto 3D', '/arena') + ccLinkCard('Informes', '/informes'); renderAccesosGerencia(); }
+  if (t === 'accarena') { ccPintarLinksArena(); renderAccesosGerencia(); }
   if (t === 'plano') { renderCcPlano(); return; }
   if (t === 'resumen') renderCcResumen();
   // Fuera del editor, el tablero muestra el plano guardado (no el borrador).

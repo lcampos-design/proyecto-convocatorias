@@ -101,7 +101,8 @@
     + '.nv-ingreso{display:flex;justify-content:center;margin-top:18px}.nv-ingreso .nv-saludo{font-size:13.5px;gap:10px}'
     // Cada lugar:
     + '#sec-dashboard>.sec-cab>.nv-saludo{margin-left:auto}'                                   // el panel: el Dashboard
-    + '.nv-portada{margin-top:10px}.nv-portada .nv-saludo{background:var(--vidrio,rgba(0,0,0,.25));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);padding:6px 14px 6px 10px}'                                                           // la app y la gerencia: la portada
+    // la app y la gerencia: la portada, sin la caja gris de atrás (9-dic, Thomas: «se ve medio feo con ese cuadrado atrás»)
+    + '.nv-portada{margin-top:10px}.nv-portada .nv-saludo{padding:4px 10px 4px 4px}'
     + '.page-header{flex-wrap:wrap}.page-header>.nv-fila{flex:0 0 100%;display:flex;justify-content:center;margin-top:2px}'   // las públicas
     + '.page-header .nv-saludo{font-size:12px;color:#E5E7EB}'
     + '.hoja>.cab>.nv-saludo{margin-left:auto}'                                                 // la lista de informes
