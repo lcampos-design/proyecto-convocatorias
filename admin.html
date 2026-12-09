@@ -20288,6 +20288,8 @@ function dispGeneralesPara(c, parte) {
   if (parte === undefined) parte = dispParte(c);
   const manual = dispVinculadas(c).map(id => convs.find(g => g.id === id)).filter(Boolean);
   if (esGeneral(c)) return manual;
+  // Servicio fijo: las vinculadas a su carpeta van primero (9-dic: la de abonos del Colón).
+  if (esFijo(c.area)) { const dl = fijoDispos(normArea(c.area)).filter(g => g.id !== c.id); if (dl.length) manual.unshift(...dl.filter(g => !manual.includes(g))); }
   // Elegida a mano en el evento ("Dispo: …"): sólo esa (más las que se sumaron en la Disponibilidad).
   const eleg = esEventoExt(c) ? dispoElegidaDe(c, parte) : null;
   if (eleg) return [eleg].concat(manual.filter(g => g.id !== eleg.id));
@@ -20370,13 +20372,24 @@ async function openDispAdmin(fuenteId) {
   showM('mDispAdmin');
   const gens = dispGeneralesPara(c);
   await cargarConteosDisp([c.id].concat(gens.map(g => g.id)));
+  // La que se eligió la última vez en «Respuestas de» queda elegida (9-dic, Thomas: «después se borra la que seleccioné»);
+  // sin elección, en un servicio fijo la vinculada a su carpeta, y si no, la primera con anotados.
+  const rec = dispFuenteRecordada(c.id), fijas = esFijo(c.area) ? fijoDisposDelMes(c).concat(fijoDispos(normArea(c.area))) : [];
   if (fuenteId) dispFuenteId = fuenteId !== c.id ? fuenteId : null;
+  else if (rec === c.id) dispFuenteId = null;
+  else if (rec && gens.some(g => g.id === rec)) dispFuenteId = rec;
+  else if (fijas.length && gens.some(g => g.id === fijas[0].id)) dispFuenteId = fijas[0].id;
   else if (!(dispConteos.get(c.id) > 0)) { const g = gens.find(x => dispConteos.get(x.id) > 0); if (g) dispFuenteId = g.id; }
   await dispCargarFilas();
   renderDispBody();
 }
+// La disponibilidad que se miró la última vez en cada convocatoria (queda en este navegador).
+function dispFuentesGuardadas() { try { const m = JSON.parse(localStorage.getItem('disp-fuente') || '{}'); return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {}; } catch (_) { return {}; } }
+function dispFuenteRecordada(convId) { return dispFuentesGuardadas()[convId] || null; }
+function dispRecordarFuente(convId, id) { try { const m = dispFuentesGuardadas(); m[convId] = id; localStorage.setItem('disp-fuente', JSON.stringify(m)); } catch (_) {} }
 async function dispVerFuente(id) {
   dispFuenteId = id === currentConvId ? null : id; dispSel = new Set();
+  if (currentConvId) dispRecordarFuente(currentConvId, id);
   document.getElementById('dispBody').innerHTML = '<div class="empty">Cargando…</div>';
   await dispCargarFilas(); renderDispBody();
 }
