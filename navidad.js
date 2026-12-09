@@ -103,7 +103,12 @@
     + '#sec-dashboard>.sec-cab>.nv-saludo{margin-left:auto}'                                   // el panel: el Dashboard
     // la app y la gerencia: la portada, sin la caja gris de atrás (9-dic, Thomas: «se ve medio feo con ese cuadrado atrás»)
     + '.nv-portada{margin-top:10px}.nv-portada .nv-saludo{padding:4px 10px 4px 4px}'
-    + '.page-header{flex-wrap:wrap}.page-header>.nv-fila{flex:0 0 100%;display:flex;justify-content:center;margin-top:2px}'   // las públicas
+    // las públicas: a la derecha, en el mismo renglón que el título (9-dic, Thomas: «evitar que estén en dos renglones»);
+    // en las de título alto, arriba a la derecha
+    + '.page-header>.nv-fila{position:absolute;right:14px;top:50%;transform:translateY(-50%);display:flex;z-index:1}'
+    + '.page-header>.nv-fila.nv-arr{top:10px;transform:none}'
+    + '.page-header.nv-izq{justify-content:flex-start}.page-header.nv-baja{padding-top:50px}'
+    + '.nv-fila.nv-corto .nv-lar{display:none}.nv-fila.nv-solo .nv-txt{display:none}.nv-fila.nv-solo .nv-saludo{padding:4px 6px}'
     + '.page-header .nv-saludo{font-size:12px;color:#E5E7EB}'
     + '.hoja>.cab>.nv-saludo{margin-left:auto}'                                                 // la lista de informes
     + '.top .cab{flex-wrap:wrap}.top .cab>.nv-saludo{margin-left:auto;margin-right:14px}'      // vacaciones
@@ -116,7 +121,9 @@
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'nv-saludo' + (claro ? ' nv-claro' : '');
     b.setAttribute('data-html2canvas-ignore', '');
-    b.innerHTML = estrellaSVG('c1', 11) + arbolSVG(claro ? 20 : 22) + '<span class="nv-txt">' + TEXTO + '</span>' + estrellaSVG('c2', 12) + estrellaSVG('c3', 9);
+    // «SBS te desea» aparte, para poder dejar sólo «Felices fiestas» cuando no entra (los celulares).
+    b.innerHTML = estrellaSVG('c1', 11) + arbolSVG(claro ? 20 : 22) + '<span class="nv-txt"><span class="nv-lar"><b>SBS</b> TE DESEA </span><b>FELICES FIESTAS</b></span>' + estrellaSVG('c2', 12) + estrellaSVG('c3', 9);
+    b.setAttribute('aria-label', 'SBS te desea felices fiestas');
     b.title = guardado() ? 'Volver a la nieve' : 'Pausar la nieve';
     b.addEventListener('click', function () {
       var sin = !raiz.classList.contains('nv-sin-nieve');
@@ -148,6 +155,35 @@
     // La lista de informes (/informes, /socios): en la cabecera, como en cada informe (que ya lo trae quieto).
     var inf = document.querySelector('.hoja>.cab');
     if (inf && !inf.querySelector('.nv-saludo,.nv-inf')) inf.appendChild(saludo());
+    ajustar();
+  }
+
+  // Las públicas: si el saludo choca con el logo o el título (un celular), primero el título se corre a la izquierda,
+  // después queda «Felices fiestas» y, si tampoco entra, sólo el arbolito (en las de título alto, el título baja).
+  function caja(el) {
+    if (el.tagName === 'IMG') return el.getBoundingClientRect();
+    var r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect();
+  }
+  function choca(h, f) {
+    var a = f.getBoundingClientRect(), hay = false;
+    Array.prototype.forEach.call(h.children, function (el) {
+      if (hay || el === f) return;
+      var b = caja(el);
+      if (b.width && b.left < a.right + 10 && b.right + 10 > a.left && b.top < a.bottom && b.bottom > a.top) hay = true;
+    });
+    return hay;
+  }
+  function ajustar() {
+    document.querySelectorAll('.page-header').forEach(function (h) {
+      var f = h.querySelector('.nv-fila'); if (!f) return;
+      var fino = !!h.querySelector('.page-logo');
+      f.classList.toggle('nv-arr', !fino);
+      h.classList.remove('nv-izq', 'nv-baja'); f.classList.remove('nv-corto', 'nv-solo');
+      if (!choca(h, f)) return;
+      if (fino) { h.classList.add('nv-izq'); if (!choca(h, f)) return; }
+      f.classList.add('nv-corto'); if (!choca(h, f)) return;
+      if (fino) f.classList.add('nv-solo'); else h.classList.add('nv-baja');
+    });
   }
 
   function nieve() {
@@ -180,6 +216,8 @@
     mo.observe(document.body, { childList: true, subtree: true });
     var lw = document.getElementById('loginWrap');
     if (lw) mo.observe(lw, { attributes: true, attributeFilter: ['style', 'class'] });
+    w.addEventListener('resize', ajustar);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustar);   // con Poppins cambia el ancho
   }
   if (document.body) arrancar(); else document.addEventListener('DOMContentLoaded', arrancar);
 })(typeof window !== 'undefined' ? window : this);
