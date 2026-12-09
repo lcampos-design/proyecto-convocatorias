@@ -6309,6 +6309,9 @@ function nomEvReparto(c, p) {
   const r = { entran: [], ya: 0, out: 0, no: 0 };
   nomEvIds.map(id => people.find(x => x.id === id)).filter(Boolean).forEach(per => { if (ya.has(per.id)) r.ya++; else if (per.out_flag) r.out++; else if (rech(per)) r.no++; else r.entran.push(per); });
   r.libres = Math.max(0, (Number(p.cupos) || 0) - posts.filter(x => x.convId === c.id && x.puestoId === p.id && x.estado !== 'rechazado').length);
+  // 9-dic (Thomas: «si alguien está en un evento, que te avise; desde nómina no me doy cuenta»): quiénes ya están en otro
+  // evento o puesto esos días, a la vista antes de sumar.
+  r.chocan = r.entran.map(per => ({ per, chs: choquesDeFecha(per, c, p) })).filter(z => z.chs.length);
   return r;
 }
 function nomEvPintar(soloResumen) {
@@ -6319,7 +6322,8 @@ function nomEvPintar(soloResumen) {
   const r = nomEvReparto(c, p), n = Math.min(r.entran.length, r.libres), plural = k => k === 1 ? ' persona' : ' personas';
   document.getElementById('neResumen').innerHTML = '<b>' + nomEvIds.length + '</b> ' + (nomEvIds.length === 1 ? 'seleccionada' : 'seleccionadas')
     + (r.ya ? ' · ' + r.ya + (r.ya === 1 ? ' ya está' : ' ya están') + ' en ese puesto' : '') + (r.out ? ' · ' + r.out + ' con OUT' : '') + (r.no ? ' · ' + r.no + (r.no === 1 ? ' dijo' : ' dijeron') + ' que no a este evento' : '')
-    + '<br>' + (!r.entran.length ? 'No queda nadie para sumar.' : !r.libres ? 'El puesto está completo: subí el cupo para sumar.' : r.entran.length > r.libres ? 'El puesto tiene ' + r.libres + (r.libres === 1 ? ' lugar libre' : ' lugares libres') + ': entran las primeras ' + r.libres + ' de ' + r.entran.length + '. Para que entren todas, subí el cupo antes.' : 'Se ' + (n === 1 ? 'suma' : 'suman') + ' <b>' + n + '</b>' + plural(n) + '.')
+    + '<br>' + (!r.entran.length ? 'No queda nadie para sumar.' : !r.libres ? 'El puesto está completo: subí el cupo para sumar.' : r.entran.length > r.libres ? 'El puesto tiene ' + r.libres + (r.libres === 1 ? ' lugar libre' : ' lugares libres') + ': entran las primeras ' + r.libres + ' de ' + r.entran.length + '. Para que entren todas, subí el cupo antes.' : 'Para sumar: <b>' + n + '</b>' + plural(n) + (r.chocan.length ? ', ' + r.chocan.length + ' con días ocupados (abajo).' : '.'))
+    + (r.chocan.length ? '<div style="margin:10px 0 4px;padding:10px 12px;border:1px solid #fed7aa;background:#fff7ed;border-radius:10px;color:#7c2d12;max-height:190px;overflow:auto"><b>' + r.chocan.length + (r.chocan.length === 1 ? ' ya está' : ' ya están') + ' en otro evento o puesto esos días</b>' + r.chocan.map(z => '<div style="margin-top:4px">' + eN(z.per.nombre) + ': ' + e(choqueTxt(z.chs)) + '</div>').join('') + '<div style="margin-top:6px;color:#9a3412">Al sumar te pregunta: quien tiene algún día libre puede entrar sólo en esos días; quien no, queda afuera.</div></div>' : (r.entran.length ? '<br><span style="color:#065f46">Ninguna está en otro evento esos días.</span>' : ''))
     + '<br><span style="color:#6b7280">Quedan en la lista del puesto como pendientes. No se les manda ningún mail: sale cuando lo mandes desde el evento.</span>';
   const b = document.getElementById('neBtn'); b.disabled = !n; b.textContent = n ? 'Sumar ' + n + plural(n) : 'Sumar';
 }
