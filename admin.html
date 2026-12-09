@@ -2992,7 +2992,7 @@ tr:hover td{background:#f9f9fb}
 <div class="modal-bg" id="mPicker" style="display:none" onclick="bgClose('mPicker',event)">
   <div class="modal">
     <div class="modal-title"><span>Agregar personas</span><button class="mclose" onclick="closeM('mPicker')">✕</button></div>
-    <input type="text" class="picker-srch" id="pickerSrch" placeholder="Buscar por nombre..." oninput="renderPicker()">
+    <input type="text" class="picker-srch" id="pickerSrch" placeholder="Buscar por nombre, apellido, CUIL o teléfono…" oninput="renderPicker()">
     <div style="margin-bottom:8px">
       <select class="filt" id="pickerAreaF" onchange="renderPicker()" style="font-size:12px;padding:5px 8px"><option value="">Todas las áreas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select>
       <select class="filt" id="pickerStF" onchange="renderPicker()" style="font-size:12px;padding:5px 8px;margin-left:6px"><option value="">Todos los estados</option><option value="pendiente">Pendiente</option><option value="contactado">Contactado</option><option value="confirmado">Confirmado</option></select>
@@ -3012,7 +3012,7 @@ tr:hover td{background:#f9f9fb}
   <div class="modal modal-xl">
     <div class="modal-title"><span id="masTitulo">Agregar personas al puesto</span><button class="mclose" onclick="closeM('mMasiva')">✕</button></div>
     <div class="tge-filtros">
-      <input type="text" class="srch" id="masNomF" placeholder="Buscar por nombre…" oninput="masBuscar()" style="flex:1;min-width:180px">
+      <input type="text" class="srch" id="masNomF" placeholder="Buscar por nombre, apellido, CUIL o teléfono…" oninput="masBuscar()" style="flex:1;min-width:180px">
       <select class="filt" id="masAreaF"><option value="">Área: todas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select>
       <select class="filt" id="masStF"><option value="">Estado: todos</option><option value="pendiente">Pendiente</option><option value="contactado">Contactado</option><option value="confirmado">Confirmado</option></select>
       <select class="filt" id="masOrden"><option value="dispo">Primero los que marcaron dispo</option><option value="fb">Mejor feedback primero</option><option value="shows">Más shows primero</option><option value="nombre">Por nombre</option></select>
@@ -5199,7 +5199,8 @@ function nomRefresh() { llenarBulkProbar(); nomApply(); nomStats(); nomTabCounts
 const nomPelar = v => String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9@._ ]+/g, ' ');
 function nomCoincide(p, q) {
   const qd = q.replace(/\D/g, '');
-  if (qd.length >= 3 && (normDoc(p.cuit).includes(qd) || String(p.tel || '').replace(/\D/g, '').includes(qd))) return true;
+  // El teléfono: el de la ficha o, si no tiene, el de la inscripción (9-dic, Thomas: buscar también por teléfono al agregar).
+  if (qd.length >= 3 && (normDoc(p.cuit).includes(qd) || String(p.tel || (solicitudDe(p) || {}).tel || '').replace(/\D/g, '').includes(qd))) return true;
   const nombre = nomPelar(p.nombre) + ' ' + nomPelar(p.email);
   const palabras = nomPelar(q).split(/\s+/).filter(Boolean);
   return palabras.length > 0 && palabras.every(w => nombre.includes(w));
@@ -15614,7 +15615,7 @@ function renderPicker() {
   // 24-nov: los que están "a probar" en el rol de este puesto, primero y marcados (y con el filtro, sólo ellos).
   const puestoNom = (((convs.find(x => x.id === currentConvId) || {}).puestos || []).find(x => x.id === currentPuestoId) || {}).nombre || '';
   const probarAca = p => aProbarEnPuesto(p, puestoNom, (convs.find(x => x.id === currentConvId) || {}).area).length > 0;
-  const avail = people.filter(p => { if (alreadyIn.has(p.id)) return false; if (af && p.area !== af) return false; if (sf && p.estado !== sf) return false; if (tgf === '_probar' ? !probarAca(p) : tgf && !(p.etiquetas || []).includes(tgf)) return false; if (q && !p.nombre.toLowerCase().includes(q)) return false; return true; })
+  const avail = people.filter(p => { if (alreadyIn.has(p.id)) return false; if (af && p.area !== af) return false; if (sf && p.estado !== sf) return false; if (tgf === '_probar' ? !probarAca(p) : tgf && !(p.etiquetas || []).includes(tgf)) return false; if (q && !nomCoincide(p, q)) return false; return true; })
     .sort((a, b) => (probarAca(b) ? 1 : 0) - (probarAca(a) ? 1 : 0)).slice(0, 100);
   // Las inscripciones sin aprobar se identifican con "sol:" adelante, para no
   // confundirlas con los id de la nómina.
@@ -15921,7 +15922,7 @@ function masivaFiltrados() {
     if (alreadyIn.has(x.id) || x.out_flag) return false;
     if (af && x.area !== af) return false;
     if (sf && x.estado !== sf) return false;
-    if (q && !x.nombre.toLowerCase().includes(q)) return false;
+    if (q && !nomCoincide(x, q)) return false;   // 9-dic (Thomas): también CUIL, nombre y apellido en cualquier orden, teléfono
     if (/^[123]$/.test(semF) && String(masParte ? masSemDe(x.id) : semDe(x)) !== semF) return false;
     if (fbDe) { const r = fbDe.get(x.id); if (semF === 'con' && !r) return false; if (semF === 'sin' && r) return false; if (semF === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
     if (intF && !puestosDeSol(puestoDePersona(x)).includes(intF)) return false;
@@ -21944,7 +21945,7 @@ function cfToggleAgregar() { cfAbiertoAgregar = !cfAbiertoAgregar; cfBusca = '';
 function cfAgregarHTML(c) {
   const puestos = c.puestos || [];
   if (!puestos.some(p => p.id === cfPuesto)) cfPuesto = (puestos[0] || {}).id || '_nuevo';
-  return '<div class="cf-agregar"><div class="cf-agregar-f"><input type="text" class="srch" id="cfBusca" placeholder="Buscar en la nómina por nombre o CUIL…" value="' + e(cfBusca) + '" oninput="cfBuscar(this)">'
+  return '<div class="cf-agregar"><div class="cf-agregar-f"><input type="text" class="srch" id="cfBusca" placeholder="Buscar por nombre, apellido, CUIL o teléfono…" value="' + e(cfBusca) + '" oninput="cfBuscar(this)">'
     + '<select class="filt" id="cfPuestoSel" onchange="cfPuesto=this.value" aria-label="Puesto">' + puestos.map(p => '<option value="' + e(p.id) + '"' + (p.id === cfPuesto ? ' selected' : '') + '>' + e(p.nombre) + '</option>').join('') + '<option value="_nuevo"' + (cfPuesto === '_nuevo' ? ' selected' : '') + '>Puesto nuevo…</option></select></div>'
     + '<div class="cf-res" id="cfRes">' + cfResultadosHTML(c) + '</div></div>';
 }
@@ -21962,7 +21963,7 @@ function cfResultadosHTML(c) {
         + (x.per ? '<div class="cf-res-b"><button class="btn btn-sec btn-xs" onclick="cfAgregar(\'' + x.per.id + '\')">Agregar</button><button class="btn btn-primary btn-xs" onclick="cfAgregar(\'' + x.per.id + '\', true)" title="Con los días que marcó, sin mail">Con sus días</button></div>' : '<span class="cf-sin-nom">No está en la nómina</span>') + '</div>';
     }).join('') + (l.length > 80 ? '<div class="cc-vacio">Y ' + (l.length - 80) + ' más: buscalos por nombre.</div>' : '');
   }
-  const l = people.filter(p => !ya.has(p.id) && (dig.length >= 4 ? String(p.cuit || '').replace(/\D/g, '').includes(dig) : hiNorm(p.nombre).includes(q))).slice(0, 8);
+  const l = people.filter(p => !ya.has(p.id) && nomCoincide(p, cfBusca)).slice(0, 8);
   if (!l.length) return '<div class="cc-vacio">Nadie con ese nombre en la nómina.</div>';
   return l.map(p => { const dx = cfDispDe(p), nd = dx ? dx.dias.size : 0; return '<div class="cc-fila"><div class="cc-fila-n">' + eN(p.nombre || '') + '<span>' + e(tgCuil(p.cuit || '')) + (nd ? ' · marcó ' + nd + (nd === 1 ? ' día' : ' días') : '') + '</span></div><div class="cf-res-b"><button class="btn btn-sec btn-xs" onclick="cfAgregar(\'' + p.id + '\')">Agregar</button>' + (nd ? '<button class="btn btn-primary btn-xs" onclick="cfAgregar(\'' + p.id + '\', true)" title="Con los días que marcó, sin mail">Con sus días</button>' : '') + '</div></div>'; }).join('');
 }
