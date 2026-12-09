@@ -758,6 +758,30 @@ thead .cf-per{z-index:3;font-size:11px!important;letter-spacing:.04em;text-trans
 .cf-pie{background:#FAFAFA;font-weight:700;color:var(--r-ink);height:34px;position:sticky;bottom:0}
 td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;color:var(--r-muted)}
 .cf-ayuda{font-size:12px;color:var(--r-faint);margin-top:8px}
+/* La disponibilidad vinculada (9-dic): en verde claro, lo que marcó cada uno. */
+.cf-c.pd,.cf-c.pd.fin{background:#E8F7EE}
+.cf-c.pd:hover{background:#D7F0E1}
+.cf-m-d.pd,.cf-m-d.pd.fin{background:#E8F7EE;border-color:#BBE5CB}
+.cf-pie-pd{color:#15803D!important;font-weight:600}
+td.cf-per.cf-pie.cf-pie-pd{color:#15803D!important}
+.cf-dispo{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;font-size:12.5px;color:var(--r-muted);background:#FAFAFA;border:1px solid var(--mac-linea);border-radius:10px;padding:8px 12px;margin:0 0 12px}
+.cf-dispo-t{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--r-muted)}
+.cf-dispo-v b{color:var(--r-ink);font-weight:600}
+.cf-dispo .fd-sel{margin-left:auto}
+.cf-ley-pd{display:inline-flex;align-items:center;gap:5px;margin-left:auto}
+.cf-ley-pd i{width:12px;height:12px;border-radius:4px;display:inline-block;background:#E8F7EE;border:1px solid #BBE5CB}
+.cf-res-t{font-size:12px;font-weight:600;color:var(--r-muted);margin:0 0 6px}
+.cf-res-b{display:flex;gap:6px;flex-shrink:0}
+.cf-sin-nom{font-size:11.5px;color:var(--r-faint);flex-shrink:0}
+.fd-bar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;background:#fff;border:1px solid var(--mac-linea);border-radius:12px;padding:10px 14px;margin:0 0 14px}
+.fd-t{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--r-muted)}
+.fd-chip{display:inline-flex;align-items:center;gap:8px;background:#F4F4F5;border:1px solid var(--r-line);border-radius:999px;padding:3px 4px 3px 12px;font-size:12.5px;max-width:100%}
+.fd-chip-n{font-weight:600;color:var(--r-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fd-chip-d{color:var(--r-muted);white-space:nowrap}
+.fd-x{border:0;background:none;cursor:pointer;color:#9CA3AF;width:24px;height:24px;border-radius:50%;font-size:12px;flex-shrink:0}
+.fd-x:hover{background:#E4E4E7;color:#111}
+.fd-vacio{font-size:12.5px;color:var(--r-muted)}
+.fd-sel{margin-left:auto;font-size:12.5px;max-width:340px}
 .cf-modal{max-width:460px;--cf-azul:#1B3A6B;--cf-durazno:#FBE6C9;--cf-durazno-t:#7A4A12}
 .cf-m-cab{display:flex;align-items:flex-start;gap:12px;margin:0 0 6px}
 .cf-m-cab>div{flex:1;min-width:0}
@@ -2317,6 +2341,7 @@ tr:hover td{background:#f9f9fb}
       </select>
       <label class="cv-ocultar" title="Esconde los eventos cuya última fecha ya pasó (no los borra ni los archiva)"><input type="checkbox" class="cb" id="cvOcultarFin" onchange="elegirOcultarFin(this.checked)"> Ocultar finalizados</label>
     </div>
+    <div id="cvFijoDisp"></div>
     <div id="cvCards"></div>
   </div>
   <div id="cv-detail" style="display:none">
@@ -4735,6 +4760,8 @@ async function loadAll() {
   dispoEnvios = (deCfg && deCfg.value && typeof deCfg.value === 'object' && !Array.isArray(deCfg.value)) ? deCfg.value : {};
   const drCfg = (cfgData || []).find(c => c.key === 'dispo_reparto');
   if (drCfg && drCfg.value && typeof drCfg.value === 'object' && !Array.isArray(drCfg.value)) dispoReparto = { roles: drCfg.value.roles && typeof drCfg.value.roles === 'object' ? drCfg.value.roles : {}, nunca: drCfg.value.nunca || 'ambas' };
+  const dfCfg = (cfgData || []).find(c => c.key === 'dispo_fijos');
+  dispoFijos = (dfCfg && dfCfg.value && typeof dfCfg.value === 'object' && !Array.isArray(dfCfg.value)) ? dfCfg.value : {};
   const sfCfg = (cfgData || []).find(c => c.key === 'servicios_fijos');
   fijosAplicar(sfCfg && Array.isArray(sfCfg.value) ? sfCfg.value : []); fijosPintarForm();
   const sdCfg = (cfgData || []).find(c => c.key === 'showdays');
@@ -7647,12 +7674,14 @@ function renderCvList() {
   const fijoNom = (SERVICIOS_FIJOS.find(([k]) => k === cvFijo) || [])[1];
   document.getElementById('cvRuta').innerHTML = cvArea !== 'fijos' ? 'Convocatorias'
     : '<span>Convocatorias</span><span class="cc-sep">›</span>' + (fijoNom ? '<button type="button" class="cc-miga" onclick="elegirFijoConv(\'\')">Servicios fijos</button><span class="cc-sep">›</span><span>' + e(fijoNom) + '</span>' : '<span>Servicios fijos</span>');
-  const filtered = base.filter(c => enAreaConv(c, cvArea === 'fijos' && cvFijo ? cvFijo : cvArea));
+  // En Disponibilidades de un servicio fijo, también las que tiene vinculadas (9-dic), aunque sean de otra área.
+  const filtered = base.filter(c => enAreaConv(c, cvArea === 'fijos' && cvFijo ? cvFijo : cvArea) || (cvArea === 'fijos' && cvFijo && cvVista === 'disps' && (dispoFijos[cvFijo] || []).includes(c.id)));
+  const fdBar = document.getElementById('cvFijoDisp'); if (fdBar) fdBar.innerHTML = cvArea === 'fijos' && cvFijo && !q ? fijoDispBarHTML(cvFijo) : '';
   const cont = document.getElementById('cvCards');
   // Servicios fijos sin uno elegido (y sin búsqueda): las tres carpetas, con cuántas tiene cada una.
   if (cvArea === 'fijos' && !cvFijo && !q) {
     cont.innerHTML = '<div class="cc-portada" style="padding:20px 24px"><div class="cc-tiles fn-tiles">' + SERVICIOS_FIJOS.map(([k, nombre]) => {
-      const n = base.filter(c => enAreaConv(c, k)).length;
+      const n = base.filter(c => enAreaConv(c, k) || (cvVista === 'disps' && (dispoFijos[k] || []).includes(c.id))).length;
       return carpetaHTML(n, nombre, cvVista === 'disps' ? (n === 1 ? 'disponibilidad' : 'disponibilidades') : (n === 1 ? 'convocatoria' : 'convocatorias'), 'a-ex', "elegirFijoConv('" + k + "')");
     }).join('') + '<button type="button" class="cc-tile fn-nuevo" onclick="fnAbrir()" title="Un teatro o lugar nuevo, con su carpeta y sus meses"><span class="fn-mas">+</span><span class="fn-nuevo-t">Agregar servicio fijo</span><span class="cc-tile-x">Un teatro o un lugar nuevo</span></button></div></div>';
     return;
@@ -7695,7 +7724,7 @@ async function cvPasarAEvento(id) {
 }
 function cvDispFila(g) {
   const n = dispConteos.has(g.id) ? dispConteos.get(g.id) : null;
-  return '<div class="disps-fila"><div class="disps-main"><div class="disps-n">' + e(g.nombre) + '</div><div class="disps-d">' + e([resumenFechasTexto(g.fecha), areaLargo(g.area)].filter(Boolean).join(' · ')) + '</div></div>'
+  return '<div class="disps-fila"><div class="disps-main"><div class="disps-n">' + e(g.nombre) + '</div><div class="disps-d">' + e([resumenFechasTexto(g.fecha), areaLargo(g.area)].concat(Object.keys(dispoFijos).filter(a => (dispoFijos[a] || []).includes(g.id)).map(a => 'vinculada a ' + areaLargo(a))).filter(Boolean).join(' · ')) + '</div></div>'
     + '<span class="disp-estado ' + (g.disp_abierta ? 'abierta' : 'cerrada') + '">' + (g.disp_abierta ? 'Abierta' : 'Cerrada') + '</span>'
     + '<span class="disps-cuenta">' + (n == null ? '…' : n + (n === 1 ? ' anotado' : ' anotados')) + '</span>'
     + (!/disponibilidad/i.test(g.nombre || '') ? '<button class="btn btn-sec btn-sm" onclick="cvPasarAEvento(\'' + g.id + '\')" title="No es una disponibilidad: pasarla a Shows y eventos">Es un evento</button>' : '')
@@ -21786,11 +21815,88 @@ function cfGente(c) { return posts.filter(x => x.convId === c.id && x.estado !==
 function cfEstado(x, c, dia) { const t = cfTurnoDe(c, dia); return t ? asignacionesDe(x)[t.id] || '' : ''; }
 function cfVa(x, c, dia) { const s = cfEstado(x, c, dia); return !!s && s !== 'rechazado'; }
 function cfDiasDe(x, c) { return cfDias(c).filter(d => cfVa(x, c, d)).length; }
+// ── LA DISPONIBILIDAD DE UN SERVICIO FIJO (9-dic, Thomas: «en Servicios fijos, ej. Colón, Mercedes ya creó la
+// disponibilidad de abonos: habría que poder vincularla») ──
+// Se vincula al servicio (config.dispo_fijos {área: [ids]}) y cada mes usa las que tienen días en común con él: en el
+// calendario se ve quién marcó cada día, «+ Agregar persona» los muestra primero (con o sin sus días) y abajo, cuántos
+// pueden cada día. La gente sigue anotándose en el link de siempre de esa disponibilidad.
+let dispoFijos = {}, cfDisp = null;
+function fijoDispos(area) { return (Array.isArray(dispoFijos[area]) ? dispoFijos[area] : []).map(id => convs.find(g => g.id === id)).filter(Boolean); }
+function fijoDisposDelMes(c) { const dias = new Set(cfDias(c)); return fijoDispos(normArea(c.area)).filter(g => slotsDe(g).some(x => dias.has(x.fecha))); }
+// Las que se pueden vincular: las generales sin archivar que no terminaron hace más de un mes; las más nuevas primero.
+function fijoDispElegibles(area) {
+  const ya = new Set(dispoFijos[area] || []), ult = g => { const l = slotsDe(g); return (l[l.length - 1] || {}).fecha || ''; };
+  const d = new Date(); d.setMonth(d.getMonth() - 1); const desde = isoDe(d);
+  return convs.filter(g => esGeneral(g) && !g.archivada && !ya.has(g.id) && ult(g) >= desde).sort((a, b) => ult(b).localeCompare(ult(a)));
+}
+function fijoDispSelectHTML(area) {
+  const op = fijoDispElegibles(area); if (!op.length) return '';
+  return '<select class="filt fd-sel" onchange="fijoVincular(\'' + e(area) + '\', this.value)" aria-label="Vincular una disponibilidad"><option value="">+ Vincular una disponibilidad…</option>'
+    + op.map(g => '<option value="' + e(g.id) + '">' + e(g.nombre) + '</option>').join('') + '</select>';
+}
+function fijoDispBarHTML(area) {
+  const l = fijoDispos(area);
+  const chips = l.map(g => '<span class="fd-chip"><span class="fd-chip-n">' + e(g.nombre) + '</span><span class="fd-chip-d">' + e([resumenFechasTexto(g.fecha), g.disp_abierta ? 'abierta' : 'cerrada'].filter(Boolean).join(' · ')) + '</span><button type="button" class="fd-x" onclick="fijoDesvincular(\'' + e(area) + '\',\'' + e(g.id) + '\')" title="Dejar de usarla en ' + e(areaLargo(area)) + '" aria-label="Dejar de usarla">✕</button></span>').join('');
+  return '<div class="fd-bar"><span class="fd-t">Disponibilidad</span>' + (chips || '<span class="fd-vacio">Ninguna vinculada. Con una vinculada, en el calendario de cada mes se ve quién marcó cada día.</span>') + fijoDispSelectHTML(area) + '</div>';
+}
+async function fijoDispGuardar(area, ids) {
+  const { data, error } = await sb.from('config').select('value').eq('key', 'dispo_fijos').maybeSingle(); if (error) throw error;
+  const base = Object.assign({}, (data && data.value && typeof data.value === 'object' && !Array.isArray(data.value)) ? data.value : {});
+  if (ids.length) base[area] = ids; else delete base[area];
+  const r = await sb.from('config').upsert({ key: 'dispo_fijos', value: base, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error;
+  dispoFijos = base;
+}
+function fijoRepintar() { cfDisp = null; try { renderCvList(); } catch (_) {} try { renderCalFijo(); if (cfPersona) cfPintarPersona(); } catch (_) {} }
+async function fijoVincular(area, id) {
+  const g = convs.find(x => x.id === id); if (!g) return;
+  try { await fijoDispGuardar(area, [...new Set((dispoFijos[area] || []).concat([id]))]); } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); fijoRepintar(); return; }
+  toast('✓ ' + areaLargo(area) + ' usa «' + g.nombre + '»'); fijoRepintar();
+}
+async function fijoDesvincular(area, id) {
+  const g = convs.find(x => x.id === id);
+  if (!confirm('¿Dejar de usar «' + ((g && g.nombre) || 'esa disponibilidad') + '» en ' + areaLargo(area) + '? La gente sigue anotada ahí.')) return;
+  try { await fijoDispGuardar(area, (dispoFijos[area] || []).filter(x => x !== id)); } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); return; }
+  fijoRepintar();
+}
+const cfDispClave = c => c.id + '|' + fijoDisposDelMes(c).map(g => g.id).join(',');
+// Las respuestas de las vinculadas, por persona (doc): qué días de este mes marcó y en qué turnos.
+async function cfDispCargar(c) {
+  const clave = cfDispClave(c), gs = fijoDisposDelMes(c);
+  cfDisp = { clave, cargando: !!gs.length, porDoc: new Map(), gs };
+  if (!gs.length) return;
+  const dias = new Set(cfDias(c)), slot = new Map(), esDia = v => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v);
+  gs.forEach(g => slotsDe(g).forEach(x => slot.set(x.id, { fecha: x.fecha, rot: [x.nombre || x.franja, x.horario].filter(Boolean).join(' ') })));
+  let filas = [];
+  try { const { data, error } = await sb.from('disponibilidad').select('cuit,nombre,fechas').in('conv_id', gs.map(g => g.id)); if (!error) filas = data || []; } catch (_) {}
+  if (!cfDisp || cfDisp.clave !== clave) return;
+  filas.forEach(r => {
+    const doc = docNucleo(r.cuit || ''); if (!doc) return;
+    const x = cfDisp.porDoc.get(doc) || { doc, cuit: r.cuit, nombre: r.nombre || '', per: personaPorDoc(doc), dias: new Map() };
+    (Array.isArray(r.fechas) ? r.fechas : []).forEach(id => {
+      const t = slot.get(id) || (esDia(id) ? { fecha: id, rot: '' } : null); if (!t || !dias.has(t.fecha)) return;
+      const l = x.dias.get(t.fecha) || []; if (t.rot && !l.includes(t.rot)) l.push(t.rot); x.dias.set(t.fecha, l);
+    });
+    if (x.dias.size) cfDisp.porDoc.set(doc, x);
+  });
+  cfDisp.cargando = false;
+  if (currentConvId === c.id) { renderCalFijo(); if (cfPersona) cfPintarPersona(); }
+}
+function cfDispDe(per) { return cfDisp && per ? cfDisp.porDoc.get(docNucleo(per.cuit || '')) || null : null; }
+function cfDispDePost(x) { return cfDispDe(personaPorId(x.personaId) || { cuit: x.cuit }); }
+// Lo que marcó para ese día (la lista de turnos, quizás vacía) o null si no lo marcó.
+function cfPuede(x, d) { const dx = cfDispDePost(x); return dx ? dx.dias.get(d) || null : null; }
+function cfDispLineaHTML(c) {
+  const area = normArea(c.area), gs = fijoDisposDelMes(c);
+  if (!gs.length) return '<div class="cf-dispo"><span class="cf-dispo-t">Disponibilidad</span><span class="cf-dispo-v">' + (fijoDispos(area).length ? 'Las vinculadas a ' + e(areaLargo(area)) + ' no tienen días de este mes.' : 'Ninguna vinculada a ' + e(areaLargo(area)) + '.') + '</span>' + fijoDispSelectHTML(area) + '</div>';
+  const n = cfDisp && !cfDisp.cargando ? cfDisp.porDoc.size : null;
+  return '<div class="cf-dispo"><span class="cf-dispo-t">Disponibilidad</span><span class="cf-dispo-v"><b>' + gs.map(g => e(g.nombre)).join(' · ') + '</b> · ' + (n == null ? 'cargando…' : n + (n === 1 ? ' persona marcó' : ' personas marcaron') + ' días de este mes') + '</span><span class="cf-ley-pd"><i></i>Marcó que puede</span></div>';
+}
 function renderCalFijo() {
   const sec = document.getElementById('calFijoSec'); if (!sec) return;
   const c = convs.find(x => x.id === currentConvId);
   if (!c || !esFijo(c.area)) { sec.style.display = 'none'; sec.innerHTML = ''; return; }
   sec.style.display = '';
+  if (!cfDisp || cfDisp.clave !== cfDispClave(c)) cfDispCargar(c);
   const dias = cfDias(c), gente = cfGente(c);
   if (!dias.length) { sec.innerHTML = '<div class="cf-cab"><div><b>Calendario del mes</b></div></div><div class="cc-vacio">Esta convocatoria no tiene días: cargalos con Editar.</div>'; return; }
   // Las semanas, de lunes a domingo.
@@ -21804,17 +21910,20 @@ function renderCalFijo() {
     + '<div class="cf-acc"><button class="btn btn-sec btn-sm" onclick="cfToggleAgregar()">+ Agregar persona</button>'
     + (sinMail ? '<button class="btn btn-primary btn-sm" onclick="cfMandar(\'sin\')" title="Les manda el mail con sus días y el botón para confirmar a los que tienen días sin mail">✉ Mandar la confirmación (' + sinMail + ')</button>' : '')
     + (sinResp ? '<button class="btn btn-sec btn-sm" onclick="cfMandar(\'reenviar\')" title="Volver a mandarlo a los que lo recibieron y no respondieron">Reenviar a ' + sinResp + '</button>' : '') + '</div></div>';
+  h += cfDispLineaHTML(c);
   if (cfAbiertoAgregar) h += cfAgregarHTML(c);
-  if (!gente.length) { sec.innerHTML = h + '<div class="cc-vacio" style="padding:4px 0 2px">Todavía no hay nadie. Tocá «+ Agregar persona» y después los días que va.</div>'; return; }
+  const nDisp = cfDisp && !cfDisp.cargando ? cfDisp.porDoc.size : 0;
+  if (!gente.length) { sec.innerHTML = h + '<div class="cc-vacio" style="padding:4px 0 2px">Todavía no hay nadie. Tocá «+ Agregar persona»' + (nDisp ? ': arriba están ' + (nDisp === 1 ? 'la persona que marcó' : 'las ' + nDisp + ' que marcaron') + ' disponibilidad' : ' y después los días que va') + '.</div>'; return; }
   const cls = (d, j) => (fin(d) ? ' fin' : '') + (j === 0 ? ' ini' : '');
   const cab1 = '<tr><th class="cf-per" rowspan="2">Persona</th>' + semanas.map((s, i) => '<th class="cf-sem ini" colspan="' + s.length + '">Semana ' + (i + 1) + '<small>' + dm(s[0]) + ' a ' + dm(s[s.length - 1]) + '</small></th>').join('') + '<th class="cf-tot" rowspan="2">Días</th></tr>';
   const cab2 = '<tr>' + semanas.map(s => s.map((d, j) => '<th class="cf-dia' + cls(d, j) + '">' + CF_LETRA[cfDow(d)] + '<b>' + Number(d.slice(8, 10)) + '</b></th>').join('')).join('') + '</tr>';
   const filas = gente.map(x => '<tr><td class="cf-per"><button type="button" class="cf-nom" onclick="cfAbrirPersona(\'' + x.id + '\')" title="Ver y tocar sus días en un calendario">' + e(tgNombreCorto(x)) + '</button><small>' + e(tgCuil(x.cuit || (personaPorId(x.personaId) || {}).cuit || '')) + '</small></td>'
-    + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = TG_CLASE[st] || ''; return '<td class="cf-c' + (k ? ' ' + k : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d)) + (st ? ' · ' + CF_EST[st] : '') + '">' + (k === 'conf' ? '✓' : k === 'no' ? '✕' : k ? '•' : '') + '</td>'; }).join('')).join('')
+    + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = TG_CLASE[st] || '', pd = cfPuede(x, d); return '<td class="cf-c' + (k ? ' ' + k : pd ? ' pd' : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (st ? ' · ' + CF_EST[st] : '') + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '">' + (k === 'conf' ? '✓' : k === 'no' ? '✕' : k ? '•' : '') + '</td>'; }).join('')).join('')
     + '<td class="cf-tot"><b>' + cfDiasDe(x, c) + '</b></td></tr>').join('');
-  const pie = '<tr><td class="cf-per cf-pie">Por día</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length; return '<td class="cf-pie' + cls(d, j) + '">' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>';
+  const pie = '<tr><td class="cf-per cf-pie">Por día</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length; return '<td class="cf-pie' + cls(d, j) + '">' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>'
+    + (nDisp ? '<tr><td class="cf-per cf-pie cf-pie-pd" title="Los que marcaron ese día en la disponibilidad (estén o no en el calendario)">Marcaron</td>' + semanas.map(s => s.map((d, j) => { const k = [...cfDisp.porDoc.values()].filter(x => x.dias.has(d)).length; return '<td class="cf-pie cf-pie-pd' + cls(d, j) + '">' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie cf-pie-pd"></td></tr>' : '');
   sec.innerHTML = h + '<div class="cf-tabla"><table><thead>' + cab1 + cab2 + '</thead><tbody>' + filas + '</tbody><tfoot>' + pie + '</tfoot></table></div>'
-    + '<div class="cf-ayuda">Tocá un día para asignárselo (queda sin mail); otra vez, se lo sacás. El mail sale cuando toques «Mandar la confirmación». Tocando el nombre, su calendario.</div>';
+    + '<div class="cf-ayuda">Tocá un día para asignárselo (queda sin mail); otra vez, se lo sacás. El mail sale cuando toques «Mandar la confirmación». Tocando el nombre, su calendario.' + (nDisp ? ' En verde, los días que marcó en la disponibilidad.' : '') + '</div>';
 }
 async function cfTocar(postId, dia) {
   const c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === postId); if (!c || !x) return;
@@ -21838,15 +21947,26 @@ function cfAgregarHTML(c) {
 }
 function cfResultadosHTML(c) {
   const q = hiNorm(cfBusca), dig = cfBusca.replace(/\D/g, '');
-  if (q.length < 2 && dig.length < 4) return '<div class="cc-vacio">Escribí al menos dos letras.</div>';
   const ya = new Set(posts.filter(x => x.convId === c.id && x.estado !== 'rechazado').map(x => x.personaId));
+  if (q.length < 2 && dig.length < 4) {
+    if (cfDisp && cfDisp.cargando) return '<div class="cc-vacio">Cargando la disponibilidad…</div>';
+    const l = cfDisp ? [...cfDisp.porDoc.values()].filter(x => !(x.per && ya.has(x.per.id))).sort((a, b) => b.dias.size - a.dias.size || String((a.per || a).nombre).localeCompare(String((b.per || b).nombre), 'es')) : [];
+    if (!l.length) return '<div class="cc-vacio">' + (cfDisp && cfDisp.porDoc.size ? 'Ya están todos los que marcaron disponibilidad. Buscá a otra persona de la nómina por nombre o CUIL.' : 'Escribí al menos dos letras.') + '</div>';
+    const rots = x => [...new Set([...x.dias.values()].flat())];
+    return '<div class="cf-res-t">Marcaron disponibilidad (' + l.length + ') · o buscá a cualquiera de la nómina</div>' + l.slice(0, 80).map(x => {
+      const r = rots(x), nd = x.dias.size;
+      return '<div class="cc-fila"><div class="cc-fila-n">' + eN((x.per && x.per.nombre) || x.nombre || '') + '<span>' + e(tgCuil(x.cuit || '')) + ' · ' + nd + (nd === 1 ? ' día' : ' días') + (r.length ? ' · ' + e(r.slice(0, 3).join(', ') + (r.length > 3 ? '…' : '')) : '') + '</span></div>'
+        + (x.per ? '<div class="cf-res-b"><button class="btn btn-sec btn-xs" onclick="cfAgregar(\'' + x.per.id + '\')">Agregar</button><button class="btn btn-primary btn-xs" onclick="cfAgregar(\'' + x.per.id + '\', true)" title="Con los días que marcó, sin mail">Con sus días</button></div>' : '<span class="cf-sin-nom">No está en la nómina</span>') + '</div>';
+    }).join('') + (l.length > 80 ? '<div class="cc-vacio">Y ' + (l.length - 80) + ' más: buscalos por nombre.</div>' : '');
+  }
   const l = people.filter(p => !ya.has(p.id) && (dig.length >= 4 ? String(p.cuit || '').replace(/\D/g, '').includes(dig) : hiNorm(p.nombre).includes(q))).slice(0, 8);
   if (!l.length) return '<div class="cc-vacio">Nadie con ese nombre en la nómina.</div>';
-  return l.map(p => '<div class="cc-fila"><div class="cc-fila-n">' + eN(p.nombre || '') + '<span>' + e(tgCuil(p.cuit || '')) + '</span></div><button class="btn btn-sec btn-xs" onclick="cfAgregar(\'' + p.id + '\')">Agregar</button></div>').join('');
+  return l.map(p => { const dx = cfDispDe(p), nd = dx ? dx.dias.size : 0; return '<div class="cc-fila"><div class="cc-fila-n">' + eN(p.nombre || '') + '<span>' + e(tgCuil(p.cuit || '')) + (nd ? ' · marcó ' + nd + (nd === 1 ? ' día' : ' días') : '') + '</span></div><div class="cf-res-b"><button class="btn btn-sec btn-xs" onclick="cfAgregar(\'' + p.id + '\')">Agregar</button>' + (nd ? '<button class="btn btn-primary btn-xs" onclick="cfAgregar(\'' + p.id + '\', true)" title="Con los días que marcó, sin mail">Con sus días</button>' : '') + '</div></div>'; }).join('');
 }
 function cfBuscar(el) { cfBusca = el.value; const c = convs.find(x => x.id === currentConvId), r = document.getElementById('cfRes'); if (c && r) r.innerHTML = cfResultadosHTML(c); }
-async function cfAgregar(personaId) {
+async function cfAgregar(personaId, conDias) {
   const c = convs.find(x => x.id === currentConvId), per = personaPorId(personaId); if (!c || !per) return;
+  if (conDias && !asignacionesEnBase) { toast('Falta correr turnos-acreditaciones.sql en Supabase'); return; }
   let puestoId = (document.getElementById('cfPuestoSel') || {}).value || cfPuesto;
   if (!puestoId || puestoId === '_nuevo') {
     const nom = (prompt('Nombre del puesto (es el que va a decir el contrato):', '') || '').trim(); if (!nom) return;
@@ -21857,13 +21977,16 @@ async function cfAgregar(personaId) {
     puestoId = d.id;
   }
   cfPuesto = puestoId;
-  const post = { id: uid(), convId: c.id, puestoId, personaId, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: {}, cuit: per.cuit || null, confirmacion: null };
-  try { await sbInsert('postulaciones', [{ id: post.id, conv_id: c.id, puesto_id: puestoId, persona_id: personaId, nombre: per.nombre, estado: 'aprobado', notas: null, asignaciones: {} }]); } catch (_) { return; }
+  const asig = {}, dx = conDias ? cfDispDe(per) : null;
+  if (dx) for (const d of cfDias(c).filter(d => dx.dias.has(d))) { const t = await cfAsegurarTurno(c, d); if (t) asig[t.id] = 'propuesto'; }
+  const post = { id: uid(), convId: c.id, puestoId, personaId, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: asig, cuit: per.cuit || null, confirmacion: null };
+  try { await sbInsert('postulaciones', [{ id: post.id, conv_id: c.id, puesto_id: puestoId, persona_id: personaId, nombre: per.nombre, estado: 'aprobado', notas: null, asignaciones: asig }]); } catch (_) { return; }
   posts.push(post);
   // Que el cupo del puesto alcance para todos los del mes.
   const pu = (c.puestos || []).find(p => p.id === puestoId), enPuesto = posts.filter(x => x.convId === c.id && x.puestoId === puestoId && x.estado !== 'rechazado').length;
   if (pu && (pu.cupos || 0) < enPuesto) { pu.cupos = enPuesto; try { await sbUpdate('puestos', pu.id, { cupos: enPuesto }); } catch (_) {} }
-  cfBusca = ''; toast(nombrePropio(per.nombre) + ': tocá los días que va');
+  const nAsig = Object.keys(asig).length;
+  cfBusca = ''; toast(nombrePropio(per.nombre) + (nAsig ? ': ' + nAsig + (nAsig === 1 ? ' día' : ' días') + ', sin mail' : ': tocá los días que va'));
   renderCalFijo(); try { renderPuestos(); renderDetStats(); } catch (_) {}
 }
 // El mail con los días y el botón para confirmar (el de Turnos): a los que tienen días sin mail, o reenviar.
@@ -21898,7 +22021,7 @@ function cfPintarPersona() {
     + '<div class="cf-m-ayuda">Tocá un día: se lo asignás (sin mail); otra vez, se lo sacás.</div>'
     + '<div class="cf-m-grilla">' + ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l, i) => '<div class="cf-m-l' + (i > 4 ? ' fin' : '') + '">' + l + '</div>').join('')
     + '<div class="cf-m-v"></div>'.repeat(vacias)
-    + dias.map(d => { const k = TG_CLASE[st(d)] || ''; return '<button type="button" class="cf-m-d' + (k ? ' ' + k : '') + (cfDow(d) % 6 === 0 ? ' fin' : '') + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d)) + '"><span>' + Number(d.slice(8, 10)) + '</span>' + (k ? '<b>' + (k === 'conf' ? 'Confirmó' : k === 'no' ? 'No puede' : k === 'falta' ? 'Mail' : 'Va') + '</b>' : '') + '</button>'; }).join('') + '</div>'
+    + dias.map(d => { const k = TG_CLASE[st(d)] || '', pd = k ? null : cfPuede(x, d); return '<button type="button" class="cf-m-d' + (k ? ' ' + k : pd ? ' pd' : '') + (cfDow(d) % 6 === 0 ? ' fin' : '') + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '"><span>' + Number(d.slice(8, 10)) + '</span>' + (k ? '<b>' + (k === 'conf' ? 'Confirmó' : k === 'no' ? 'No puede' : k === 'falta' ? 'Mail' : 'Va') + '</b>' : '') + '</button>'; }).join('') + '</div>'
     + '<div class="ma">' + (conMail && (prop || aviso) ? '<button class="btn btn-primary btn-sm" onclick="cfMandarUno(\'' + x.id + '\')">✉ ' + (prop ? 'Mandarle la confirmación' : 'Reenviarle la confirmación') + '</button>' : '') + '<button class="btn btn-sec btn-sm" onclick="cfCerrarPersona()">Listo</button></div>';
 }
 async function cfMandarUno(postId) {
