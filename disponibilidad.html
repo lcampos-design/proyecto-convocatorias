@@ -9,15 +9,19 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap">
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fff;color:#1a1a1a;font-size:15px;min-height:100vh;position:relative}
-/* 9-dic (Thomas: «ajustar visual como lo de SBS, como hacemos siempre»): como la firma y la confirmación, sobre blanco
-   con la pieza de marca en gris suave, la barra negra finita con el logo original y el título, y la tarjeta blanca. */
-.sbs-bg{position:fixed;inset:0;z-index:0;pointer-events:none;background:url('fondo-sbs.jpg') center/cover no-repeat;opacity:.07;filter:grayscale(1)}
+body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#E8E7E3;color:#1a1a1a;font-size:15px;min-height:100vh;min-height:100dvh;position:relative;display:flex;flex-direction:column}
+html{background:#E8E7E3}
+/* 9-dic (Thomas: «ajustar visual como lo de SBS, como hacemos siempre»; «respetar el mismo color de gris»): el gris del informe
+   con la pieza de marca, la barra negra finita con el logo original y el título, y la tarjeta blanca. */
+/* El fondo del informe: gris cálido y la marca de SBS en negativo (las letras, un gris más oscuro); con el celular parado,
+   la marca entera de ancho arriba y fundiéndose en el gris hacia abajo (rgb(23,24,28) invertido es el gris del fondo). */
+.sbs-bg{position:fixed;inset:0;z-index:0;pointer-events:none;background:url('fondo-sbs.jpg') center/cover no-repeat;opacity:.085;filter:invert(1)}
+@media (max-aspect-ratio:3/4){.sbs-bg{background:linear-gradient(rgba(23,24,28,0),rgb(23,24,28)) 0 34vw/100% 23vw no-repeat,url('fondo-sbs.jpg') center 0/100% auto no-repeat}}
 .page-header{background:#0f1117;padding:10px 20px;display:flex;align-items:center;justify-content:center;gap:10px;position:relative;z-index:1}
 .page-logo{width:30px;height:30px;display:block}
 .page-title{font-size:15px;font-weight:600;color:#fff;letter-spacing:-.2px}
 .wrap{max-width:560px;margin:28px auto;padding:0 16px 60px;position:relative;z-index:1}
-.card{background:rgba(255,255,255,.97);border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.04);padding:22px}
+.card{background:#fff;border:1px solid #D6D5D1;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.04);padding:22px}
 .conv-name{font-size:18px;font-weight:700;color:#111827}
 .conv-meta{font-size:13px;color:#9ca3af;margin-top:4px}
 .lbl{display:block;font-size:12px;font-weight:600;color:#374151;margin:18px 0 6px}
@@ -80,7 +84,9 @@ body.acr .dnota{text-align:left;font-size:13.5px;margin-top:14px;color:#6B7280}
 
 /* Los controles de formulario no heredan la tipografia de la pagina: hay que pedirselo. */
 button,input,select,textarea,optgroup,option{font-family:inherit}
-.pie-rrhh{position:relative;z-index:1;text-align:center;font-size:11px;color:#9ca3af;margin-top:-28px;padding:0 16px 28px}@media print{.pie-rrhh{display:none}}
+/* La leyenda, al pie de la pantalla (o después de todo, si la página es más larga). */
+.wrap{width:100%}
+.pie-rrhh{position:relative;z-index:1;text-align:center;font-size:11px;color:#8a8a8a;margin-top:auto;padding:16px 16px 20px}@media print{.pie-rrhh{display:none}}
 </style>
 </head>
 <body>
@@ -109,6 +115,9 @@ const areaTxt = a => AREA_LABEL[a] || (String(a || '').startsWith('fijo_') ? Str
 let conv = null, slots = [];
 let eventosMes = [], prevPorConv = {}, prevCuil = '';
 
+// Dónde ya está: el evento y el puesto (9-dic: la base ahora mira sólo los días que trabaja de verdad).
+function dondeTxt(ch){ return esc(ch.conv) + (ch.puesto ? ' · ' + esc(ch.puesto) : ''); }
+const SI_ERROR = '<div style="margin-top:8px;color:#6b7280">Si no estás convocado/a esos días, avisale a RR. HH. para que lo revise.</div>';
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function fmtFecha(f){ try { return new Date(f+'T00:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'2-digit',month:'long'}); } catch(e){ return f; } }
 function show(html){ document.getElementById('content').innerHTML = html; }
@@ -228,8 +237,8 @@ async function enviar(){
     } else if (data && data.motivo === 'convocado') {
       // Ya está convocada otro día que marcó: la base no guardó nada. Se le
       // dice cuáles son para que las desmarque y vuelva a enviar.
-      const lista = (data.choques || []).map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> — ya estás convocado/a en <strong>${esc(ch.conv)}</strong></li>`).join('');
-      err.innerHTML = `No se guardó: hay fecha(s) en las que ya estás convocado/a para otro servicio.<ul style="margin:8px 0 0 18px;padding:0">${lista}</ul><div style="margin-top:8px">Desmarcá esa(s) fecha(s) y volvé a enviar.</div>`;
+      const lista = (data.choques || []).map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> — ya estás convocado/a en <strong>${dondeTxt(ch)}</strong></li>`).join('');
+      err.innerHTML = `No se guardó: hay fecha(s) en las que ya estás convocado/a para otro servicio.<ul style="margin:8px 0 0 18px;padding:0">${lista}</ul><div style="margin-top:8px">Desmarcá esa(s) fecha(s) y volvé a enviar.</div>${SI_ERROR}`;
       err.style.display = 'block';
     } else if (data && data.motivo === 'cerrada') {
       err.textContent = 'La ronda de disponibilidad se cerró.'; err.style.display = 'block';
@@ -324,7 +333,7 @@ async function enviarAcr(){
       acrEnviada(); return;
     }
     if (data && data.motivo === 'no_registrado') return listo('No encontramos tu registro con ese CUIL. Primero tenés que <a class="link" href="candidato.html">registrarte acá</a>.');
-    if (data && data.motivo === 'convocado') return listo('No se guardó: ya estás convocado/a para otro servicio en:<ul style="margin:8px 0 0 18px;padding:0">' + (data.choques || []).map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> (${esc(ch.conv)})</li>`).join('') + '</ul><div style="margin-top:8px">Desmarcá esos días y volvé a enviar.</div>');
+    if (data && data.motivo === 'convocado') return listo('No se guardó: ya estás convocado/a para otro servicio en:<ul style="margin:8px 0 0 18px;padding:0">' + (data.choques || []).map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> (${dondeTxt(ch)})</li>`).join('') + '</ul><div style="margin-top:8px">Desmarcá esos días y volvé a enviar.</div>' + SI_ERROR);
     if (data && data.motivo === 'cerrada') return listo('La ronda de disponibilidad se cerró.');
     listo('No se pudo guardar. Probá de nuevo.');
   } catch (e) { listo('Hubo un error. Probá de nuevo.'); }
@@ -408,7 +417,7 @@ async function enviarMes(){
         err.innerHTML = 'No encontramos tu registro con ese CUIL. Primero tenés que <a class="link" href="candidato.html">registrarte acá</a>.';
         err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Enviar disponibilidad'; return;
       }
-      if (data && data.motivo === 'convocado') (data.choques || []).forEach(ch => choques.push({ evento: ev.conv.nombre, fecha: ch.fecha, conv: ch.conv }));
+      if (data && data.motivo === 'convocado') (data.choques || []).forEach(ch => choques.push({ evento: ev.conv.nombre, fecha: ch.fecha, conv: ch.conv, puesto: ch.puesto }));
       else if (data && data.motivo === 'cerrada') cerrados.push(ev.conv.nombre);
       else fallidos.push(ev.conv.nombre);
     }
@@ -425,7 +434,7 @@ async function enviarMes(){
     // Algo no se guardó: se dice qué, y lo demás quedó guardado.
     let h = '';
     if (guardados.length) h += `<div>Se guardó: ${guardados.map(g => '<strong>' + esc(g.nombre) + '</strong>').join(', ')}.</div>`;
-    if (choques.length) h += `<div style="margin-top:8px">No se guardó lo de abajo: ya estás convocado/a esos días para otro servicio. Desmarcalos y volvé a enviar.</div><ul class="res">${choques.map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> (${esc(ch.evento)}) — ya estás en <strong>${esc(ch.conv)}</strong></li>`).join('')}</ul>`;
+    if (choques.length) h += `<div style="margin-top:8px">No se guardó lo de abajo: ya estás convocado/a esos días para otro servicio. Desmarcalos y volvé a enviar.</div><ul class="res">${choques.map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> (${esc(ch.evento)}) — ya estás en <strong>${dondeTxt(ch)}</strong></li>`).join('')}</ul>${SI_ERROR}`;
     if (cerrados.length) h += `<div style="margin-top:8px">Ya se cerró la ronda de: ${cerrados.map(esc).join(', ')}.</div>`;
     if (fallidos.length) h += `<div style="margin-top:8px">No se pudo guardar: ${fallidos.map(esc).join(', ')}. Probá de nuevo.</div>`;
     err.innerHTML = h; err.style.display = 'block';
