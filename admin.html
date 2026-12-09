@@ -20338,10 +20338,19 @@ async function cargarConteosDisp(ids) {
 }
 // De quién son las respuestas que se ven: las de esta convocatoria (null) o las de una general de estas fechas.
 let dispFuenteId = null;
-function dispConvFuente() { return convs.find(x => x.id === (dispFuenteId || currentConvId)) || null; }
+// «Todas juntas» (9-dic, Thomas: «dos disponibilidades al mismo tiempo»): las respuestas de esta convocatoria y de todas sus
+// generales en una sola tabla, una fila por persona y una columna por día.
+const DISP_JUNTAS = 'todas';
+function dispJuntas() { return dispFuenteId === DISP_JUNTAS; }
+function dispFuentesJuntas(c) { return (dispConteos.get(c.id) > 0 ? [c] : []).concat(dispGeneralesPara(c)); }
+function dispConvFuente() { return convs.find(x => x.id === (dispJuntas() ? currentConvId : (dispFuenteId || currentConvId))) || null; }
 // Los días que se muestran: los de esa ronda; de una general, sólo los de esta convocatoria (si tiene alguno).
 function dispSlotsVista() {
   const c = convs.find(x => x.id === currentConvId), f = dispConvFuente() || c; if (!f) return [];
+  if (c && dispJuntas()) {
+    const cubre = new Set(); dispFuentesJuntas(c).forEach(g => slotsDe(g).forEach(x => cubre.add(x.fecha)));
+    return [...new Set(slotsDe(c).map(x => x.fecha))].filter(d => cubre.has(d)).sort().map(d => ({ id: 'dia:' + d, fecha: d, horario: '', nombre: '' }));
+  }
   const todos = slotsDe(f); if (!c || f.id === c.id) return todos;
   const dias = new Set(slotsDe(c).map(x => x.fecha)), deEsos = todos.filter(x => dias.has(x.fecha));
   // Una elegida a mano sin días en común: sin columnas de días (se ve cuántos marcó cada uno).
@@ -20350,6 +20359,26 @@ function dispSlotsVista() {
 async function dispCargarFilas() {
   const f = dispConvFuente(); dispRows = [];
   if (!f) return;
+  if (dispJuntas()) {
+    const fuentes = dispFuentesJuntas(f), dias = new Set(dispSlotsVista().map(x => x.fecha)), esDia = v => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v);
+    const slot = new Map(fuentes.map(g => [g.id, new Map(slotsDe(g).map(x => [x.id, x]))]));
+    let filas = [];
+    try { const { data } = await sb.from('disponibilidad').select('*').in('conv_id', fuentes.map(g => g.id)).order('updated_at', { ascending: false }); filas = data || []; } catch (_) { filas = []; }
+    const por = new Map();
+    filas.forEach(r => {
+      const g = fuentes.find(x => x.id === r.conv_id), m = slot.get(r.conv_id); if (!g || !m) return;
+      const clave = docNucleo(r.cuit || '') || String(r.cuit || r.nombre || '');
+      (Array.isArray(r.fechas) ? r.fechas : []).forEach(id => {
+        const t = m.get(id) || (esDia(id) ? { fecha: id } : null); if (!t || !dias.has(t.fecha)) return;
+        let x = por.get(clave); if (!x) { x = Object.assign({}, r, { fechas: [], _de: [], _rot: {} }); por.set(clave, x); }
+        if (!x.fechas.includes('dia:' + t.fecha)) x.fechas.push('dia:' + t.fecha);
+        if (!x._de.includes(g.id)) x._de.push(g.id);
+        const rot = [t.nombre || '', t.horario || ''].filter(Boolean).join(' '); if (rot) { const l = x._rot[t.fecha] || (x._rot[t.fecha] = []); if (!l.includes(rot)) l.push(rot); }
+      });
+    });
+    dispRows = [...por.values()];
+    return;
+  }
   try { const { data } = await sb.from('disponibilidad').select('*').eq('conv_id', f.id).order('updated_at', { ascending: false }); dispRows = data || []; } catch (_) { dispRows = []; }
   // De una general vista desde una convocatoria: sólo los que pueden algún día de esta convocatoria.
   if (f.id !== currentConvId) { const ids = new Set(dispSlotsVista().map(x => x.id)); if (ids.size) dispRows = dispRows.filter(r => Array.isArray(r.fechas) && r.fechas.some(id => ids.has(id))); }
@@ -20377,6 +20406,7 @@ async function openDispAdmin(fuenteId) {
   const rec = dispFuenteRecordada(c.id), fijas = esFijo(c.area) ? fijoDisposDelMes(c).concat(fijoDispos(normArea(c.area))) : [];
   if (fuenteId) dispFuenteId = fuenteId !== c.id ? fuenteId : null;
   else if (rec === c.id) dispFuenteId = null;
+  else if (rec === DISP_JUNTAS && dispFuentesJuntas(c).length > 1) dispFuenteId = DISP_JUNTAS;
   else if (rec && gens.some(g => g.id === rec)) dispFuenteId = rec;
   else if (fijas.length && gens.some(g => g.id === fijas[0].id)) dispFuenteId = fijas[0].id;
   else if (!(dispConteos.get(c.id) > 0)) { const g = gens.find(x => dispConteos.get(x.id) > 0); if (g) dispFuenteId = g.id; }
@@ -20398,23 +20428,26 @@ async function dispVerFuente(id) {
 function dispQueEsHTML(c, f) {
   const ajena = f.id !== c.id, gen = esGeneral(f), gens = dispGeneralesPara(c);
   const nombreGen = g => String(g.nombre || '').replace(/^disponibilidad(\s+general)?\s*[·:—-]?\s*/i, '').replace(/\s*[—-]\s*disponibilidad general/i, '') || g.nombre;
+  const juntas = dispJuntas(), nJ = dispFuentesJuntas(c).length;
   const manual = ajena && dispVinculadas(c).includes(f.id), sinDias = ajena && !dispSlotsVista().length;
-  const que = sinDias ? 'Los que se anotaron en «' + f.nombre + '». No tiene días de esta convocatoria: se ve cuántos días marcó cada uno.'
+  const que = juntas ? 'Las respuestas de las ' + nJ + ' disponibilidades juntas: una fila por persona, con los días de esta convocatoria que marcó en cualquiera. Debajo del nombre dice en cuál se anotó.'
+    : sinDias ? 'Los que se anotaron en «' + f.nombre + '». No tiene días de esta convocatoria: se ve cuántos días marcó cada uno.'
     : ajena ? 'Los que se anotaron en «' + f.nombre + '» y pueden algún día de esta convocatoria.'
     : gen ? 'Es una disponibilidad general: cada uno marcó qué días puede. Para sumarlos a un puesto, entrá a la convocatoria de la jornada.'
     : 'Los que se anotaron con el link de esta convocatoria.';
   // De quién son las respuestas: una lista (la elegida en el evento primero; después las que tienen más anotados).
   const el = dispoElegidaDe(c, dispParte(c)), n = x => dispConteos.has(x.id) ? dispConteos.get(x.id) : null;
   const ordenadas = gens.slice().sort((a, b) => ((el && b.id === el.id) ? 1 : 0) - ((el && a.id === el.id) ? 1 : 0) || (n(b) || 0) - (n(a) || 0) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
-  const opt = x => '<option value="' + x.id + '"' + (x.id === f.id ? ' selected' : '') + '>' + (x.id === c.id ? 'Esta convocatoria' : e(nombreGen(x))) + (n(x) != null ? ' · ' + n(x) + (n(x) === 1 ? ' anotado' : ' anotados') : '') + '</option>';
+  const opt = x => '<option value="' + x.id + '"' + (!juntas && x.id === f.id ? ' selected' : '') + '>' + (x.id === c.id ? 'Esta convocatoria' : e(nombreGen(x))) + (n(x) != null ? ' · ' + n(x) + (n(x) === 1 ? ' anotado' : ' anotados') : '') + '</option>';
   const ver = '<select class="fi dp-ver" onchange="dispVerFuente(this.value)" aria-label="De qué disponibilidad son las respuestas" title="De qué disponibilidad son las respuestas que se ven">' + opt(c)
-    + (ordenadas.length ? '<optgroup label="Disponibilidades generales">' + ordenadas.map(opt).join('') + '</optgroup>' : '') + '</select>';
+    + (ordenadas.length ? '<optgroup label="Disponibilidades generales">' + ordenadas.map(opt).join('') + '</optgroup>' : '')
+    + (nJ > 1 || juntas ? '<option value="' + DISP_JUNTAS + '"' + (juntas ? ' selected' : '') + '>Todas juntas · ' + nJ + ' disponibilidades</option>' : '') + '</select>';
   // Elegir a mano otra disponibilidad (queda guardada para esta convocatoria, también en Turnos).
   const otras = dispElegibles(c);
   const elegir = otras.length ? '<select class="filt dp-otra" onchange="dispVincular(this.value)" title="Usar en esta convocatoria la gente de otra disponibilidad general (queda guardado)"><option value="">+ Sumar otra…</option>'
     + otras.map(g => '<option value="' + g.id + '">' + e(g.nombre) + '</option>').join('') + '</select>' : '';
   const quitar = manual ? '<button type="button" class="dp-quitar" onclick="dispDesvincular(\'' + f.id + '\')" title="Dejar de usar esta disponibilidad en esta convocatoria">Quitar de esta convocatoria</button>' : '';
-  let h = '<div class="dp-top"><div class="dp-top-fila"><span class="dp-lbl2">Respuestas de</span>' + ver + elegir + dispLinkHTML(c, f) + '</div>'
+  let h = '<div class="dp-top"><div class="dp-top-fila"><span class="dp-lbl2">Respuestas de</span>' + ver + elegir + (juntas ? '' : dispLinkHTML(c, f)) + '</div>'
     + '<div class="dp-ayuda">' + e(que) + quitar + '</div>';
   const jornadas = !ajena && gen ? dispConvsDeLaGeneral(f) : [];
   if (jornadas.length) h += '<div class="dp-jornadas"><span>Convocatorias de estas jornadas:</span>' + jornadas.map(x => '<button type="button" onclick="dispIrAConv(\'' + x.id + '\', \'' + f.id + '\')" title="Abrir esa convocatoria con los de esta general que pueden ese día">' + e(x.nombre) + ' →</button>').join('') + '</div>';
@@ -20432,6 +20465,7 @@ function dispLinkHTML(c, f) {
 // Sin nadie: por qué, y dónde mirar.
 function dispVacioHTML(c, f) {
   const otras = dispGeneralesPara(c).filter(g => g.id !== f.id && dispConteos.get(g.id) > 0);
+  if (dispJuntas()) return '<div class="empty">Nadie marcó días de esta convocatoria en ninguna de las disponibilidades.</div>';
   return '<div class="empty">' + (f.id !== c.id ? 'Nadie de la general marcó días de esta convocatoria.'
     : 'Nadie se anotó por el link de esta convocatoria.' + (otras.length ? ' Para estas fechas hay una disponibilidad general con gente anotada: elegila arriba, en «Ver».'
       : f.disp_abierta ? ' Compartí el link con tu grupo.' : ' La ronda está cerrada: abrila y compartí el link para que se anoten.')) + '</div>';
@@ -20501,10 +20535,12 @@ function renderDispBody() {
     const tel = per?.tel || sol?.tel || '';
     // Si ese día ya está en otro evento, la tilde va en naranja y dice dónde.
     const otros = ocupadoDisp(per || { id: '', cuit: r.cuit });
+    const rotDe = d => (r._rot && r._rot[d] && r._rot[d].length) ? ': ' + r._rot[d].join(' · ') : '';
+    const deCual = r._de ? '<div class="dp-cuil dp-de">Se anotó en: ' + r._de.map(id => e(((convs.find(g => g.id === id) || {}).id === c.id ? 'esta convocatoria' : (convs.find(g => g.id === id) || {}).nombre) || '')).join(' · ') + '</div>' : '';
     const cells = resumen ? `<td class="dp-td">${diasMarco(r)} día${diasMarco(r) === 1 ? '' : 's'}</td>` : slots.map(s => {
       const ya = otros.filter(it => it.fechas.includes(s.fecha));
       const marca = rf.includes(s.id)
-        ? (ya.length ? `<span class="dp-si oc" title="Puede, pero ese día ya está en: ${e(textoOcupado(ya))}">✓</span>` : '<span class="dp-si" title="Puede">✓</span>')
+        ? (ya.length ? `<span class="dp-si oc" title="Puede, pero ese día ya está en: ${e(textoOcupado(ya))}">✓</span>` : `<span class="dp-si" title="${e('Puede' + rotDe(s.fecha))}">✓</span>`)
         : (ya.length ? `<span class="dp-oc" title="Ese día ya está en: ${e(textoOcupado(ya))}">ocupado</span>` : '<span class="dp-no">·</span>');
       return `<td class="dp-td">${marca}</td>`;
     }).join('');
@@ -20531,7 +20567,7 @@ function renderDispBody() {
     const clases = [dispSel.has(cn) ? 'disp-elegida' : '', dijoNo ? 'fila-dijo-no' : ''].filter(Boolean).join(' ');
     return `<tr${clases ? ' class="' + clases + '"' : ''}>
       <td class="dp-td dp-td-cb">${marca}</td>
-      <td class="dp-td dp-td-per">${nombre}<div class="disp-datos">${datos}</div><div class="dp-cuil">${e(r.cuit || '')}</div></td>
+      <td class="dp-td dp-td-per">${nombre}<div class="disp-datos">${datos}</div><div class="dp-cuil">${e(r.cuit || '')}</div>${deCual}</td>
       ${cells}
       <td class="dp-td dp-td-en">${enConv ? dispEstadoHTML(enConv) : !email && tel ? `<a href="${waLink(tel)}" target="_blank" rel="noopener" class="btn btn-xs" style="background:#dcfce7;color:#166534;text-decoration:none" title="No tiene mail: ${e(tel)}">🟢 WhatsApp</a>` : ''}</td>
     </tr>`;
