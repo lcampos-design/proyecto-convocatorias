@@ -617,6 +617,14 @@ textarea.fi{height:64px;resize:vertical}
 .dstat-fechas{flex-basis:100%;max-width:820px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;overflow:hidden}
 .dstat-fechas-t{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b7280;padding:8px 14px;border-bottom:1px solid #e5e7eb;background:#f9fafb}
 .dstat-fechas-c{max-height:236px;overflow-y:auto}
+.dstat-fechas-t span{float:right;font-weight:400;letter-spacing:0;text-transform:none;color:#9ca3af}
+.tf-num{font:inherit;font-weight:600;background:none;border:0;border-bottom:1px dashed currentColor;padding:0 1px;cursor:pointer}
+.tf-num.ok{color:#0f6e56}.tf-num.falta{color:#854F0B}.tf-num.no{color:#991b1b}
+.tf-num:hover{border-bottom-style:solid}
+.g-dias-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+.g-dias-tabs b{font-weight:700}
+.g-cat{font-size:12px;color:#4b5563;background:#f3f4f6;border-radius:999px;padding:3px 6px 3px 10px;margin-left:4px}
+.g-cat button{border:0;background:none;cursor:pointer;color:#6b7280;font-size:12px;padding:0 4px}
 .dstat-fechas table{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;color:#4b5563}
 .dstat-fechas th{font-weight:500;text-align:left;padding:7px 14px;color:#9ca3af;position:sticky;top:0;z-index:1;background:#fff;box-shadow:inset 0 -1px 0 #e5e7eb;white-space:nowrap}
 .dstat-fechas td{padding:6px 14px;white-space:nowrap}
@@ -2897,7 +2905,7 @@ tr:hover td{background:#f9f9fb}
     <div class="modal-title">
       <span><i class="ic ic-bandeja"></i> Confirmaciones <span id="cfTitulo" style="font-weight:400;color:#6b7280"></span></span>
       <div style="display:flex;gap:8px;align-items:center">
-        <button class="btn btn-sec btn-xs" onclick="exportConfirmaciones()" title="Baja la lista que estás viendo en Excel">↓ Excel</button>
+        <button class="btn btn-sec btn-xs" id="cfExcelBtn" onclick="exportConfirmaciones()" title="Baja la lista que estás viendo en Excel">↓ Excel</button>
         <button class="mclose" onclick="closeM('mConfirmaciones')">✕</button>
       </div>
     </div>
@@ -2989,6 +2997,7 @@ tr:hover td{background:#f9f9fb}
       <button class="btn btn-sec btn-sm" onclick="gmActualizar(true)" title="Le pregunta a Resend si los mails llegaron o rebotaron">↻ Mails</button>
       <button class="btn btn-primary btn-sm" onclick="openMasiva()" title="La nómina con los filtros: agregar de a una o a todos los que se ven">+ Agregar personas</button>
     </div>
+    <div class="g-dias-tabs" id="gDias" style="display:none"></div>
     <div class="g-faltan" id="gFaltan" style="display:none"></div>
     <div class="post-table-wrap"><table>
       <thead><tr>
@@ -11999,7 +12008,7 @@ function confirmacionesDe(convId) {
 }
 function openConfirmaciones(filtro) {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  cfFiltro = filtro || 'si';
+  cfFiltro = filtro || 'si'; tfTurnos = null; { const ex = document.getElementById('cfExcelBtn'); if (ex) ex.style.display = ''; }
   { const parte = detParteAl(c); document.getElementById('cfTitulo').textContent = '· ' + (c.nombre || '') + (parte ? ' · ' + PARTES[parte] : ''); }
   renderConfirmaciones();
   showM('mConfirmaciones');
@@ -12079,7 +12088,7 @@ function totalesPorFecha(c, cPosts, puestos, parte) {
   const dias = convFechasArr(c).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   if (dias.length < 2 || esFijo(c.area)) return [];
   const enDia = new Set(dias), filas = [];
-  const fila = (fecha, pos, orden) => ({ fecha, pos, orden, cupo: 0, conf: 0, pend: 0, no: 0, faltan: 0 });
+  const fila = (fecha, pos, orden, pid) => ({ fecha, pos, orden, pid: pid || null, cupo: 0, conf: 0, pend: 0, no: 0, faltan: 0 });
   // Los turnos de la grilla.
   const turnos = parte === 'servicios' ? [] : tgTurnos(c).filter(t => t.nombre && enDia.has(t.fecha));
   if (turnos.length) {
@@ -12095,7 +12104,7 @@ function totalesPorFecha(c, cPosts, puestos, parte) {
   }
   // Los puestos que no van por turnos: cada persona en sus días.
   (puestos || c.puestos || []).filter(p => !(turnos.length && puestoPorTurnos(c, p.id))).forEach((p, i) => {
-    const porDia = new Map(fechasDePuesto(c, p).filter(d => enDia.has(d)).map(d => [d, fila(d, p.nombre || 'Puesto', i + 1)]));
+    const porDia = new Map(fechasDePuesto(c, p).filter(d => enDia.has(d)).map(d => [d, fila(d, p.nombre || 'Puesto', i + 1, p.id)]));
     porDia.forEach(r => { r.cupo = Number(p.cupos) || 0; });
     cPosts.filter(x => x.puestoId === p.id).forEach(x => {
       const no = diasNoDePost(x);
@@ -12113,14 +12122,16 @@ function totalesPorFechaHTML(c, cPosts, puestos, parte) {
   const l = totalesPorFecha(c, cPosts, puestos, parte); if (!l.length) return '';
   const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][x.getDay()] + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
   // Si todas las filas son de lo mismo (sólo turnos, o un solo puesto), la columna Posición no hace falta: va en el título.
-  const unaSola = new Set(l.map(r => r.pos)).size === 1, n = v => v || '<span class="cero">0</span>';
+  const unaSola = new Set(l.map(r => r.pos)).size === 1;
+  // Cada número abre a esas personas: en Servicios, la lista del puesto en esa fecha; en Acreditaciones, quiénes son con su turno.
+  const num = (r, cat, cls) => r[cat] ? '<button type="button" class="tf-num ' + cls + '" onclick="' + (r.pid ? "gAbrirDia('" + r.pid + "','" + r.fecha + "','" + cat + "')" : "tfAbrirTurnos('" + r.fecha + "','" + cat + "')") + '" title="Ver quiénes son">' + r[cat] + '</button>' : '<span class="cero">0</span>';
   let antes = '';
   const cuerpo = l.map(r => {
     const primera = r.fecha !== antes; antes = r.fecha;
     return '<tr' + (primera ? ' class="dia"' : '') + '><td>' + (primera ? dia(r.fecha) : '') + '</td>' + (unaSola ? '' : '<td class="pos">' + e(r.pos) + '</td>')
-      + '<td><strong>' + r.cupo + '</strong></td><td><strong class="ok">' + n(r.conf) + '</strong></td><td><strong class="falta">' + n(r.pend) + '</strong></td><td><strong class="no">' + n(r.no) + '</strong></td><td><strong>' + (r.faltan || '<span class="cero">—</span>') + '</strong></td></tr>';
+      + '<td><strong>' + r.cupo + '</strong></td><td>' + num(r, 'conf', 'ok') + '</td><td>' + num(r, 'pend', 'falta') + '</td><td>' + num(r, 'no', 'no') + '</td><td><strong>' + (r.faltan || '<span class="cero">—</span>') + '</strong></td></tr>';
   }).join('');
-  return '<div class="dstat-fechas"><div class="dstat-fechas-t">Por fecha' + (unaSola ? ' · ' + e(l[0].pos) : ' y posición') + '</div><div class="dstat-fechas-c"><table><thead><tr><th>Fecha</th>' + (unaSola ? '' : '<th>Posición</th>')
+  return '<div class="dstat-fechas"><div class="dstat-fechas-t">Por fecha' + (unaSola ? ' · ' + e(l[0].pos) : ' y posición') + '<span>Tocá un número para ver quiénes son</span></div><div class="dstat-fechas-c"><table><thead><tr><th>Fecha</th>' + (unaSola ? '' : '<th>Posición</th>')
     + '<th title="En Servicios, el cupo del puesto; en Acreditaciones, los lugares de los turnos de ese día">Cupo</th><th title="Confirmaron o los aprobaste">Confirmados</th><th title="Todavía no confirmaron: para llamar">Sin confirmar</th><th title="Avisaron que no vienen ese día o los rechazaste">Rechazados</th><th title="Cupo menos confirmados: los que hay que conseguir para completar">Faltan para completar</th></tr></thead><tbody>'
     + cuerpo + '</tbody></table></div></div>';
 }
@@ -12754,7 +12765,7 @@ async function delPuesto(pid) {
 }
 
 // ── GESTIONAR POSTULACIONES ──
-function openGestionar(pid) { currentPuestoId = pid; const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === pid); if (!p) return; document.getElementById('mGestTitle').textContent = `Postulaciones — ${p.nombre}`; document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gCupoTotal').textContent = p.cupos; document.getElementById('gMailFilter').value = ''; renderGestList(); showM('mGestionar'); gmCargar(currentConvId); }
+function openGestionar(pid) { gDiaSel = ''; gCat = ''; currentPuestoId = pid; const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === pid); if (!p) return; document.getElementById('mGestTitle').textContent = `Postulaciones — ${p.nombre}`; document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gCupoTotal').textContent = p.cupos; document.getElementById('gMailFilter').value = ''; renderGestList(); showM('mGestionar'); gmCargar(currentConvId); }
 // ── Los que no respondieron el mail de confirmación (3-dic) ──
 function gSinResponder(x) { return !!x && x.estado !== 'rechazado' && x.estado !== 'confirmado' && !x.confirmacion && !Object.values(asignacionesDe(x)).includes('confirmado'); }
 // El teléfono: el de la nómina o, si no está, el de su inscripción (por el CUIL de la fila o el de la persona).
@@ -12782,14 +12793,14 @@ function gFaltaHTML(x, c) {
 }
 async function gCopiarTel(postId) { const x = posts.find(p => p.id === postId); const t = x ? telDePost(x) : ''; if (!t) return; const ok = await copiarAlPortapapeles(t); toast(ok ? 'Número copiado' : 'No se pudo copiar: ' + t); }
 async function gCopiarTelefonos() {
-  const l = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gFaltaResp(x));
+  const l = gPostsVista().filter(gFaltaResp);
   const txt = l.map(x => tgApNom(x.nombre) + ' — ' + (telDePost(x) || 'sin teléfono')).join('\n');
   const ok = await copiarAlPortapapeles(txt); toast(ok ? 'Teléfonos copiados (' + l.length + ')' : 'No se pudo copiar');
 }
 // Recordarles por mail: el mismo mail de confirmación (con los botones), a los que no respondieron.
 function gRecordar() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const ids = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gFaltaResp(x)).map(x => x.id)); if (!ids.size) return;
+  const ids = new Set(gPostsVista().filter(gFaltaResp).map(x => x.id)); if (!ids.size) return; gCat = '';
   document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = ''; document.getElementById('gMailFilter').value = '';
   renderGestList();
   document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
@@ -12876,7 +12887,7 @@ function gmAvisoHTML(myPosts) {
 // Enviarles el mail a los que todavía no lo tienen: los deja seleccionados y abre el envío.
 function gEnviarSinMail() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const ids = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && gSinMail(x)).map(x => x.id)); if (!ids.size) return;
+  const ids = new Set(gPostsVista().filter(gSinMail).map(x => x.id)); if (!ids.size) return; gCat = '';
   document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = ''; document.getElementById('gMailFilter').value = '';
   renderGestList();
   document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
@@ -12970,18 +12981,91 @@ async function gmBuscarAnteriores() {
   toast(filas.length ? 'Se encontraron ' + filas.length + ' envíos de ' + personas + ' persona' + (personas === 1 ? '' : 's') : 'No se encontraron mails de este evento para esas personas');
 }
 
+// ── LA LISTA DEL PUESTO, POR FECHA (9-dic, Thomas: «acá también habría que separar por fecha», y el cuadro por fecha
+// «interactivo, tanto para Servicios como Acreditaciones») ──
+// gDiaSel: la fecha que se está mirando ('' = todas). gCat: lo que se tocó en el cuadro (conf, pend, no; '' = todos).
+let gDiaSel = '', gCat = '';
+const G_CAT = { conf: 'Confirmados', pend: 'Sin confirmar', no: 'Rechazados' };
+function gDiaTxt(d) { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][x.getDay()] + ' ' + x.getDate() + '/' + (x.getMonth() + 1); }
+// Cómo está una persona un día de su puesto: confirmada, sin confirmar, o no viene (rechazada o dijo que ese día no puede).
+// null = ese día no le toca. Es la misma cuenta del cuadro «Por fecha».
+function gCatDia(c, x, d) {
+  const no = diasNoDePost(x);
+  if (x.estado === 'rechazado') return fechasDePost(c, x).includes(d) || no.includes(d) ? 'no' : null;
+  if (diasRealesDePost(c, x).includes(d)) return esAprobado(x) ? 'conf' : 'pend';
+  return no.includes(d) ? 'no' : null;
+}
+// Los del puesto que se están mirando: todos o, con una fecha elegida, los que trabajan ese día (para recordar, copiar
+// teléfonos y enviar el mail sólo a ellos).
+function gPostsVista() {
+  const c = convs.find(x => x.id === currentConvId), l = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId);
+  if (!c || !gDiaSel) return l;
+  return l.filter(x => { const k = gCatDia(c, x, gDiaSel); return k && k !== 'no'; });
+}
+function gElegirDia(d) { gDiaSel = d || ''; gCat = ''; renderGestList(); }
+function gSacarCat() { gCat = ''; renderGestList(); }
+// Las pestañas de fechas, con los confirmados de cada día sobre el cupo.
+function gDiasTabsHTML(c, p, myPosts) {
+  const dias = fechasDePuesto(c, p);
+  if (dias.length < 2 || esFijo(c.area)) return '';
+  const boton = (d, txt, tit) => '<button type="button" class="btn btn-xs ' + (gDiaSel === d ? 'btn-primary' : 'btn-sec') + '" onclick="gElegirDia(\'' + d + '\')" title="' + tit + '">' + txt + '</button>';
+  return boton('', 'Todas las fechas', 'Todos los del puesto, sin separar por fecha')
+    + dias.map(d => { const n = myPosts.filter(x => gCatDia(c, x, d) === 'conf').length; return boton(d, gDiaTxt(d) + ' · <b>' + n + '</b> de ' + (Number(p.cupos) || 0), 'Los que trabajan ese día: confirmados sobre el cupo'); }).join('')
+    + (gDiaSel && gCat ? '<span class="g-cat">Viendo: ' + G_CAT[gCat].toLowerCase() + ' <button type="button" onclick="gSacarCat()" title="Ver a todos los de ese día">✕</button></span>' : '');
+}
+// Desde el cuadro «Por fecha»: abre la lista del puesto en esa fecha y con ese grupo.
+function gAbrirDia(pid, fecha, cat) { openGestionar(pid); gDiaSel = fecha || ''; gCat = cat || ''; renderGestList(); }
+// Desde el cuadro, en Acreditaciones: quiénes son, con su turno de ese día y el teléfono.
+let tfTurnos = null;
+function tfAbrirTurnos(fecha, cat) { tfTurnos = { fecha, cat: cat || 'conf' }; tfPintarTurnos(); showM('mConfirmaciones'); }
+function tfListaTurnos(c, fecha) {
+  const parte = detParteAl(c), ts = new Map(tgTurnos(c).filter(t => t.nombre && t.fecha === fecha).map(t => [t.id, t])), l = [];
+  posts.filter(x => x.convId === c.id && (!parte || parteDePost(c, x) === parte)).forEach(x => Object.entries(asignacionesDe(x)).forEach(([k, v]) => {
+    const t = ts.get(k); if (!t || !v) return;
+    l.push({ x, t, cat: (v === 'rechazado' || x.estado === 'rechazado') ? 'no' : v === 'confirmado' ? 'conf' : 'pend', sinMail: v === 'propuesto' });
+  }));
+  return l.sort((a, b) => tgRango(a.t) - tgRango(b.t) || String(a.t.nombre).localeCompare(String(b.t.nombre)) || tgApNom(a.x.nombre).localeCompare(tgApNom(b.x.nombre)));
+}
+function tfPintarTurnos() {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !tfTurnos) return;
+  const todos = tfListaTurnos(c, tfTurnos.fecha), n = k => todos.filter(y => y.cat === k).length;
+  document.getElementById('cfTitulo').textContent = '· ' + (c.nombre || '') + ' · Acreditaciones · ' + gDiaTxt(tfTurnos.fecha);
+  const ex = document.getElementById('cfExcelBtn'); if (ex) ex.style.display = 'none';
+  document.getElementById('cfTabs').innerHTML = [['conf', 'Confirmados'], ['pend', 'Sin confirmar'], ['no', 'Rechazados']].map(([k, t]) =>
+    '<button class="btn btn-xs ' + (tfTurnos.cat === k ? 'btn-primary' : 'btn-sec') + '" onclick="tfTurnos.cat=\'' + k + '\';tfPintarTurnos()">' + t + ' (' + n(k) + ')</button>').join('')
+    + '<button class="btn btn-xs btn-sec" style="margin-left:auto" onclick="tfCopiarTelefonos()" title="Nombre, turno y teléfono de los que se ven">Copiar los teléfonos</button>';
+  const l = todos.filter(y => y.cat === tfTurnos.cat);
+  document.getElementById('cfBody').innerHTML = l.length
+    ? '<table><thead><tr><th>Nombre</th><th>Turno</th><th>Teléfono</th><th></th></tr></thead><tbody>' + l.map(y => {
+        const tel = telDePost(y.x), wa = waNumero(tel);
+        return '<tr><td class="cn">' + eN(y.x.nombre) + '</td><td>' + e(y.t.nombre || 'Turno') + (y.t.horario ? ' <span style="color:#9ca3af">' + e(y.t.horario) + '</span>' : '') + '</td><td>'
+          + (tel ? (wa ? '<a class="g-tel" href="https://web.whatsapp.com/send?phone=' + wa + '" target="_blank" rel="noopener" title="Escribirle por WhatsApp Web">' + e(tel) + '</a>' : e(tel)) : '<span style="color:#9ca3af">sin teléfono</span>')
+          + '</td><td>' + (y.sinMail ? '<span class="gm-est">Sin avisar por mail</span>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>'
+    : '<div class="empty">' + ({ conf: 'Todavía nadie confirmó un turno de ese día.', pend: 'No queda nadie sin confirmar ese día.', no: 'Nadie avisó que no puede ese día.' })[tfTurnos.cat] + '</div>';
+}
+async function tfCopiarTelefonos() {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !tfTurnos) return;
+  const l = tfListaTurnos(c, tfTurnos.fecha).filter(y => y.cat === tfTurnos.cat);
+  const ok = await copiarAlPortapapeles(l.map(y => tgApNom(y.x.nombre) + ' — ' + (y.t.nombre || 'Turno') + ' — ' + (telDePost(y.x) || 'sin teléfono')).join('\n'));
+  toast(ok ? 'Teléfonos copiados (' + l.length + ')' : 'No se pudo copiar');
+}
 function renderGestList() {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
   const q = document.getElementById('gSrch').value.toLowerCase().trim(); const sf = document.getElementById('gStFilter').value; const outF = document.getElementById('gOutFilter').value, mailF = document.getElementById('gMailFilter').value;
   const myPosts = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId);
-  const usados = myPosts.filter(x => x.estado !== 'rechazado').length;
+  if (gDiaSel && !fechasDePuesto(c, p).includes(gDiaSel)) { gDiaSel = ''; gCat = ''; }
+  // Con una fecha elegida: sólo los que trabajan (o dijeron que no) ese día.
+  const delDia = gDiaSel ? myPosts.filter(x => gCatDia(c, x, gDiaSel)) : myPosts;
+  const usados = gDiaSel ? delDia.filter(x => gCatDia(c, x, gDiaSel) !== 'no').length : myPosts.filter(x => x.estado !== 'rechazado').length;
+  { const dt = document.getElementById('gDias'); if (dt) { const h = gDiasTabsHTML(c, p, myPosts); dt.style.display = h ? '' : 'none'; dt.innerHTML = h; } }
   document.getElementById('gCupoUsados').textContent = usados;
   const pct = p.cupos > 0 ? Math.min(100, Math.round(usados / p.cupos * 100)) : 0;
   document.getElementById('gProgFill').style.width = pct + '%'; document.getElementById('gProgPct').textContent = pct + '%';
-  const shown = myPosts.filter(x => { if (sf && x.estado !== sf) return false; if (outF) { const pr = people.find(pp => pp.id === x.personaId); if (outF === 'out' && !pr?.out_flag) return false; if (outF === 'no_out' && pr?.out_flag) return false; } if (q && !x.nombre.toLowerCase().includes(q)) return false; if (!gmPasaFiltro(x, mailF)) return false; return true; });
+  const shown = delDia.filter(x => { if (gDiaSel && gCat && gCatDia(c, x, gDiaSel) !== gCat) return false; if (sf && x.estado !== sf) return false; if (outF) { const pr = people.find(pp => pp.id === x.personaId); if (outF === 'out' && !pr?.out_flag) return false; if (outF === 'no_out' && pr?.out_flag) return false; } if (q && !x.nombre.toLowerCase().includes(q)) return false; if (!gmPasaFiltro(x, mailF)) return false; return true; });
   // El aviso (3-dic y 9-dic): quién no tiene el mail, quién no respondió, a quién no le llegó.
   const av = document.getElementById('gFaltan');
-  if (av) { const h = gmAvisoHTML(myPosts); av.style.display = h ? '' : 'none'; av.innerHTML = h; }
+  if (av) { const h = gmAvisoHTML(gDiaSel ? delDia.filter(x => gCatDia(c, x, gDiaSel) !== 'no') : myPosts); av.style.display = h ? '' : 'none'; av.innerHTML = h; }
   const tbody = document.getElementById('gTbody');
   if (!shown.length) { tbody.innerHTML = `<tr><td colspan="9"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
   const diasPu = fechasDePuesto(c, p);
@@ -12995,7 +13079,7 @@ function renderGestList() {
     const asistBadge = !marcas.length
       ? `<span style="background:#f3f4f6;color:#9ca3af;border-radius:4px;font-size:11px;padding:2px 8px" title="Todavía no se pasó lista">—</span>`
       : `<span style="background:${vino ? '#d1fae5' : '#fee2e2'};color:${vino ? '#065f46' : '#991b1b'};border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600" title="${vino} presente(s)${falto ? ', ' + falto + ' falta(s)' : ''} de ${totalTurnos} turno(s)">${vino}/${totalTurnos}</span>`;
-    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó${diasNoDePost(x).length ? ' · no puede el ' + e(diasNoDePost(x).map(d => fechaDMA(d).slice(0, 5)).join(', ')) : ''}</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
+    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó${diasNoDePost(x).length ? ' · no puede el ' + e(diasNoDePost(x).map(d => fechaDMA(d).slice(0, 5)).join(', ')) : ''}</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gDiaSel && x.estado !== 'rechazado' && gCatDia(c, x, gDiaSel) === 'no' ? ' <span class="gm-est reb">No puede este día</span>' : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
   }).join('');
 }
 

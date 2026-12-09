@@ -204,6 +204,9 @@ async function checkReg(){
     else { w.innerHTML = 'Este CUIL no está registrado. Para poder enviar tu disponibilidad, <a class="link" href="candidato.html">registrate primero acá</a>.'; w.style.display = 'block'; }
   } catch(_) {}
 }
+// 9-dic (Thomas: «posibilidad de editar disponibilidad, que carguen su CUIL y con eso editan»): ya se podía (el CUIL trae lo
+// marcado y se vuelve a enviar), pero no lo decía en ningún lado.
+function avisarYaEnviada(hay){ const ok = document.getElementById('ok'); if (!ok) return; if (hay) { ok.textContent = 'Ya enviaste tu disponibilidad: estos son los días que marcaste. Podés cambiarlos y volver a enviarla cuando quieras.'; ok.style.display = 'block'; } else if (ok.textContent === 'Ya enviaste tu disponibilidad: estos son los días que marcaste. Podés cambiarlos y volver a enviarla cuando quieras.') ok.style.display = 'none'; }
 async function prefill(){
   const cuil = document.getElementById('cuil').value.replace(/\D/g,'');
   if (cuil.length !== 11) return;
@@ -211,6 +214,7 @@ async function prefill(){
     const { data } = await sb.rpc('mi_disponibilidad', { p_cuit: cuil, p_conv_id: CONV });
     const prev = Array.isArray(data) ? data : [];
     document.querySelectorAll('.drow').forEach(r => { const on = prev.includes(r.dataset.f); r.querySelector('input').checked = on; r.classList.toggle('on', on); });
+    avisarYaEnviada(prev.length > 0);
   } catch(_) {}
 }
 
@@ -318,8 +322,8 @@ function pantallaAcr(prev){
   document.querySelectorAll('.drow').forEach(r => { const on = prev.includes(r.dataset.f); r.querySelector('input').checked = on; r.classList.toggle('on', on); });
   if (prev.length) acrEnviada();
 }
-function acrEnviada(){ const b = document.getElementById('enviarBtn'); if (!b) return; b.textContent = 'Disponibilidad enviada'; b.classList.add('enviada'); b.disabled = true; }
-function acrCambio(){ const b = document.getElementById('enviarBtn'); if (!b || !b.classList.contains('enviada')) return; b.textContent = 'Enviar mi disponibilidad'; b.classList.remove('enviada'); b.disabled = false; }
+function acrEnviada(){ const b = document.getElementById('enviarBtn'); if (!b) return; b.textContent = 'Disponibilidad enviada'; b.classList.add('enviada'); b.disabled = true; const n = document.querySelector('.dnota'); if (n) n.textContent = 'Ya la enviaste. Para cambiarla, tildá o destildá un turno y volvé a enviarla.'; }
+function acrCambio(){ const b = document.getElementById('enviarBtn'); if (!b || !b.classList.contains('enviada')) return; b.textContent = 'Guardar los cambios'; b.classList.remove('enviada'); b.disabled = false; }
 function otroCuilAcr(){ try { localStorage.removeItem('dispo_acr'); } catch(_) {} acr = null; pantallaCuilAcr(); }
 async function enviarAcr(){
   const err = document.getElementById('err'), btn = document.getElementById('enviarBtn');
@@ -390,6 +394,7 @@ async function prefillMes(){
   if (cuil.length !== 11) return;
   await cargarPrevMes(cuil);
   document.querySelectorAll('.drow').forEach(r => { const on = (prevPorConv[r.dataset.c] || []).includes(r.dataset.f); r.querySelector('input').checked = on; r.classList.toggle('on', on); });
+  avisarYaEnviada(Object.values(prevPorConv).some(l => l.length));
 }
 async function enviarMes(){
   const err = document.getElementById('err'), ok = document.getElementById('ok');
