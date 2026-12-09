@@ -641,6 +641,9 @@ textarea.fi{height:64px;resize:vertical}
 .puesto-cupo .prog-wrap{flex:1}
 .cupo-num{font-size:14px;font-weight:600;color:#111827;font-variant-numeric:tabular-nums}
 .cupo-label{font-size:11px;font-weight:500}
+.puesto-cupo.pc-dias{flex:0 0 440px;flex-direction:column;align-items:stretch;gap:5px}
+.pc-dia{display:flex;align-items:center;gap:8px}.pc-f{flex:0 0 62px;font-size:11.5px;color:#6b7280}
+.pc-dia .cupo-num{flex:0 0 58px;text-align:right;font-size:13px}.pc-dia .cupo-label{flex:0 0 64px}.pc-pend{flex:0 0 96px;font-size:11px;color:#9ca3af}
 .puesto-acts{display:flex;gap:6px;flex-shrink:0;align-items:center}
 @media (max-width:900px){.puesto-card{flex-wrap:wrap}.puesto-cupo{flex:1 1 100%}.puesto-acts{flex:1 1 100%;justify-content:flex-end}}
 .picker-srch{padding:7px 11px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;outline:none;width:100%;margin-bottom:8px}
@@ -12184,17 +12187,22 @@ function puestoCardHTML(p, c) {
   const pct = p.cupos > 0 ? Math.min(100, Math.round(usados / p.cupos * 100)) : 0;
   const progColor = pct < 50 ? '#e5e7eb' : pct < 80 ? '#fbbf24' : pct < 100 ? '#34d399' : '#534AB7';
   const libres = Math.max(0, p.cupos - usados);
+  // Con dos fechas o más (9-dic, Thomas: «el 127, dice 110, que se vean bien las cuentas»): las mismas cuentas del cuadro
+  // «Por fecha», una línea por día: confirmados sobre el cupo, los que faltan y los que todavía no confirmaron.
+  const porFecha = totalesPorFecha(c, cPosts, [p], conPartes(c) ? parteDePuesto(c, p) : undefined).filter(r => r.pid === p.id);
+  const cupoHTML = porFecha.length ? '<div class="puesto-cupo pc-dias" title="Confirmados sobre el cupo de cada fecha, como en el cuadro de arriba">' + porFecha.map(r => { const pc = r.cupo > 0 ? Math.min(100, Math.round(r.conf / r.cupo * 100)) : 0;
+    return '<div class="pc-dia"><span class="pc-f">' + e(tgDia(r.fecha)) + '</span><div class="prog-wrap"><div class="prog-fill" style="background:' + (pc < 50 ? '#d1d5db' : pc < 100 ? '#34d399' : '#534AB7') + ';width:' + pc + '%"></div></div><span class="cupo-num">' + r.conf + '/' + r.cupo + '</span><span class="cupo-label" style="color:' + (r.faltan ? '#92400e' : '#065f46') + '">' + (r.faltan ? 'faltan ' + r.faltan : 'Completo') + '</span><span class="pc-pend">' + (r.pend ? r.pend + ' sin confirmar' : '') + '</span></div>'; }).join('') + '</div>' : '';
   return `<div class="puesto-card">
     <div class="puesto-info">
       <div class="puesto-name">${eN(p.nombre)}${p.area ? ` <span class="a-badge ${areaClase(p.area)}">${areaLargo(p.area)}</span>` : ''}${alConfirmarDe(c, p.id) ? ' <span class="a-badge" style="background:#eef2ff;color:#3730a3" title="Un solo contrato por todo el período: sale solo cuando la persona toca ✓ CONFIRMO">Contrato al confirmar</span>' : ''}${esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? ` <span class="a-badge" style="background:#f4f4f5;color:#3f3f46" title="Un solo contrato por el total, con el primer presente">${e(montoTexto(p.remuneracion))} por el período</span>` : ''}</div>
       ${conPartes(c) ? '<div class="puesto-dias">' + e(diasTexto(fechasDePuesto(c, p))) + (p.horario ? ' · ' + e(p.horario) : '') + '</div>' : ''}
       ${p.desc ? `<div class="puesto-desc">${e(p.desc)}</div>` : ''}
     </div>
-    <div class="puesto-cupo" title="${pct}% ocupado">
+    ${cupoHTML || `<div class="puesto-cupo" title="${pct}% ocupado">
       <div class="prog-wrap"><div class="prog-fill" style="background:${progColor};width:${pct}%"></div></div>
       <span class="cupo-num">${usados}/${p.cupos}</span>
       <span class="cupo-label" style="color:${libres === 0 ? '#991b1b' : libres < 5 ? '#92400e' : '#065f46'}">${libres === 0 ? 'Completo' : libres + ' libre' + (libres !== 1 ? 's' : '')}</span>
-    </div>
+    </div>`}
     <div class="puesto-acts">
       <button class="btn btn-primary btn-sm" onclick="openGestionar('${p.id}')">Gestionar (${cPosts.length})</button>
       <button class="btn btn-sec btn-xs" onclick="openEditPuesto('${p.id}')" title="Editar"><i class="ic ic-lapiz"></i></button>
