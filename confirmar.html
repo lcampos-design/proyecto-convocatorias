@@ -35,6 +35,7 @@ html{background:#E8E7E3}
 .dia b{font-size:12px;font-weight:600;color:#9ca3af}.dia.on b{color:#1a1a1a}
 .btn-conf{display:block;width:100%;margin-top:16px;background:#1a1a1a;color:#fff;border:0;border-radius:12px;padding:14px 16px;font-size:15px;font-weight:600;cursor:pointer}
 .btn-conf:disabled{opacity:.6;cursor:default}
+.btn-conf.otro{background:#fff;color:#1a1a1a;border:1.5px solid #d1d5db;margin-top:10px}
 .aviso{margin-top:12px;font-size:13px;color:#991b1b}
 .resumen{margin:14px auto 0;text-align:left;display:inline-block;line-height:1.7;color:#111827}.resumen .no{color:#6b7280}
 
@@ -81,7 +82,22 @@ async function go(){
   }
   // 9-dic (Thomas): con dos días o más, la persona dice a cuáles sí y a cuáles no (confirmacion-por-dia.sql).
   if (await porDia()) return;
-  await registrar(RESP);
+  // 10-dic (Thomas): abrir el link ya no registra nada; hace falta tocar el botón. Así un antivirus de correo que abre
+  // los links para revisarlos no responde por nadie.
+  preguntar();
+}
+// La pregunta, con el botón del mail primero y el otro debajo.
+function preguntar(aviso){
+  const si = '<button type="button" class="btn-conf' + (RESP === 'si' ? '' : ' otro') + '" onclick="responder(\'si\')">Sí, confirmo</button>';
+  const no = '<button type="button" class="btn-conf' + (RESP === 'no' ? '' : ' otro') + '" onclick="responder(\'no\')">No puedo ir</button>';
+  show('<div class="t">' + (QUIEN ? esc(QUIEN) + ', ¿' : '¿') + (RESP === 'si' ? 'confirmás tu asistencia?' : 'no podés ir?') + '</div>'
+    + '<div class="center">' + (EVENTO ? '<strong>' + esc(EVENTO) + '</strong>. ' : '') + 'Tocá el botón para que quede registrada tu respuesta.</div>'
+    + (aviso ? '<div class="aviso">' + esc(aviso) + '</div>' : '')
+    + (RESP === 'si' ? si + no : no + si));
+}
+async function responder(resp){
+  document.querySelectorAll('.btn-conf').forEach(b => { b.disabled = true; });
+  await registrar(resp);
 }
 // Todo o nada, como siempre: confirma o avisa que no va.
 async function registrar(resp){
@@ -129,8 +145,9 @@ function listaY(l){ return l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', 
 async function porDia(){
   let d = null;
   try { const r = await sb.rpc('confirmacion_dias', { p_cuit: CUIT, p_conv_id: CONV, p_firma: FIRMA }); if (r.error) return false; d = r.data; } catch (_) { return false; }
+  if (d && d.ok) { QUIEN = d.nombre ? String(d.nombre).split(' ')[0] : ''; EVENTO = d.convocatoria || ''; }
   if (!d || !d.ok || !d.por_dia || !Array.isArray(d.dias) || d.dias.length < 2) return false;
-  DIAS = d.dias; QUIEN = d.nombre ? String(d.nombre).split(' ')[0] : ''; EVENTO = d.convocatoria || '';
+  DIAS = d.dias;
   // Si ya respondió, lo que eligió; si no, todos tildados con «Confirmo» y ninguno con «No puedo».
   ELEG = new Set(d.respondio && Array.isArray(d.elegidos) ? d.elegidos : (RESP === 'si' ? DIAS : []));
   pintarDias(); return true;
