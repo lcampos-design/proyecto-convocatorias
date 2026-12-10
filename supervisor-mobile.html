@@ -1155,7 +1155,9 @@ async function loadData() {
     // Cada link, su área (2-dic, Thomas: "no tiene que haber cruce de shows entre áreas"): /supervisor-mobile muestra
     // sólo los shows del Movistar Arena y /externos sólo los eventos de Externos, aunque la cuenta tenga asignado otro.
     const todas = misConvs || [], suya = svAreaDe(SV_APP_EXT ? 'externos' : 'movistar_arena');
-    convs = todas.filter(c => svAreaDe(c.area) === suya);
+    // 10-dic (Thomas: «10 y 11 de Diciembre no tiene que estar, está todo en Maná y Airbag»): en Externos, un evento sin
+    // nadie aprobado ni confirmado no se muestra (aparece solo cuando tenga gente).
+    convs = todas.filter(c => svAreaDe(c.area) === suya && !(SV_APP_EXT && 'personas' in c && !Number(c.personas)));
     svDeLaOtra = todas.filter(c => svAreaDe(c.area) === svAreaDe(SV_APP_EXT ? 'movistar_arena' : 'externos')).length;
     // Cuáles están en el Centro de Control (sólo en esos se cargan incidencias).
     controlIds = null;
@@ -2333,14 +2335,20 @@ function svSlotsLista(c) {
 // Un turno de la grilla (con nombre): ahí van los asignados a ese turno; «Sin turno»: los que no tienen ninguno; si no,
 // todos los del evento.
 function svSlotDeLista(c) { return svSlotsLista(c).find(s => s.id === listaSlotId) || null; }
+// 10-dic (Thomas: «en presentismo tiene que estar sólo la que está confirmada, no coincide el número con el panel»): en
+// Externos la lista trae a los mismos que el panel cuenta como confirmados ese día (el cuadro «Por fecha»): en un turno de
+// la grilla, quien confirmó ese turno; en un puesto, quien está aprobado o confirmado. Quien ya tiene presente o ausente
+// marcado en ese turno se sigue viendo, para no perder la marca.
+function svConfirmado(x) { return x.estado === 'aprobado' || x.estado === 'confirmado' || Object.values(x.asignaciones || {}).includes('confirmado'); }
 function svEnLista(c) {
   const sl = svSlotDeLista(c);
   const deP = svDeParte(c);
+  const marcado = x => !!(sl && (x.presentes || {})[sl.id]);
   if (sl && sl.sinTurno) return deP.filter(svSinTurno);
   // Servicios: cada uno en los días de su puesto.
-  if (svParte === 'servicios') return deP.filter(x => svFechasDePost(c, x).includes(sl ? sl.fecha : listaDia));
-  if (!sl || !sl.nombre) return deP;
-  return deP.filter(x => { const a = (x.asignaciones || {})[sl.id]; return a && a !== 'rechazado'; });
+  if (svParte === 'servicios') return deP.filter(x => svFechasDePost(c, x).includes(sl ? sl.fecha : listaDia) && (!SV_APP_EXT || svConfirmado(x) || marcado(x)));
+  if (!sl || !sl.nombre) return SV_APP_EXT ? deP.filter(x => svConfirmado(x) || marcado(x)) : deP;
+  return deP.filter(x => { const a = (x.asignaciones || {})[sl.id]; return SV_APP_EXT ? (a === 'confirmado' || (a && a !== 'rechazado' && marcado(x))) : (a && a !== 'rechazado'); });
 }
 const svDiaCorto = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
 // ── 6-dic, pedidos de Mercedes para la app de Externos ──
