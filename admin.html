@@ -2096,6 +2096,7 @@ tr:hover td{background:#f9f9fb}
 #mGestionar .post-table-wrap table{width:100%;border-collapse:separate;border-spacing:0}
 #mGestionar .post-table-wrap thead th{position:sticky;top:0;z-index:2;background:#f9fafb;box-shadow:inset 0 -1px 0 #e5e7eb}
 #mGestionar .post-table-wrap td{padding-top:8px;padding-bottom:8px;vertical-align:middle}
+.wa-para{font-size:13px;color:var(--muted,#6b7280);margin:0 0 8px}.wa-siempre{margin:4px 0 14px;font-size:13px}.wa-siempre summary{cursor:pointer;color:var(--muted,#6b7280)}
 #mGestionar td.cn{min-width:250px;max-width:300px}
 #mGestionar .post-table-wrap th,#mGestionar .post-table-wrap td{padding-left:9px;padding-right:9px}
 #mGestionar .post-table-wrap th:first-child,#mGestionar .post-table-wrap td:first-child{padding-left:14px;width:28px}
@@ -3162,6 +3163,18 @@ tr:hover td{background:#f9f9fb}
 
 <!-- Modal: Disponibilidad (admin) -->
 <!-- Todas las disponibilidades, en un solo lugar -->
+<div class="modal-bg" id="mWa" style="display:none;z-index:1200" onclick="bgClose('mWa',event)">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-title"><span>Mensaje de WhatsApp</span><button class="mclose" onclick="closeM('mWa')">✕</button></div>
+    <div class="wa-para" id="waPara"></div>
+    <div class="wa-para">Es el mensaje que va escrito; lo podés cambiar antes de abrir WhatsApp.</div><textarea class="fi" id="waTxt" rows="6" aria-label="El mensaje" style="resize:vertical;min-height:150px;margin-bottom:12px"></textarea>
+    <details class="wa-siempre" id="waSiempre"><summary>Cambiar el mensaje de siempre</summary>
+      <div class="wa-para" style="margin:10px 0 8px">Es el que sale armado para todos. {nombre}, {evento} y {fechas} se completan solos.</div><textarea class="fi" id="waPlantilla" rows="5" aria-label="El mensaje de siempre" style="resize:vertical;min-height:130px"></textarea>
+      <div class="ma" style="margin-top:8px"><button class="btn btn-sec btn-sm" onclick="waOriginal()">Volver al original</button><button class="btn btn-primary btn-sm" onclick="waGuardarPlantilla()">Guardar</button></div>
+    </details>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mWa')">Cancelar</button><button class="btn btn-primary" onclick="waEnviar()">Abrir WhatsApp</button></div>
+  </div>
+</div>
 <div class="modal-bg" id="mDisps" style="display:none" onclick="bgClose('mDisps',event)">
   <div class="modal" style="max-width:960px">
     <div class="modal-title"><span>Disponibilidades</span><button class="mclose" onclick="closeM('mDisps')">✕</button></div>
@@ -4832,6 +4845,8 @@ async function loadAll() {
   dispoEnvios = (deCfg && deCfg.value && typeof deCfg.value === 'object' && !Array.isArray(deCfg.value)) ? deCfg.value : {};
   const drCfg = (cfgData || []).find(c => c.key === 'dispo_reparto');
   if (drCfg && drCfg.value && typeof drCfg.value === 'object' && !Array.isArray(drCfg.value)) dispoReparto = { roles: drCfg.value.roles && typeof drCfg.value.roles === 'object' ? drCfg.value.roles : {}, nunca: drCfg.value.nunca || 'ambas' };
+  const waCfg = (cfgData || []).find(c => c.key === 'wa_mensaje');
+  waMensaje = (waCfg && waCfg.value && typeof waCfg.value.texto === 'string') ? waCfg.value.texto : '';
   const dfCfg = (cfgData || []).find(c => c.key === 'dispo_fijos');
   dispoFijos = (dfCfg && dfCfg.value && typeof dfCfg.value === 'object' && !Array.isArray(dfCfg.value)) ? dfCfg.value : {};
   const sfCfg = (cfgData || []).find(c => c.key === 'servicios_fijos');
@@ -12883,16 +12898,50 @@ function waNumero(tel) {
   if (d.length === 12 && d.slice(2, 4) === '15') d = d.slice(0, 2) + d.slice(4);   // 11 15 xxxx xxxx → 11 xxxx xxxx
   return d.length === 10 ? '549' + d : '';
 }
-// El mensaje que ya va escrito en WhatsApp Web.
-function gMensajeWa(x, c) {
+// El mensaje que ya va escrito en WhatsApp Web. 10-dic (Thomas: «la posibilidad de modificar el mensaje… al tocar el número»):
+// al tocar el teléfono se abre una ventana con el mensaje para cambiarlo esa vez, y el «de siempre» (config.wa_mensaje) se
+// puede cambiar ahí mismo; {nombre}, {evento} y {fechas} se completan solos.
+const WA_ORIGINAL = 'Hola {nombre}, ¿cómo estás? Te escribimos de SBS: falta que nos confirmes tu asistencia a {evento} ({fechas}). Revisá tu mail (fijate también en Spam o Promociones) y tocá el botón de confirmar o no. ¡Gracias!';
+let waMensaje = '', waPostId = '';
+function waPlantillaActual() { return String(waMensaje || '').trim() || WA_ORIGINAL; }
+function waArmar(plantilla, x, c) {
   const pila = (nombrePropio(x.nombre || '').split(/\s+/)[0] || '').trim(), fs = convFechasArr(c).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
-  const fecha = fs.length ? (fs.length > 1 ? fs.map(f => fechaDMA(f).slice(0, 5)).join(', ') : fechaDMA(fs[0]).slice(0, 5)) : '';
-  return 'Hola' + (pila ? ' ' + pila : '') + ', ¿cómo estás? Te escribimos de SBS: falta que nos confirmes ' + (fs.length > 1 ? 'estas fechas' : 'esta fecha') + ' de ' + String(c.nombre || '').split(' — ')[0] + (fecha ? ' (' + fecha + ')' : '') + '. Revisá tu mail (fijate también en Spam o Promociones) y tocá el botón de confirmar o no. ¡Gracias!';
+  const fechas = fs.map(f => fechaDMA(f).slice(0, 5)).join(', '), evento = String(c.nombre || '').split(' — ')[0];
+  return String(plantilla).split('{nombre}').join(pila).split('{evento}').join(evento).split('{fechas}').join(fechas)
+    .replace(/ \(\)/g, '').replace(/ +([,.:;!?])/g, '$1').replace(/ {2,}/g, ' ').trim();
 }
+function gMensajeWa(x, c) { return waArmar(waPlantillaActual(), x, c); }
+function waAbrir(postId) {
+  const x = posts.find(p => p.id === postId), c = x && convs.find(k => k.id === x.convId); if (!x || !c) return;
+  waPostId = postId;
+  const p = people.find(pp => pp.id === x.personaId);
+  document.getElementById('waPara').textContent = 'Para ' + nombrePropio((p && p.nombre) || x.nombre || '') + ' · ' + telDePost(x);
+  document.getElementById('waTxt').value = gMensajeWa(x, c);
+  document.getElementById('waPlantilla').value = waPlantillaActual();
+  document.getElementById('waSiempre').open = false;
+  showM('mWa');
+}
+function waEnviar() {
+  const x = posts.find(p => p.id === waPostId), wa = x ? waNumero(telDePost(x)) : ''; if (!wa) { toast('No se pudo armar el número'); return; }
+  const txt = document.getElementById('waTxt').value.trim();
+  window.open('https://web.whatsapp.com/send?phone=' + wa + (txt ? '&text=' + encodeURIComponent(txt) : ''), '_blank', 'noopener');
+  closeM('mWa');
+}
+async function waGuardarPlantilla(texto) {
+  const t = String(texto != null ? texto : document.getElementById('waPlantilla').value).trim();
+  const nuevo = t === WA_ORIGINAL ? '' : t;
+  try { const r = await sb.from('config').upsert({ key: 'wa_mensaje', value: { texto: nuevo }, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
+  catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); return; }
+  waMensaje = nuevo;
+  document.getElementById('waPlantilla').value = waPlantillaActual();
+  const x = posts.find(p => p.id === waPostId), c = x && convs.find(k => k.id === x.convId); if (x && c) document.getElementById('waTxt').value = gMensajeWa(x, c);
+  toast(nuevo ? '✓ Guardado: es el mensaje de siempre para todos' : '✓ Volvió el mensaje original');
+}
+function waOriginal() { if (!confirm('¿Volver al mensaje original para todos?')) return; waGuardarPlantilla(WA_ORIGINAL); }
 function gFaltaHTML(x, c) {
   const tel = telDePost(x), wa = waNumero(tel);
   return ' <span class="g-falta">Falta responder</span>' + (tel
-    ? (wa ? ' <a class="g-tel" href="https://web.whatsapp.com/send?phone=' + wa + '&text=' + encodeURIComponent(gMensajeWa(x, c)) + '" target="_blank" rel="noopener" title="Escribirle por WhatsApp Web, con el mensaje ya armado">' + e(tel) + '</a>' : ' <span class="g-tel sin">' + e(tel) + '</span>')
+    ? (wa ? ' <a class="g-tel" href="#" onclick="waAbrir(\'' + x.id + '\');return false" title="Escribirle por WhatsApp Web: se abre el mensaje para revisarlo o cambiarlo antes">' + e(tel) + '</a>' : ' <span class="g-tel sin">' + e(tel) + '</span>')
       + '<button type="button" class="g-copiar" onclick="gCopiarTel(\'' + x.id + '\')" title="Copiar el número">Copiar</button>'
     : ' <span class="g-tel sin">sin teléfono</span>');
 }

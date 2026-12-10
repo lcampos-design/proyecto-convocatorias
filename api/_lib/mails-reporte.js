@@ -25,14 +25,16 @@ export function detalleIncidencias(lista) {
 const FT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const P = 'margin:0 0 16px;font-size:15px;line-height:1.65;color:#374151';
 const pT = t => `<p style="${P}">${esc(t)}</p>`;
-// El saludo de mail-sbs.js, a la izquierda (debajo del logo) en vez de centrado.
-const saludoTarjeta = () => saludoNavidad().replace('align="center" ', '').replace('margin:16px auto 0', 'margin:0 0 22px');
+// El saludo de mail-sbs.js, a la misma altura del logo y contra el costado derecho (10-dic, Thomas).
+const saludoTarjeta = () => saludoNavidad().replace('align="center" ', 'align="right" ').replace('margin:16px auto 0', 'margin:0 0 0 auto');
 
 function armar({ titulo, hola, parrafos, boton, link, todos, firmaTexto, pie }) {
   const html = `<div style="background:#f5f5f7;margin:0;padding:32px 16px;font-family:${FT}">
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:40px 44px">
-  <img src="${SITIO}/logo-sbs.png" alt="Show Business Solutions" width="56" height="56" style="display:block;width:56px;height:56px;border:0;margin-bottom:22px">
-  ${saludoTarjeta()}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px"><tr>
+    <td style="vertical-align:middle;width:56px"><img src="${SITIO}/logo-sbs.png" alt="Show Business Solutions" width="56" height="56" style="display:block;width:56px;height:56px;border:0"></td>
+    <td align="right" style="vertical-align:middle;text-align:right">${saludoTarjeta()}</td>
+  </tr></table>
   ${pT(hola + ':')}${parrafos.map(pT).join('')}
   ${link ? `<p style="margin:22px 0"><a href="${esc(link)}" style="display:inline-block;background:#0f1117;color:#ffffff;text-decoration:none;font-size:16px;font-weight:bold;padding:14px 26px;border-radius:10px">${esc(boton)}</a></p>` : ''}
   ${todos ? `<p style="${P}">Todos los informes de los shows, en un solo lugar: <a href="${esc(todos)}" style="color:#0f1117;font-weight:bold">ver todos los informes</a>.</p>` : ''}
