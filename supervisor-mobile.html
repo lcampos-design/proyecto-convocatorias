@@ -282,8 +282,11 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .pl-btn:active{transform:scale(.96)}
 .pl-p.on{background:#1F6E43;color:#CFF5DC}
 .pl-a.on{background:var(--grave);color:var(--grave-letra)}
-.pl-ch{display:inline-flex;align-items:center;justify-content:center;width:40px;padding:0!important}.pl-ch svg{width:20px;height:20px;display:block}
-.pl-ch.on{background:#E8B10A;color:#1a1a1a}
+.pl-ch{position:relative;display:inline-flex;align-items:center;justify-content:center;width:46px;padding:0!important;color:#B8B8B8;--franja:var(--tarjeta)}.pl-ch svg{width:28px;height:28px;display:block}
+.pl-ch.on{background:#FFF1CC;color:#F07F13;--franja:#FFE45C;box-shadow:inset 0 0 0 2px #F07F13}
+.pl-ch.on::after{content:'✓';position:absolute;right:-3px;top:-4px;width:17px;height:17px;border-radius:50%;background:#1F6E43;color:#fff;font:700 11px/17px var(--inc-fuente);text-align:center}
+.lista-resumen .lr-ch{cursor:pointer;border:1px solid var(--linea);display:inline-flex;align-items:center;gap:5px;color:var(--tinta);--franja:var(--tarjeta)}.lista-resumen .lr-ch svg{width:17px;height:17px;color:#F07F13;--franja:#FFE45C}
+.lista-resumen .lr-ch.on{background:var(--tinta);color:var(--fondo)}.lista-resumen .lr-ch.on strong{color:inherit}
 .pl-acts{display:flex;gap:4px;flex-shrink:0;margin-left:auto}
 #listaBody .pl-btn{padding:0 11px}
 .fb-send{width:100%;min-height:50px;padding:0 14px;background:var(--tinta);color:var(--fondo);border:0;border-radius:12px;font:600 15px var(--inc-fuente);cursor:pointer;margin-top:14px}
@@ -2227,7 +2230,7 @@ function svCtDeFila(x, sl) {
 function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  svSoloTarde = false; svComs = null;
+  svSoloTarde = false; svChFiltro = ''; svComs = null;
   const slots = slotsDe(c);
   if (!slots.length) { toast('Este evento no tiene fechas cargadas'); return; }
   // Arranca en el día de hoy; si no hay, en el próximo; si ya pasaron todos, en el último (o el que se abrió).
@@ -2404,7 +2407,19 @@ function svElemTexto(e) {
 }
 // 10-dic (Thomas: «al lado de presentes, sólo para validadores y supervisores, un ícono de chaleco para marcar si le dieron
 // o no ese chaleco»): un toque lo marca y otro lo saca. Es el mismo «Chaleco» de Elementos (se ve también ahí y en el panel).
-const SV_CHALECO_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 5 5v15h6V9L8 3Z"/><path d="M16 3l3 2v15h-6V9l3-6Z"/><path d="M8 3c1 2 2.3 3 4 3s3-1 4-3"/><path d="M5 13h6M13 13h6M5 16.5h6M13 16.5h6"/></svg>';
+const SV_CHALECO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.2 2 4.5 4.6c-.3.2-.5.6-.5 1V21c0 .6.4 1 1 1h5.4c.6 0 1-.4 1-1V9.6c0-.2 0-.4-.1-.6L8.2 2Zm7.6 0 3.7 2.6c.3.2.5.6.5 1V21c0 .6-.4 1-1 1h-5.400c-.6 0-1-.4-1-1V9.600c0-.2 0-.4.1-.6L15.800 2Z"/><path fill="var(--franja,#fff)" d="M4 12.500h7.400v1.800H4zm8.600 0H20v1.800h-7.400zM4 16.300h7.400v1.800H4zm8.600 0H20v1.800h-7.400z"/></svg>';
+// El total de chalecos del turno (10-dic, Thomas: «que haya un total de chalecos entregados, que se pueda filtrar»): el
+// botón del resumen va pasando por todos → los que lo tienen → a los que les falta.
+var svChFiltro = '';
+function svTieneChaleco(x) { const e = svElemDe(x, listaSlotId); return !!(e && e.chaleco); }
+function svChFiltrar() { svChFiltro = svChFiltro === '' ? 'con' : svChFiltro === 'con' ? 'sin' : ''; renderLista(); }
+function svChPasa(x) { return !svChFiltro || (svLlevaChaleco(x) && (svChFiltro === 'con') === svTieneChaleco(x)); }
+function svChResumenHTML(base) {
+  const llevan = base.filter(svLlevaChaleco); if (!llevan.length) { svChFiltro = ''; return ''; }
+  const con = llevan.filter(svTieneChaleco).length;
+  const txt = svChFiltro === 'con' ? 'Con chaleco <strong>' + con + '</strong>' : svChFiltro === 'sin' ? 'Sin chaleco <strong>' + (llevan.length - con) + '</strong>' : 'Chalecos <strong>' + con + ' de ' + llevan.length + '</strong>';
+  return '<span class="lr-ch' + (svChFiltro ? ' on' : '') + '" onclick="svChFiltrar()" title="Chalecos entregados a supervisores y validadores en este turno. Tocá para ver a los que lo tienen, a los que les falta, o a todos">' + SV_CHALECO_SVG + txt + '</span>';
+}
 function svLlevaChaleco(x) { return svConElementos() && /validador|supervisor/i.test(String((x && x.puesto) || '')); }
 function svChalecoBtn(x) {
   if (!svLlevaChaleco(x) || !listaSlotId) return '';
@@ -2540,15 +2555,16 @@ function renderLista() {
   document.getElementById('listaResumen').innerHTML =
     `<span>${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-p">Presentes <strong>${pres}</strong></span><span class="lr-a">Ausentes <strong>${aus}</strong></span><span class="lr-s">Sin marcar <strong>${base.length - pres - aus}</strong></span>`
     + (tardes ? `<span class="lr-t${svSoloTarde ? ' on' : ''}" onclick="svToggleTarde()" title="Los que tienen el presente más de ${SV_TOLERANCIA} minutos después del inicio de su horario. Tocá para ver sólo a ellos">Tarde <strong>${tardes.size}</strong></span>` : '')
+    + (SV_APP_EXT ? svChResumenHTML(base) : '')
     + (SV_APP_EXT && svComs !== null && sl ? (n => `<span class="lr-c" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">${n ? 'Comentarios <strong>' + n + '</strong>' : '+ Comentario del turno'}</span>`)(svComsDe(listaSlotId).length) : '');
   const sector = document.getElementById('listaSector').value;
   // El buscador (5-dic, Mercedes: «un buscador para escribir y buscar a alguien por nombre o apellido»): sólo en Externos;
   // cada palabra tiene que estar en el nombre, sin importar mayúsculas ni tildes.
   const bq = document.getElementById('listaBuscar'); bq.hidden = !SV_APP_EXT;
   const q = SV_APP_EXT ? incSinTildes(bq.value.trim()).split(/\s+/).filter(Boolean) : [];
-  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)));
+  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x));
   const body = document.getElementById('listaBody');
-  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
+  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
   // (acreditaciones para las de acreditaciones; los demás servicios para la de servicios).
   const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => svZona === 'servicios' ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;
