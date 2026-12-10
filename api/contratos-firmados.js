@@ -13,6 +13,10 @@
 // { area: 'arena' | 'externos' | 'espana', desde: ISO } → { ok, contratos: [{ id, carpeta_mes, carpeta_show,
 //   archivo, firmado_at, pdf }], cursor, mas } (cursor: hasta dónde miró; el script sigue desde ahí)
 // { area, desde, contar: true } → { ok, pendientes, carpetas: { "mes/show": n } } (sin los PDF).
+// 10-dic (Thomas: «dejar los PDF en Drive, en todo caso anclar el link»): el script avisa dónde quedó cada uno.
+// { enlaces: [{ id, link }] } → { ok, anotados } (guarda el link del Drive en contratos.pdf_drive; contratos-drive.sql)
+// { area, desde, enlazar: true } → { ok, contratos: [{ id, firmado_at, anio, carpeta_show, archivo }], cursor, mas }
+//   (los firmados que todavía no tienen el link, sin el PDF: para anotar el de los que ya estaban guardados).
 // Arena son los de los shows del Arena y de "ambas áreas" (como el mail del contrato); Externos y España, los suyos.
 
 import crypto from 'crypto';
@@ -80,12 +84,33 @@ export default async function handler(req, res) {
   if (!servicio) return res.status(500).json({ error: 'Falta configurar en Vercel la clave de Supabase' });
   let cuerpo;
   try { cuerpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (_) { return res.status(400).json({ error: 'El pedido no es JSON' }); }
+  // El link del Drive de los que el script acaba de guardar (o de encontrar ya guardados). No toca nada más del contrato.
+  if (Array.isArray(cuerpo.enlaces)) {
+    const validos = cuerpo.enlaces.filter(x => x && /^[\w-]{6,64}$/.test(String(x.id)) && /^https:\/\/drive\.google\.com\/[\w\-./?=&%]+$/.test(String(x.link))).slice(0, 300);
+    let anotados = 0, detalle = '';
+    for (let i = 0; i < validos.length; i += 10) {
+      await Promise.all(validos.slice(i, i + 10).map(async x => {
+        const r = await fetch(`${SB_URL}/rest/v1/contratos?id=eq.${encodeURIComponent(x.id)}&estado=eq.firmado`, { method: 'PATCH', headers: { apikey: servicio, Authorization: `Bearer ${servicio}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ pdf_drive: String(x.link) }) });
+        if (r.ok) anotados++; else if (!detalle) detalle = (await r.text()).slice(0, 300);
+      }));
+    }
+    return res.status(detalle && !anotados ? 500 : 200).json({ ok: !detalle || anotados > 0, anotados, recibidos: validos.length, detalle: /pdf_drive/.test(detalle) ? 'Falta correr contratos-drive.sql en Supabase (la columna pdf_drive)' : detalle });
+  }
   const area = ['arena', 'externos', 'espana'].includes(cuerpo.area) ? cuerpo.area : 'arena';
   const desde = new Date(cuerpo.desde || '2026-01-01T00:00:00Z');
   if (isNaN(desde.getTime())) return res.status(400).json({ error: 'La fecha "desde" no es válida' });
   const hasta = new Date(Date.now() - 10 * 60000).toISOString();
   const base = `estado=eq.firmado&pdf_firmado=not.is.null&fecha_firma=gt.${encodeURIComponent(cuerpo.desde || desde.toISOString())}&fecha_firma=lt.${encodeURIComponent(hasta)}`;
   const LISTA = 'id,nombre,cuil,fecha_show,fecha_firma,solo_documentos,convocatorias(nombre,area,fecha)';
+
+  // Los firmados que todavía no tienen anotado el link del Drive (sin el PDF): el script busca el archivo ya guardado.
+  if (cuerpo.enlazar) {
+    const TANDA = 300;
+    const r = await sb(servicio, `contratos?select=${LISTA}&estado=eq.firmado&pdf_drive=is.null&fecha_firma=gt.${encodeURIComponent(cuerpo.desde || desde.toISOString())}&fecha_firma=lt.${encodeURIComponent(hasta)}&order=fecha_firma.asc,id.asc&limit=${TANDA}`);
+    if (!r.ok) return res.status(500).json({ error: /pdf_drive/.test(JSON.stringify(r.data || '')) ? 'Falta correr contratos-drive.sql en Supabase (la columna pdf_drive)' : 'No se pudieron leer los contratos', detalle: (r.data && r.data.message) || '' });
+    const todos = r.data || [];
+    return res.status(200).json({ ok: true, area, contratos: todos.filter(c => areaDe(c) === area).map(c => Object.assign({ id: c.id, firmado_at: c.fecha_firma }, ubicacion(c, area))), cursor: todos.length ? todos[todos.length - 1].fecha_firma : null, mas: todos.length === TANDA });
+  }
 
   if (cuerpo.contar) {
     const r = await sb(servicio, `contratos?select=${LISTA}&${base}&order=fecha_firma.asc&limit=5000`);

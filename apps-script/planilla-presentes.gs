@@ -82,7 +82,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '8-dic, el reporte y el informe para socios con el diseño de SBS (y la Navidad)';
+var VERSION = '10-dic, el link del Drive de cada contrato firmado queda anotado en la plataforma';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -1307,9 +1307,13 @@ function claveArchivo_(n) { var p = String(n || '').replace(/\.pdf$/i, '').split
 var ARCHIVOS_ = {};
 function yaEsta_(carpeta, nombre) {
   var k = carpeta.getId(), c = ARCHIVOS_[k];
-  if (!c) { c = ARCHIVOS_[k] = {}; var it = carpeta.getFiles(); while (it.hasNext()) c[claveArchivo_(it.next().getName())] = true; }
+  if (!c) { c = ARCHIVOS_[k] = {}; var it = carpeta.getFiles(); while (it.hasNext()) { var f = it.next(); c[claveArchivo_(f.getName())] = f.getId(); } }
   return !!c[claveArchivo_(nombre)];
 }
+// 10-dic: el link del archivo ya guardado (para anotarlo en la plataforma), o nada.
+function linkArchivo_(carpeta, nombre) { if (!yaEsta_(carpeta, nombre)) return ''; var id = ARCHIVOS_[carpeta.getId()][claveArchivo_(nombre)]; return typeof id === 'string' && id ? 'https://drive.google.com/file/d/' + id + '/view' : ''; }
+// La carpeta del show si ya está (sin crearla).
+function carpetaShowSiEsta_(raiz, nombre) { var k = raiz.getId(); if (!CARPETAS_SHOW_[k]) { var c = CARPETAS_SHOW_[k] = { por: {}, max: 0 }, it = raiz.getFolders(); while (it.hasNext()) { var f = it.next(), n = f.getName(), m = n.match(/^\s*(\d+)\s*-\s*(.*)$/); if (m) c.max = Math.max(c.max, Number(m[1])); c.por[normal_(m ? m[2] : n)] = f; } } return CARPETAS_SHOW_[k].por[normal_(nombre)] || null; }
 // forzar: sin esperar los 15 minutos (guardar_firmados). Corta a los 2 minutos y medio; sigue en la vuelta siguiente.
 function firmados_(clave, forzar) {
   var props = PropertiesService.getScriptProperties(), ahora = Date.now();
@@ -1329,7 +1333,7 @@ function firmados_(clave, forzar) {
     };
     var desde = props.getProperty('firmados_desde_' + area) || '2026-01-01T00:00:00Z', guardados = 0, ya = 0, sinCarpeta = 0;
     while (Date.now() - ahora < 150000) {
-      var r = pedirFirmados_(clave, { area: area, desde: desde });
+      var r = pedirFirmados_(clave, { area: area, desde: desde }), enlaces = [];
       if (!r || !r.ok) { resumen.push(area + ': no se pudieron pedir · ' + JSON.stringify(r)); return; }
       for (var i = 0; i < r.contratos.length; i++) {
         var c = r.contratos[i];
@@ -1339,11 +1343,14 @@ function firmados_(clave, forzar) {
           else {
             var dest = carpetaShow_(raiz, c.carpeta_show);
             if (yaEsta_(dest, c.archivo)) ya++;
-            else { dest.createFile(Utilities.newBlob(Utilities.base64Decode(c.pdf), 'application/pdf', c.archivo)); ARCHIVOS_[dest.getId()][claveArchivo_(c.archivo)] = true; guardados++; }
+            else { var nuevo = dest.createFile(Utilities.newBlob(Utilities.base64Decode(c.pdf), 'application/pdf', c.archivo)); ARCHIVOS_[dest.getId()][claveArchivo_(c.archivo)] = nuevo.getId(); guardados++; }
+            var lk = linkArchivo_(dest, c.archivo); if (lk) enlaces.push({ id: c.id, link: lk });
           }
           desde = c.firmado_at; props.setProperty('firmados_desde_' + area, desde);
         } catch (e) { resumen.push(area + ': no se pudo guardar ' + c.archivo + ' · ' + e + (/auth\/drive|permiso para llamar|permission to call/i.test(String(e)) ? ' → falta el permiso de Google para guardar en el Drive: ejecutar "autorizar" y aceptar todo' : ' (¿la cuenta del script es colaboradora de la unidad compartida?)')); quedan = true; return; }
       }
+      // 10-dic: a la plataforma, dónde quedó cada uno (el link del archivo).
+      if (enlaces.length) { var re = pedirFirmados_(clave, { enlaces: enlaces }); if (!re || !re.ok) resumen.push(area + ': no se pudo anotar el link del Drive · ' + JSON.stringify(re)); }
       if (r.cursor && r.cursor > desde) { desde = r.cursor; props.setProperty('firmados_desde_' + area, desde); }
       if (!r.mas) break;
     }
@@ -1380,6 +1387,39 @@ function autorizar() {
   } else {
     Logger.log('Esta versión de Apps Script no deja pedirlos de nuevo desde acá: en myaccount.google.com/connections (con esta cuenta) quitarle el acceso a este proyecto y volver a ejecutar "guardar_firmados"; en la ventana de Google, "Seleccionar todo".');
   }
+}
+// 10-dic: anota en la plataforma el link del Drive de los firmados que YA estaban guardados (los de antes). Se ejecuta a
+// mano desde el editor: elegir "enlazar_firmados" y Ejecutar; si el registro dice que quedan, ejecutarlo otra vez.
+// No guarda ni borra nada en el Drive: sólo busca cada archivo en su carpeta y pasa el link.
+function enlazar_firmados() {
+  var props = PropertiesService.getScriptProperties(), clave = props.getProperty('CLAVE'), ahora = Date.now();
+  if (!clave) throw new Error('Falta la propiedad CLAVE.');
+  Logger.log('Versión del script: ' + VERSION);
+  Object.keys(FIRMADOS_AREAS).forEach(function (area) {
+    var lista = destinos_(props.getProperty(FIRMADOS_AREAS[area])), raices = {};
+    if (!lista.length) return;
+    var raizDe = function (anio) {
+      var d = destinoDe_(lista, anio); if (!d) return null;
+      var k = d.anio + '|' + d.codigo + '|' + d.sub.join('/');
+      if (raices[k] === undefined) { var f = DriveApp.getFolderById(d.codigo); for (var j = 0; f && j < d.sub.length; j++) { var it = f.getFoldersByName(d.sub[j]); f = it.hasNext() ? it.next() : null; } raices[k] = f; }
+      return raices[k];
+    };
+    var desde = props.getProperty('enlazar_desde_' + area) || '2026-01-01T00:00:00Z', anotados = 0, sinArchivo = 0, quedan = false;
+    while (true) {
+      if (Date.now() - ahora > 240000) { quedan = true; break; }
+      var r = pedirFirmados_(clave, { area: area, desde: desde, enlazar: true });
+      if (!r || !r.ok) { Logger.log(area + ': no se pudo preguntar · ' + JSON.stringify(r)); return; }
+      var enlaces = [];
+      r.contratos.forEach(function (c) {
+        var raiz = raizDe(c.anio), dest = raiz ? carpetaShowSiEsta_(raiz, c.carpeta_show) : null, lk = dest ? linkArchivo_(dest, c.archivo) : '';
+        if (lk) enlaces.push({ id: c.id, link: lk }); else sinArchivo++;
+      });
+      if (enlaces.length) { var re = pedirFirmados_(clave, { enlaces: enlaces }); if (!re || !re.ok) { Logger.log(area + ': no se pudo anotar · ' + JSON.stringify(re)); return; } anotados += re.anotados || 0; }
+      if (r.cursor) { desde = r.cursor; props.setProperty('enlazar_desde_' + area, desde); }
+      if (!r.mas) break;
+    }
+    Logger.log(area + ': ' + anotados + ' link(s) anotado(s)' + (sinArchivo ? ', ' + sinArchivo + ' sin el archivo en su carpeta (se anotan cuando se guarden)' : '') + (quedan ? ' · QUEDAN: ejecutar "enlazar_firmados" otra vez' : ' · terminado'));
+  });
 }
 // Los guarda ya (sin esperar los 15 minutos).
 function guardar_firmados() {
