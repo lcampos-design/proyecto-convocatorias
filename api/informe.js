@@ -126,7 +126,7 @@ export function paginaTodos(tipo, filas) {
     + '<p class="intro">' + (socios ? 'Cada show del Movistar Arena, con los contratos, el personal y las incidencias. ' : 'Cada show del Movistar Arena, con su informe de incidencias. ')
     + 'Están siempre actualizados y, si lo necesitan en PDF, se descarga desde cada informe.</p>'
     + (filas.length ? porMesTodos(filas, fila) : '<div class="vacio">Todavía no hay informes.</div>')
-    + '<p class="pie">Proyecto llevado a cabo por la GERENCIA DE RR. HH.</p>'
+    + '<p class="pie">Proyecto llevado a cabo por la <b>Gerencia de RR. HH.</b></p>'
     + '</div><script src="/navidad.js" defer></script></body></html>';
 }
 
@@ -150,7 +150,7 @@ async function sb(servicio, ruta) {
 const pagina = (titulo, texto) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titulo}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap"></head>
 <body style="margin:0;font-family:Poppins,sans-serif;background:#E8E7E3;color:#1a1a1a;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;box-sizing:border-box">
-<div style="max-width:420px;text-align:center"><img src="${SITIO}/logo-sbs.png" alt="SBS" width="56" height="56"><h1 style="font-size:20px;margin:16px 0 8px">${titulo}</h1><p style="color:#5c5c5c;line-height:1.6;margin:0">${texto}</p><p style="margin:28px 0 0;font-size:11px;color:#8a8a8a">Proyecto llevado a cabo por la GERENCIA DE RR. HH.</p></div></body></html>`;
+<div style="max-width:420px;text-align:center"><img src="${SITIO}/logo-sbs.png" alt="SBS" width="56" height="56"><h1 style="font-size:20px;margin:16px 0 8px">${titulo}</h1><p style="color:#5c5c5c;line-height:1.6;margin:0">${texto}</p><p style="margin:28px 0 0;font-size:11px;color:#8a8a8a">Proyecto llevado a cabo por la <b>Gerencia de RR. HH.</b></p></div></body></html>`;
 
 // Para los socios: arriba, los contratos y el personal del show; abajo, el informe de incidencias de siempre. Sin nombres:
 // sólo cuántos. Pendiente = enviado sin firmar (lo abrió o no); les llega un recordatorio por día hasta que firmen.
