@@ -102,7 +102,7 @@
     // Cada lugar:
     + '#sec-dashboard>.sec-cab>.nv-saludo{margin-left:auto}'                                   // el panel: el Dashboard
     // la app y la gerencia: la portada, sin la caja gris de atrás (9-dic, Thomas: «se ve medio feo con ese cuadrado atrás»)
-    + '.nv-portada{margin-top:10px}.nv-portada .nv-saludo{padding:4px 10px 4px 4px}'
+    + '.nv-portada{margin-top:10px}.nv-portada .nv-saludo{padding:4px 10px 4px 4px}#screenHome .nv-portada{display:flex;justify-content:flex-end}'
     // las públicas: a la derecha, en el mismo renglón que el título (9-dic, Thomas: «evitar que estén en dos renglones»);
     // en las de título alto, arriba a la derecha
     + '.page-header>.nv-fila{position:absolute;right:14px;top:50%;transform:translateY(-50%);display:flex;z-index:1}'
