@@ -123,17 +123,17 @@ async function responder(i, resp) {
   try {
     const d = await llamar(t.par, resp);
     if (d.ok) { t.estado = d.estado; t.whatsapp = d.whatsapp || null; pintar(resp === 'si' ? '¡Listo! Confirmaste el ' + diaLargo(t.fecha).toLowerCase() + '.' : 'Listo, avisamos que no podés el ' + diaLargo(t.fecha).toLowerCase() + '.'); }
-    else pintar('No se pudo registrar (puede que ya no estés en ese turno). Escribile a la coordinación.');
+    else pintar(d.motivo === 'fuera' ? 'No pudimos confirmarte: ya no figurás en la lista del evento (puede que hayas avisado que no ibas). Escribile a la coordinación para que te vuelvan a sumar.' : 'No se pudo registrar (puede que ya no estés en ese turno). Escribile a la coordinación.');
   } catch (_) { pintar('Hubo un error. Probá de nuevo.'); }
 }
 async function confirmarTodos() {
   document.querySelectorAll('.btn').forEach(b => b.disabled = true);
-  let ok = 0;
+  let ok = 0, fuera = false;
   for (const t of turnos) {
     if (t.estado === 'confirmado' || t.estado === 'rechazado') continue;
-    try { const d = await llamar(t.par, 'si'); if (d.ok) { t.estado = d.estado; t.whatsapp = d.whatsapp || null; ok++; } } catch (_) {}
+    try { const d = await llamar(t.par, 'si'); if (d.ok) { t.estado = d.estado; t.whatsapp = d.whatsapp || null; ok++; } else if (d.motivo === 'fuera') fuera = true; } catch (_) {}
   }
-  pintar(ok ? '¡Listo! Confirmaste ' + ok + ' turno' + (ok === 1 ? '' : 's') + '.' : 'No se pudo registrar. Probá de nuevo.');
+  pintar(!ok && fuera ? 'No pudimos confirmarte: ya no figurás en la lista del evento (puede que hayas avisado que no ibas). Escribile a la coordinación para que te vuelvan a sumar.' : ok ? '¡Listo! Confirmaste ' + ok + ' turno' + (ok === 1 ? '' : 's') + '.' : 'No se pudo registrar. Probá de nuevo.');
 }
 go();
 </script>

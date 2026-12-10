@@ -95,6 +95,9 @@ async function registrar(resp){
     if (data && data.ok) {
       const nombre = data.nombre ? (', ' + String(data.nombre).split(' ')[0]) : '';
       const conv = data.convocatoria ? (' para <strong>' + esc(data.convocatoria) + '</strong>') : '';
+      // 10-dic: si no quedó registrado en ninguna postulación (ya había avisado que no iba, o la sacaron del evento),
+      // no se le dice «confirmás»: antes veía el gracias y en el panel seguía como que no venía.
+      if (resp === 'si' && data.marcadas === 0) { show(noQuedoHTML(data.convocatoria)); return; }
       if (resp === 'si') {
         show('<div class="ic">' + ICONO_SI + '</div><div class="t">¡Gracias' + esc(nombre) + '!</div>'
           + '<div class="center">Registramos que <strong>CONFIRMÁS</strong> tu asistencia' + conv + '. ¡Nos vemos!</div>'
@@ -112,6 +115,11 @@ async function registrar(resp){
     const det = e && (e.message || e.details) ? ' <span style="color:#9ca3af;font-size:12px">(' + esc((e.code ? '[' + e.code + '] ' : '') + (e.message || '') + (e.details ? ' — ' + e.details : '')) + ')</span>' : '';
     show('<div class="center">Hubo un error al registrar tu respuesta. Probá de nuevo en un rato.' + det + '</div>');
   }
+}
+function noQuedoHTML(conv){
+  return '<div class="ic">' + ICONO_NO + '</div><div class="t">No pudimos confirmarte</div>'
+    + '<div class="center">Ya no figurás en la lista' + (conv ? ' de <strong>' + esc(conv) + '</strong>' : '') + ': puede que antes hayas avisado que no ibas, o que tu lugar se haya cubierto.</div>'
+    + '<div class="note">Si querés ir, escribile a la coordinación para que te vuelvan a sumar.</div>';
 }
 // ── Día por día ──
 let DIAS = [], ELEG = new Set(), QUIEN = '', EVENTO = '';
@@ -144,6 +152,7 @@ async function enviarDias(){
     const { data, error } = await sb.rpc('registrar_confirmacion_dias', { p_cuit: CUIT, p_conv_id: CONV, p_dias: si, p_firma: FIRMA });
     if (error) throw error;
     if (!data || !data.ok) { pintarDias('No pudimos registrar tu respuesta. Escribile a la coordinación.'); return; }
+    if (data.marcadas === 0) { show(noQuedoHTML(EVENTO)); return; }
     show('<div class="ic">' + ICONO_SI + '</div><div class="t">¡Gracias' + (QUIEN ? ', ' + esc(QUIEN) : '') + '!</div>'
       + '<div class="center">Registramos que <strong>CONFIRMÁS</strong>' + (EVENTO ? ' para <strong>' + esc(EVENTO) + '</strong>' : '') + ':</div>'
       + '<div class="resumen"><div><b>Vas</b> ' + esc(listaY(si.map(diaLargo))) + '</div>' + (no.length ? '<div class="no"><b>No podés</b> ' + esc(listaY(no.map(diaLargo))) + '</div>' : '') + '</div>'
