@@ -62,7 +62,7 @@ export function marcoMail({ kicker, titulo, cuerpo, firma, instagram }) {
     ${firma ? `<div style="margin-top:26px;padding-top:20px;border-top:1px solid #e6e6e6"><img src="${esc(firma)}" alt="Show Business Solutions · Gerencia de RR. HH." width="260" style="max-width:260px;width:100%;height:auto;display:block;border:0"></div>` : ''}
   </td></tr>
   <tr><td style="padding:30px 0 0">
-    <div style="border-top:1px solid #d9d9d9;padding-top:14px;text-align:center;font-size:11px;color:#9a9a9a;font-family:${F}">Proyecto llevado a cabo por la Gerencia de RR. HH.</div>
+    <div style="border-top:1px solid #d9d9d9;padding-top:14px;text-align:center;font-size:11px;color:#9a9a9a;font-family:${F}">Proyecto llevado a cabo por la GERENCIA DE RR. HH.</div>
     ${instagram ? `<div style="text-align:center;font-size:11px;color:#9a9a9a;margin-top:4px;font-family:${F}">Instagram <a href="https://www.instagram.com/showbs/" style="color:#9a9a9a;text-decoration:underline">@showbs</a> · <a href="https://www.instagram.com/showbspain/" style="color:#9a9a9a;text-decoration:underline">@showbspain</a></div>` : ''}
   </td></tr>
 </table>
