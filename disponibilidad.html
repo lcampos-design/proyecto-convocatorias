@@ -186,6 +186,22 @@ function renderForm(){
 }
 
 function toggleRow(el){ const cb = el.querySelector('input'); cb.checked = !cb.checked; el.classList.toggle('on', cb.checked); if (document.body.classList.contains('acr')) acrCambio(); }
+// 10-dic (Thomas: «están confirmadas para un evento de una sola fecha y no las dejan anotarse para otros en otras
+// fechas»): si algún día marcado choca con un servicio donde ya está, la base no guardaba nada y había que desmarcar y
+// reenviar. Ahora se guardan los demás días y se le dice cuáles quedaron afuera.
+async function guardarDispo(cuil, convId, fechas, slotsConv){
+  const r = await sb.rpc('guardar_disponibilidad', { p_cuit: cuil, p_conv_id: convId, p_fechas: fechas });
+  if (r.error || !r.data || r.data.motivo !== 'convocado') return r;
+  const ch = r.data.choques || [], dias = new Set(ch.map(x => x.fecha));
+  const fechaDe = id => { const s = (slotsConv || []).find(z => String(z.id) === String(id)); return s ? s.fecha : id; };
+  const resto = fechas.filter(id => !dias.has(fechaDe(id)));
+  if (!resto.length || resto.length === fechas.length) return r;
+  const r2 = await sb.rpc('guardar_disponibilidad', { p_cuit: cuil, p_conv_id: convId, p_fechas: resto });
+  if (r2.error || !r2.data || !r2.data.ok) return r;
+  r2.data.salteados = ch; r2.data.quedaron = resto;
+  return r2;
+}
+const avisoSalteados = (r => r && r.length ? '<div style="margin-top:10px;font-size:13px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;text-align:left">No anotamos estos días porque ya estás convocado/a:<ul style="margin:6px 0 0 18px;padding:0">' + r.map(ch => '<li><strong>' + esc(fmtFecha(ch.fecha)) + '</strong> — ' + dondeTxt(ch) + '</li>').join('') + '</ul>Los demás quedaron guardados.</div>' : '');
 function selectedFechas(){ return [...document.querySelectorAll('.drow')].filter(r => r.querySelector('input').checked).map(r => r.dataset.f); }
 
 let prefillTimer = null;
@@ -225,13 +241,13 @@ async function enviar(){
   if (cuil.length !== 11) { err.textContent = 'Ingresá tu CUIL (11 dígitos).'; err.style.display = 'block'; return; }
   const btn = document.getElementById('enviarBtn'); btn.disabled = true; btn.textContent = 'Enviando…';
   try {
-    const { data, error } = await sb.rpc('guardar_disponibilidad', { p_cuit: cuil, p_conv_id: CONV, p_fechas: selectedFechas() });
+    const { data, error } = await guardarDispo(cuil, CONV, selectedFechas(), slots);
     if (error) throw error;
     if (data && data.ok) {
-      const n = selectedFechas().length;
+      const n = (data.quedaron || selectedFechas()).length;
       show(`<div class="card"><div style="font-size:46px;text-align:center;margin-bottom:10px">✅</div>
         <div class="conv-name" style="text-align:center">¡Gracias${data.nombre?', '+esc(String(data.nombre).split(' ')[0]):''}!</div>
-        <div class="center" style="padding:12px 0 0">Registramos tu disponibilidad para <strong>${esc(conv.nombre)}</strong>${n?` (${n} fecha/s)`:' (sin fechas marcadas)'}.<br>Si te seleccionan, te vamos a enviar la confirmación.</div>
+        <div class="center" style="padding:12px 0 0">Registramos tu disponibilidad para <strong>${esc(conv.nombre)}</strong>${n?` (${n} fecha/s)`:' (sin fechas marcadas)'}.<br>Si te seleccionan, te vamos a enviar la confirmación.</div>${avisoSalteados(data.salteados)}
         <button class="btn" onclick="init()">Modificar mi respuesta</button></div>`);
       return;
     }
@@ -330,9 +346,11 @@ async function enviarAcr(){
   err.style.display = 'none'; btn.disabled = true; btn.textContent = 'Enviando…';
   const listo = t => { btn.disabled = false; btn.textContent = 'Enviar mi disponibilidad'; err.innerHTML = t; err.style.display = 'block'; };
   try {
-    const { data, error } = await sb.rpc('guardar_disponibilidad', { p_cuit: acr.cuil, p_conv_id: CONV, p_fechas: selectedFechas() });
+    const { data, error } = await guardarDispo(acr.cuil, CONV, selectedFechas(), slots);
     if (error) throw error;
     if (data && data.ok) {
+      // Los días que no se anotaron (ya está convocado/a) se destildan y se avisa.
+      if (data.salteados) { const q = new Set(data.quedaron); document.querySelectorAll('.drow').forEach(r => { const i = r.querySelector('input'); if (i && i.checked && !q.has(r.dataset.f)) { i.checked = false; r.classList.remove('on'); } }); acrEnviada(); err.innerHTML = avisoSalteados(data.salteados); err.style.display = 'block'; return; }
       if (!acr.nombre && data.nombre) { acr.nombre = String(data.nombre).trim().split(/\s+/)[0]; document.getElementById('acrHola').textContent = 'Hola, ' + acr.nombre; try { localStorage.setItem('dispo_acr', JSON.stringify(acr)); } catch(_) {} }
       acrEnviada(); return;
     }
@@ -410,14 +428,14 @@ async function enviarMes(){
     // días de otros meses de ese mismo evento no se los toca.
     const aMandar = eventosMes.filter(ev => marcados[ev.conv.id].length || (prevPorConv[ev.conv.id] || []).length);
     if (!aMandar.length) { err.textContent = 'Marcá al menos un día.'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Enviar disponibilidad'; return; }
-    const guardados = [], choques = [], cerrados = [], fallidos = [];
+    const guardados = [], choques = [], cerrados = [], fallidos = [], salteados = [];
     let nombre = '';
     for (const ev of aMandar) {
       const deEsteMes = new Set(ev.slots.map(s => s.id));
       const fechas = (prevPorConv[ev.conv.id] || []).filter(f => !deEsteMes.has(f)).concat(marcados[ev.conv.id]);
-      const { data, error } = await sb.rpc('guardar_disponibilidad', { p_cuit: cuil, p_conv_id: ev.conv.id, p_fechas: fechas });
+      const { data, error } = await guardarDispo(cuil, ev.conv.id, fechas, slotsDe(ev.conv));
       if (error) { fallidos.push(ev.conv.nombre); continue; }
-      if (data && data.ok) { guardados.push({ nombre: ev.conv.nombre, n: marcados[ev.conv.id].length }); nombre = nombre || data.nombre || ''; continue; }
+      if (data && data.ok) { const q = data.quedaron ? new Set(data.quedaron) : null; guardados.push({ nombre: ev.conv.nombre, n: q ? marcados[ev.conv.id].filter(f => q.has(f)).length : marcados[ev.conv.id].length }); (data.salteados || []).forEach(ch => salteados.push(ch)); nombre = nombre || data.nombre || ''; continue; }
       if (data && data.motivo === 'no_registrado') {
         err.innerHTML = 'No encontramos tu registro con ese CUIL. Primero tenés que <a class="link" href="candidato.html">registrarte acá</a>.';
         err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Enviar disponibilidad'; return;
@@ -432,7 +450,7 @@ async function enviarMes(){
         <div class="conv-name" style="text-align:center">¡Gracias${nombre ? ', ' + esc(String(nombre).split(' ')[0]) : ''}!</div>
         <div class="center" style="padding:12px 0 0">Registramos tu disponibilidad de ${esc(nombreMes(MES))}:</div>
         <ul class="res">${guardados.map(g => `<li><strong>${esc(g.nombre)}</strong>: ${g.n ? g.n + ' día' + (g.n === 1 ? '' : 's') : 'ningún día'}</li>`).join('')}</ul>
-        <div class="center" style="padding:12px 0 0">Si te seleccionan, te vamos a enviar la confirmación.</div>
+        ${avisoSalteados(salteados)}<div class="center" style="padding:12px 0 0">Si te seleccionan, te vamos a enviar la confirmación.</div>
         <button class="btn" onclick="initMes()">Modificar mi respuesta</button></div>`);
       return;
     }

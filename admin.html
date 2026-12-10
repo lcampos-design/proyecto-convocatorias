@@ -641,6 +641,9 @@ textarea.fi{height:64px;resize:vertical}
 .puesto-cupo .prog-wrap{flex:1}
 .cupo-num{font-size:14px;font-weight:600;color:#111827;font-variant-numeric:tabular-nums}
 .cupo-label{font-size:11px;font-weight:500}
+.bk-chip{display:inline-flex;align-items:center;font-size:11px;font-weight:600;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.g-bk-sep td{background:#eef2ff;color:#3730a3;font-size:12px;font-weight:600;padding:8px 14px!important;border-top:2px solid #c7d2fe}
+.g-bk-sep .btn{margin-left:10px}
 .bm-dia{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.bm-dia-t{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b7280;margin-right:4px}
 .bm-dia-n{font-size:12px;color:#6b7280;margin:6px 0 12px}
 .puesto-cupo.pc-dias{flex:0 0 440px;flex-direction:column;align-items:stretch;gap:5px}
@@ -2962,6 +2965,7 @@ tr:hover td{background:#f9f9fb}
     <div class="fg"><label>Nombre del puesto *</label><input type="text" class="fi" id="puNombre" placeholder="Personal de piso, Seguridad, Producción..."></div>
     <div class="frow">
       <div class="fg"><label>Cupos *</label><input type="number" class="fi" id="puCupos" min="1" placeholder="0"></div>
+      <div class="fg"><label title="Gente de más a la que se le puede mandar, sin tocar el cupo del pedido">Back-ups</label><input type="number" class="fi" id="puBackups" min="0" placeholder="0"></div>
       <div class="fg"><label>Área</label><select class="fi" id="puArea"><option value="">Sin especificar</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
     </div>
     <div class="fg" id="puParteFg" style="display:none"><label>Parte del evento</label><div class="pu-partes"><button type="button" class="pu-parte" data-p="acreditaciones" onclick="puElegirParte('acreditaciones')">Acreditaciones</button><button type="button" class="pu-parte" data-p="servicios" onclick="puElegirParte('servicios')">Servicios</button></div></div>
@@ -3025,6 +3029,7 @@ tr:hover td{background:#f9f9fb}
       <span style="font-size:12px;color:#6b7280">Cupos: <strong id="gCupoUsados">0</strong> de <strong id="gCupoTotal">0</strong></span>
       <div class="prog-wrap" style="max-width:180px;margin:0 12px"><div class="prog-fill" id="gProgFill" style="background:#534AB7;width:0%"></div></div>
       <span style="font-size:12px;font-weight:600" id="gProgPct">0%</span>
+      <span class="bk-chip" id="gBackups" style="margin-left:12px;display:none"></span>
     </div>
     <div class="divider" style="margin:0"></div>
     <div class="g-dias-tabs" id="gDias" style="display:none"></div>
@@ -4774,7 +4779,7 @@ async function loadAll() {
   const [{ data: cData }, { data: pData }, { data: postData }, { data: fbData }, { data: upData }, { data: scData }, { data: solData }, { data: cfgData }, { data: notifData }, { data: respData }, { data: ctData }] = await pResto;
   convs = (cData || []).map(c => ({
     ...c,
-    puestos: (pData || []).filter(p => p.conv_id === c.id).map(p => ({ id: p.id, nombre: p.nombre, cupos: p.cupos, area: p.area || '', desc: p.descripcion || '', remuneracion: p.remuneracion || '', horario: p.horario || '', alConfirmar: !!p.contrato_al_confirmar, parte: p.parte || '', fechas: p.fechas || '', datosMail: (p.datos_mail && typeof p.datos_mail === 'object') ? p.datos_mail : {} }))
+    puestos: (pData || []).filter(p => p.conv_id === c.id).map(p => ({ id: p.id, nombre: p.nombre, cupos: p.cupos, backups: Number(p.backups) || 0, area: p.area || '', desc: p.descripcion || '', remuneracion: p.remuneracion || '', horario: p.horario || '', alConfirmar: !!p.contrato_al_confirmar, parte: p.parte || '', fechas: p.fechas || '', datosMail: (p.datos_mail && typeof p.datos_mail === 'object') ? p.datos_mail : {} }))
   }));
   // Contrato al confirmar (22-nov): la columna está si la trae algún puesto (contrato-al-confirmar.sql).
   puestosConAlConfirmar = (pData || []).some(p => Object.prototype.hasOwnProperty.call(p, 'contrato_al_confirmar'));
@@ -4784,12 +4789,14 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, diasNo: p.dias_no || '', dias: p.dias || '' };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, diasNo: p.dias_no || '', dias: p.dias || '', backup: !!p.backup };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
   // Los días de cada persona en el puesto (8-dic): la columna está si la trae alguna postulación (dias-por-persona.sql).
   postsConDias = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'dias');
+  // Back-ups (10-dic): las columnas están si las traen las postulaciones y los puestos (back-ups.sql).
+  conBackups = (!(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'backup')) && (!(pData || []).length || Object.prototype.hasOwnProperty.call(pData[0], 'backups'));
   feedbacks = fbData || [];
   // Si la base ya tiene la fecha del show en cada feedback (historial-feedback.sql): se ve en lo que llegó.
   fbConFecha = feedbacks.length ? Object.prototype.hasOwnProperty.call(feedbacks[0], 'fecha') : false;
@@ -5175,7 +5182,7 @@ function renderDashboard() {
   const vienen = convs.filter(c => sinGen(c) && convFechasArr(c).some(f => f >= hoy));
   const nArea = k => vienen.filter(c => k === 'fijos' ? esFijo(c.area) : normArea(c.area) === k).length;
   const tile = (n, lbl, sub, clase, ir) => '<div class="d-tile' + (clase ? ' ' + clase : '') + '" onclick="' + ir + '" style="cursor:pointer"><div class="d-tile-n">' + n.toLocaleString('es-AR') + '</div><div style="font-size:12px;color:#6b7280;margin-top:4px;font-weight:500">' + lbl + '</div><div style="font-size:11px;color:#9ca3af;margin-top:2px">' + sub + '</div></div>';
-  const conCupo = vienen.filter(c => (c.puestos || []).some(p => p.cupos > 0)).map(c => { const fs = convFechasArr(c).filter(f => f >= hoy).sort(); return { c, fecha: fs[0], otras: fs.length - 1, usados: posts.filter(p => p.convId === c.id && p.estado !== 'rechazado').length, cupos: (c.puestos || []).reduce((s, p) => s + (p.cupos || 0), 0) }; })
+  const conCupo = vienen.filter(c => (c.puestos || []).some(p => p.cupos > 0)).map(c => { const fs = convFechasArr(c).filter(f => f >= hoy).sort(); return { c, fecha: fs[0], otras: fs.length - 1, usados: posts.filter(p => p.convId === c.id && ocupaCupo(p)).length, cupos: (c.puestos || []).reduce((s, p) => s + (p.cupos || 0), 0) }; })
     .sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 6);
   const filaShow = x => {
     const dias = Math.round((new Date(x.fecha + 'T12:00:00') - new Date(hoy + 'T12:00:00')) / 864e5), cuando = dias === 0 ? 'Hoy' : dias === 1 ? 'Mañana' : 'En ' + dias + ' días';
@@ -6326,7 +6333,7 @@ function nomEvReparto(c, p) {
   const ya = new Set(posts.filter(x => x.convId === c.id && x.puestoId === p.id).map(x => x.personaId)), rech = rechazadosDeConv(c.id);
   const r = { entran: [], ya: 0, out: 0, no: 0 };
   nomEvIds.map(id => people.find(x => x.id === id)).filter(Boolean).forEach(per => { if (ya.has(per.id)) r.ya++; else if (per.out_flag) r.out++; else if (rech(per)) r.no++; else r.entran.push(per); });
-  r.libres = Math.max(0, (Number(p.cupos) || 0) - posts.filter(x => x.convId === c.id && x.puestoId === p.id && x.estado !== 'rechazado').length);
+  r.libres = lugaresDe(c.id, p).total;
   // 9-dic (Thomas: «si alguien está en un evento, que te avise; desde nómina no me doy cuenta»): quiénes ya están en otro
   // evento o puesto esos días, a la vista antes de sumar.
   r.chocan = r.entran.map(per => ({ per, chs: choquesDeFecha(per, c, p) })).filter(z => z.chs.length);
@@ -6335,7 +6342,7 @@ function nomEvReparto(c, p) {
 function nomEvPintar(soloResumen) {
   const c = convs.find(x => x.id === (document.getElementById('neConv') || {}).value); if (!c) return;
   const sel = document.getElementById('nePuesto');
-  if (!soloResumen) sel.innerHTML = (c.puestos || []).map(p => { const lib = Math.max(0, (Number(p.cupos) || 0) - posts.filter(x => x.convId === c.id && x.puestoId === p.id && x.estado !== 'rechazado').length); return '<option value="' + e(p.id) + '">' + e((p.nombre || 'Puesto') + (conPartes(c) ? ' (' + PARTES[parteDePuesto(c, p)] + ')' : '') + ' · ' + (lib ? lib + (lib === 1 ? ' lugar libre' : ' lugares libres') : 'completo')) + '</option>'; }).join('');
+  if (!soloResumen) sel.innerHTML = (c.puestos || []).map(p => { const lib = lugaresDe(c.id, p).total; return '<option value="' + e(p.id) + '">' + e((p.nombre || 'Puesto') + (conPartes(c) ? ' (' + PARTES[parteDePuesto(c, p)] + ')' : '') + ' · ' + (lib ? lib + (lib === 1 ? ' lugar libre' : ' lugares libres') : 'completo')) + '</option>'; }).join('');
   const p = (c.puestos || []).find(x => x.id === sel.value); if (!p) return;
   const r = nomEvReparto(c, p), n = Math.min(r.entran.length, r.libres), plural = k => k === 1 ? ' persona' : ' personas';
   document.getElementById('neResumen').innerHTML = '<b>' + nomEvIds.length + '</b> ' + (nomEvIds.length === 1 ? 'seleccionada' : 'seleccionadas')
@@ -7917,15 +7924,15 @@ function cvDispsHTML(generales, todas) {
 function cvRowHTML(c) {
   const cPosts = posts.filter(p => p.convId === c.id);
   const totalCupos = (c.puestos || []).reduce((t, p) => t + p.cupos, 0);
-  const usados = cPosts.filter(p => p.estado !== 'rechazado').length;
+  const usados = cPosts.filter(ocupaCupo).length;
   const pct = totalCupos > 0 ? Math.min(100, Math.round(usados / totalCupos * 100)) : 0;
   const progColor = pct < 50 ? '#e5e7eb' : pct < 80 ? '#fbbf24' : '#34d399';
   const nPuestos = (c.puestos || []).length;
   // El detalle por puesto no va en el renglón: queda en el globo del mouse,
   // y completo en "Gestionar".
   const detallePuestos = (c.puestos || []).map(p => {
-    const pu = posts.filter(x => x.convId === c.id && x.puestoId === p.id && x.estado !== 'rechazado').length;
-    return p.nombre + ': ' + pu + '/' + p.cupos;
+    const pu = titularesDe(c.id, p.id), bk = backupsDe(c.id, p.id);
+    return p.nombre + ': ' + pu + '/' + p.cupos + (bk ? ' + ' + bk + ' back-up' + (bk === 1 ? '' : 's') : '');
   }).join('\n');
   return `<div class="cv-row${c.archivada ? ' archivada' : ''}" onclick="openDetail('${c.id}')">
   <div class="cv-row-main">
@@ -12174,7 +12181,7 @@ function renderDetStats() {
   const cPosts = posts.filter(p => p.convId === currentConvId && (!parte || parteDePost(c, p) === parte));
   const totalCupos = (c.puestos || []).filter(p => !parte || parteDePuesto(c, p) === parte).reduce((s, p) => s + (Number(p.cupos) || 0), 0);
   const n = est => cPosts.filter(p => p.estado === est).length;
-  const usados = cPosts.filter(p => p.estado !== 'rechazado').length;
+  const usados = cPosts.filter(ocupaCupo).length;
   const conf = r => cPosts.filter(p => p.estado !== 'rechazado' && p.confirmacion === r).length;
   const sinResp = () => cPosts.filter(p => esAprobado(p) && !p.confirmacion).length;
   document.getElementById('detStats').innerHTML =
@@ -12262,7 +12269,7 @@ function renderPuestos() {
 // en el medio, acciones a la derecha. Antes era una tarjeta de tres pisos.
 function puestoCardHTML(p, c) {
   const cPosts = posts.filter(x => x.convId === c.id && x.puestoId === p.id);
-  const usados = cPosts.filter(x => x.estado !== 'rechazado').length;
+  const usados = cPosts.filter(ocupaCupo).length, nBk = cPosts.filter(x => x.backup && x.estado !== 'rechazado').length;
   const pct = p.cupos > 0 ? Math.min(100, Math.round(usados / p.cupos * 100)) : 0;
   const progColor = pct < 50 ? '#e5e7eb' : pct < 80 ? '#fbbf24' : pct < 100 ? '#34d399' : '#534AB7';
   const libres = Math.max(0, p.cupos - usados);
@@ -12285,6 +12292,7 @@ function puestoCardHTML(p, c) {
       <span class="cupo-label" style="color:${libres === 0 ? '#991b1b' : libres < 5 ? '#92400e' : '#065f46'}">${libres === 0 ? 'Completo' : libres + ' libre' + (libres !== 1 ? 's' : '')}</span>
     </div>`}
     <div class="puesto-acts">
+      ${(p.backups || nBk) ? `<span class="bk-chip" title="Back-ups: gente de más a la que se le manda por si alguien no contesta o dice que no. No ocupan el cupo.">Back-ups ${nBk}${p.backups ? ' de ' + p.backups : ''}</span>` : ''}
       <button class="btn btn-primary btn-sm" onclick="openGestionar('${p.id}')">Gestionar (${cPosts.length})</button>
       <button class="btn btn-sec btn-xs" onclick="openEditPuesto('${p.id}')" title="Editar"><i class="ic ic-lapiz"></i></button>
       <button class="btn btn-danger btn-xs" onclick="delPuesto('${p.id}')" title="Eliminar">✕</button>
@@ -12723,7 +12731,7 @@ async function archivarConv(id, val) {
 }
 function toggleArchivar(id) { const c = convs.find(x => x.id === id); if (c) archivarConv(id, !c.archivada); }
 
-function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puArea').value = ''; puCargarExt(null); puCargarPago(null); puBoceto(); showM('mPuesto'); }
+function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puBackups').value = ''; document.getElementById('puArea').value = ''; puCargarExt(null); puCargarPago(null); puBoceto(); showM('mPuesto'); }
 // Lo de Externos en el formulario del puesto (4-dic): la parte, los días y los datos del mail, con lo del evento escrito.
 let puParteSel = 'servicios', puDiasSel = new Set(), puParteTocada = false;
 function puCargarExt(p) {
@@ -12818,7 +12826,7 @@ function puPintarPago() {
 // planilla o del turno): el tilde se sacó y acá siempre es que no. Los que ya salieron así siguen valiendo.
 function alConfirmarDe() { return false; }
 let puestosConAlConfirmar = false;   // si la base ya tiene la columna (contrato-al-confirmar.sql)
-function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puCargarExt(p); puCargarPago(p); puBoceto(); showM('mPuesto'); }
+function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puBackups').value = p.backups || ''; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puCargarExt(p); puCargarPago(p); puBoceto(); showM('mPuesto'); }
 // El boceto del mail de confirmación de este puesto (1-dic): con lo que se está escribiendo.
 function puBoceto() {
   const el = document.getElementById('puBoceto'), c = convs.find(x => x.id === currentConvId); if (!el || !c) return;
@@ -12841,8 +12849,11 @@ function puBoceto() {
 
 async function savePuesto() {
   const nom = document.getElementById('puNombre').value.trim(), cupos = parseInt(document.getElementById('puCupos').value); if (!nom) { toast('El nombre es obligatorio'); return; } if (!cupos || cupos < 1) { toast('Los cupos deben ser mayor a 0'); return; }
+  const backups = Math.max(0, parseInt(document.getElementById('puBackups').value) || 0);
+  if (backups && !conBackups) { toast('Para usar los back-ups falta correr back-ups.sql en Supabase'); return; }
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const d = { id: editPuestoId || uid(), conv_id: currentConvId, nombre: nom, cupos, area: document.getElementById('puArea').value || null, descripcion: document.getElementById('puDesc').value.trim() || null, remuneracion: montoTexto(document.getElementById('puRemu').value) || null };
+  if (conBackups) d.backups = backups;
   // Por el total del período (7-dic): el total tiene que estar en el puesto (no vale el de la convocatoria, que es por jornada).
   const porPeriodo = puConPago(c) && puPagoSel === 'periodo';
   if (porPeriodo && !d.remuneracion) { toast('Cargá la remuneración por el total del período'); return; }
@@ -12865,8 +12876,8 @@ async function savePuesto() {
     ext = { parte: puParteSel, fechas: puParteSel === 'acreditaciones' && sel.length === todos.length && sel.every((f, i) => f === todos[i]) ? null : sel.join(','), datos_mail: Object.keys(dm).length ? dm : null };
     if (puestosConPartes) Object.assign(d, ext); else toast('Para guardar la parte, los días y los datos del mail del puesto falta correr partes-externos.sql en Supabase');
   }
-  if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.horario = horario; p.alConfirmar = alConf; } }
-  else { if (!c.puestos) c.puestos = []; c.puestos.push({ id: d.id, nombre: nom, cupos, area: d.area || '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', horario, alConfirmar: alConf }); }
+  if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.backups = backups; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.horario = horario; p.alConfirmar = alConf; } }
+  else { if (!c.puestos) c.puestos = []; c.puestos.push({ id: d.id, nombre: nom, cupos, backups, area: d.area || '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', horario, alConfirmar: alConf }); }
   if (ext) { const p = c.puestos.find(x => x.id === d.id); if (p) { p.parte = ext.parte; p.fechas = ext.fechas || ''; p.datosMail = ext.datos_mail || {}; } if (PARTES[ext.parte]) detParte = ext.parte; }
   renderPuestos(); renderDetStats(); closeM('mPuesto');
   try { await sbUpsert('puestos', d); toast(editPuestoId ? 'Puesto actualizado' : 'Puesto agregado'); } catch (_) { return; }
@@ -13211,7 +13222,8 @@ function renderGestList() {
   if (gDiaSel && !fechasDePuesto(c, p).includes(gDiaSel)) { gDiaSel = ''; gCat = ''; }
   // Con una fecha elegida: sólo los que trabajan (o dijeron que no) ese día.
   const delDia = gDiaSel ? myPosts.filter(x => gCatDia(c, x, gDiaSel)) : myPosts;
-  const usados = gDiaSel ? delDia.filter(x => gCatDia(c, x, gDiaSel) !== 'no').length : myPosts.filter(x => x.estado !== 'rechazado').length;
+  const usados = gDiaSel ? delDia.filter(x => gCatDia(c, x, gDiaSel) !== 'no').length : myPosts.filter(ocupaCupo).length;
+  { const bkEl = document.getElementById('gBackups'), nBk = backupsDe(currentConvId, currentPuestoId); if (bkEl) { bkEl.style.display = (p.backups || nBk) ? '' : 'none'; bkEl.textContent = 'Back-ups: ' + nBk + (p.backups ? ' de ' + p.backups : ''); } }
   { const dt = document.getElementById('gDias'); if (dt) { const h = gDiasTabsHTML(c, p, myPosts); dt.style.display = h ? '' : 'none'; dt.innerHTML = h; } }
   document.getElementById('gCupoUsados').textContent = usados;
   const pct = p.cupos > 0 ? Math.min(100, Math.round(usados / p.cupos * 100)) : 0;
@@ -13223,6 +13235,10 @@ function renderGestList() {
   const tbody = document.getElementById('gTbody');
   if (!shown.length) { tbody.innerHTML = `<tr><td colspan="9"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
   const diasPu = fechasDePuesto(c, p);
+  // Los back-ups, al final, en su sección: cuántos hay y, si se liberó un lugar del cupo, el botón para subirlos.
+  shown.sort((a, b) => (a.backup ? 1 : 0) - (b.backup ? 1 : 0));
+  const primerBk = shown.find(x => x.backup), libTit = lugaresDe(currentConvId, p).tit, nBkAct = backupsDe(currentConvId, currentPuestoId);
+  const sepBk = '<tr class="g-bk-sep"><td colspan="9">Back-ups · ' + nBkAct + (p.backups ? ' de ' + p.backups : '') + ' <span style="font-weight:400">— gente de más por si alguien no contesta o dice que no; no ocupan el cupo</span>' + (libTit && nBkAct && !gDiaSel ? '<button type="button" class="btn btn-primary btn-xs" onclick="gBackupsSubir()">' + (libTit === 1 ? 'Hay 1 lugar libre en el cupo: pasar a titular' : 'Hay ' + libTit + ' lugares libres en el cupo: pasar a titulares') + '</button>' : '') + '</td></tr>';
   tbody.innerHTML = shown.map(x => {
     const pers = people.find(pp => pp.id === x.personaId);
     // Con varias fechas interesa a cuántas vino, no un sí o un no.
@@ -13233,7 +13249,7 @@ function renderGestList() {
     const asistBadge = !marcas.length
       ? `<span style="background:#f3f4f6;color:#9ca3af;border-radius:4px;font-size:11px;padding:2px 8px" title="Todavía no se pasó lista">—</span>`
       : `<span style="background:${vino ? '#d1fae5' : '#fee2e2'};color:${vino ? '#065f46' : '#991b1b'};border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600" title="${vino} presente(s)${falto ? ', ' + falto + ' falta(s)' : ''} de ${totalTurnos} turno(s)">${vino}/${totalTurnos}</span>`;
-    return `<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn"><div class="g-nom" title="${e(nombrePropio(x.nombre || ''))}">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}</div><div class="g-sub">${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó${diasNoDePost(x).length ? ' · no puede el ' + e(diasNoDePost(x).map(d => fechaDMA(d).slice(0, 5)).join(', ')) : ''}</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gDiaSel && x.estado !== 'rechazado' && gCatDia(c, x, gDiaSel) === 'no' ? ' <span class="gm-est reb">No puede este día</span>' : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</div></td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
+    return `${x === primerBk ? sepBk : ''}<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn"><div class="g-nom" title="${e(nombrePropio(x.nombre || ''))}">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}</div><div class="g-sub">${x.backup ? '<span class="bk-chip" style="font-size:10px;padding:1px 7px">Back-up</span>' : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó${diasNoDePost(x).length ? ' · no puede el ' + e(diasNoDePost(x).map(d => fechaDMA(d).slice(0, 5)).join(', ')) : ''}</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gDiaSel && x.estado !== 'rechazado' && gCatDia(c, x, gDiaSel) === 'no' ? ' <span class="gm-est reb">No puede este día</span>' : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</div></td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}${conBackups && (x.backup || p.backups) && x.estado !== 'rechazado' ? `<button class="btn btn-sec btn-xs" onclick="gBackupCambiar('${x.id}')" title="${x.backup ? 'Pasarla a titular (ocupa un lugar del cupo)' : 'Dejarla como back-up (libera su lugar del cupo)'}">${x.backup ? '↑ Titular' : '↓ Back-up'}</button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
   }).join('');
 }
 
@@ -13663,6 +13679,42 @@ const TG_FILAS_FIJO = [{ nombre: 'Turno mañana', franja: 'Mañana', horario: ''
 const TG_FILAS_BASE = [{ nombre: 'Operador TM', franja: 'Mañana', horario: '08:00 a 17:00' }, { nombre: 'Operador TT', franja: 'Tarde', horario: '14:00 a 23:00' }, { nombre: 'Operador TN', franja: 'Noche', horario: '22:30 a 07:30' }];
 let puestosConHorario = true, puestosConPartes = true;
 let postsConDias = true;
+// ── BACK-UPS: EL «DOBLE CUPO» DEL PUESTO (10-dic, Thomas: «tenemos que extender el cupo original del pedido porque la gente
+// tarda en contestar; propongo un "doble cupo": dejar el original y que esté la sección Back-ups, para poder enviarle a
+// más gente») ──
+// El puesto guarda cuántos back-ups admite (puestos.backups) y cada persona, si entró como back-up (postulaciones.backup).
+// El cupo lo ocupan sólo los titulares: los back-ups se cuentan aparte, reciben los mismos mails y ocupan sus días igual.
+let conBackups = true;
+const ocupaCupo = x => x.estado !== 'rechazado' && !x.backup;
+function titularesDe(convId, puestoId) { return posts.filter(x => x.convId === convId && x.puestoId === puestoId && ocupaCupo(x)).length; }
+function backupsDe(convId, puestoId) { return posts.filter(x => x.convId === convId && x.puestoId === puestoId && x.estado !== 'rechazado' && x.backup).length; }
+// Los lugares que quedan: tit, en el cupo; bk, de back-up; total, la suma (lo que se puede sumar ahora).
+function lugaresDe(convId, p) {
+  const tit = Math.max(0, (Number(p.cupos) || 0) - titularesDe(convId, p.id)), bk = conBackups ? Math.max(0, (Number(p.backups) || 0) - backupsDe(convId, p.id)) : 0;
+  return { tit, bk, total: tit + bk };
+}
+// Titular ↔ back-up, desde la lista del puesto.
+async function gBackupCambiar(id) {
+  const x = posts.find(y => y.id === id); if (!x) return;
+  if (!conBackups) { toast('Para usar los back-ups falta correr back-ups.sql en Supabase'); return; }
+  const c = convs.find(y => y.id === x.convId), p = ((c && c.puestos) || []).find(y => y.id === x.puestoId); if (!p) return;
+  if (x.backup && !lugaresDe(c.id, p).tit) { toast('El cupo está completo: para pasarla a titular, liberá un lugar o subí el cupo'); return; }
+  x.backup = !x.backup;
+  [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
+  try { await sbUpdate('postulaciones', id, { backup: x.backup }); toast('✓ ' + nombrePropio(x.nombre || '') + (x.backup ? ' quedó como back-up' : ' pasó a titular')); if (!x.backup) checkCupoLleno(c.id, p.id); } catch (_) {}
+}
+// Los lugares que se liberaron en el cupo, para los back-ups: primero los que confirmaron, después por orden de llegada.
+async function gBackupsSubir() {
+  const c = convs.find(y => y.id === currentConvId), p = ((c && c.puestos) || []).find(y => y.id === currentPuestoId); if (!p) return;
+  const n = lugaresDe(c.id, p).tit; if (!n) return;
+  const cand = posts.filter(x => x.convId === c.id && x.puestoId === p.id && x.backup && x.estado !== 'rechazado' && x.confirmacion !== 'no')
+    .sort((a, b) => (b.confirmacion === 'si' ? 1 : 0) - (a.confirmacion === 'si' ? 1 : 0) || String(a.creado || '').localeCompare(String(b.creado || ''))).slice(0, n);
+  if (!cand.length) return;
+  if (!confirm('¿Pasar a titular' + (cand.length === 1 ? '' : 'es') + ' a ' + cand.map(x => nombrePropio(x.nombre || '')).join(', ') + '?\n\nVan primero los que ya confirmaron.')) return;
+  cand.forEach(x => { x.backup = false; });
+  [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
+  try { await sbUpdateIn('postulaciones', cand.map(x => x.id), { backup: false }); toast('✓ ' + cand.length + (cand.length === 1 ? ' pasó a titular' : ' pasaron a titulares')); checkCupoLleno(c.id, p.id); } catch (_) {}
+}
 let asignacionesEnBase = true, tgConvId = null, tgDispo = [], tgDispoGen = [], tgPorDoc = new Map(), tgSolPorDoc = new Map(), tgSlotElegido = null, tgBusca = '';
 let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrores = {}, tgLiqPara = '', tgEnviada = '';
 // Las filas que todavía no tienen ningún día cargado (las tres de un evento nuevo y las de "+ Turno"), la que se está
@@ -16144,12 +16196,15 @@ function renderPicker() {
   const cDest = convs.find(x => x.id === currentConvId);
   // (a un puesto por turnos se entra sin días: nadie está ocupado; 9-dic)
   const ocupado = puestoPorTurnos(cDest, currentPuestoId) ? () => [] : ocupadosEnFechas(fechasDePuesto(cDest, ((cDest && cDest.puestos) || []).find(q => q.id === currentPuestoId)), x => x.convId === currentConvId && x.puestoId === currentPuestoId);
-  const ocup = new Map(avail.map(p => [p.id, ocupado(p)]));
+  // 10-dic: sólo queda afuera quien está ocupada TODOS los días del puesto; con algún día libre se la puede elegir.
+  const diasDestP = fechasDePuesto(cDest, ((cDest && cDest.puestos) || []).find(q => q.id === currentPuestoId));
+  const libresP = new Map();
+  const ocup = new Map(avail.map(p => { const o = ocupado(p), dOc = new Set(o.flatMap(it => it.fechas)), lib = diasDestP.filter(f => !dOc.has(f)); if (o.length && lib.length && postsConDias) { libresP.set(p.id, { lib, o }); return [p.id, []]; } return [p.id, o]; }));
   avail.sort((a, b) => (ocup.get(a.id).length ? 1 : 0) - (ocup.get(b.id).length ? 1 : 0) || (probarAca(b) ? 1 : 0) - (probarAca(a) ? 1 : 0));
   const nOcup = avail.filter(p => ocup.get(p.id).length).length;
   el.innerHTML = (nOcup ? `<div style="font-size:11.5px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:7px 10px;margin-bottom:6px">${nOcup} ${nOcup === 1 ? 'ya está' : 'ya están'} en otro evento esas fechas: ${nOcup === 1 ? 'aparece' : 'aparecen'} al final, marcad${nOcup === 1 ? 'a' : 'as'}.</div>` : '') + avail.map(p => ocup.get(p.id).length
     ? `<div class="picker-item" style="opacity:.62;cursor:not-allowed" title="Ya está: ${e(textoOcupado(ocup.get(p.id)))}" onclick="toast('Ya está en otro evento ese día: ' + this.dataset.txt)" data-txt="${e(textoOcupado(ocup.get(p.id)))}"><input type="checkbox" class="cb" disabled><div style="flex:1"><div style="font-weight:500;font-size:13px">${eN(p.nombre)}</div><div style="font-size:11px;color:#9a3412">Ocupado · ${e(textoOcupado(ocup.get(p.id)))}</div></div><span class="a-badge" style="font-size:10px;background:#ffedd5;color:#9a3412">Ocupado</span></div>`
-    : `<div class="picker-item ${pickerSel.has(p.id) ? 'sel' : ''}" onclick="togglePickerSel('${p.id}')"><input type="checkbox" class="cb" ${pickerSel.has(p.id) ? 'checked' : ''} onclick="event.stopPropagation();togglePickerSel('${p.id}')"><div style="flex:1"><div style="font-weight:500;font-size:13px">${eN(p.nombre)}</div><div style="font-size:11px;color:#9ca3af">${areaCorto(p.area)}</div>${etiquetasSinProbar(p).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${etiquetasSinProbar(p).map(nm => etqChip(nm)).join('')}</div>` : ''}</div>${probarAca(p) ? `<span class="pos-chip probar" style="margin-right:6px" title="Marcada en su ficha para probarla en este rol">A probar: ${e(aProbarEnPuesto(p, puestoNom).join(', '))}</span>` : ''}<span class="a-badge ${p.estado === 'confirmado' ? 'a-mv' : ''}" style="font-size:10px">${rotulo(p.estado)}</span></div>`).join('');
+    : `<div class="picker-item ${pickerSel.has(p.id) ? 'sel' : ''}" onclick="togglePickerSel('${p.id}')"><input type="checkbox" class="cb" ${pickerSel.has(p.id) ? 'checked' : ''} onclick="event.stopPropagation();togglePickerSel('${p.id}')"><div style="flex:1"><div style="font-weight:500;font-size:13px">${eN(p.nombre)}</div><div style="font-size:11px;color:#9ca3af">${areaCorto(p.area)}</div>${libresP.has(p.id) ? `<div style="font-size:11px;color:#9a3412">Libre: ${e(diasTexto(libresP.get(p.id).lib))} · ocupada ${e(textoOcupado(libresP.get(p.id).o))}</div>` : ''}${etiquetasSinProbar(p).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${etiquetasSinProbar(p).map(nm => etqChip(nm)).join('')}</div>` : ''}</div>${probarAca(p) ? `<span class="pos-chip probar" style="margin-right:6px" title="Marcada en su ficha para probarla en este rol">A probar: ${e(aProbarEnPuesto(p, puestoNom).join(', '))}</span>` : ''}<span class="a-badge ${p.estado === 'confirmado' ? 'a-mv' : ''}" style="font-size:10px">${rotulo(p.estado)}</span></div>`).join('');
   el.innerHTML += sols.map(so => { const k = 'sol:' + so.id; return `<div class="picker-item ${pickerSel.has(k) ? 'sel' : ''}" onclick="togglePickerSel('${k}')"><input type="checkbox" class="cb" ${pickerSel.has(k) ? 'checked' : ''} onclick="event.stopPropagation();togglePickerSel('${k}')"><div style="flex:1"><div style="font-weight:500;font-size:13px">${eN(so.nombre)}</div><div style="font-size:11px;color:#9ca3af">${areaCorto(so.area)}${so.cuit ? ' · ' + e(so.cuit) : ''}</div></div><span class="a-badge" style="font-size:10px;background:#fef3c7;color:#92400e">Sin aprobar</span></div>`; }).join('');
   document.getElementById('pickerSelCount').textContent = pickerSel.size + ' seleccionados';
 }
@@ -16342,13 +16397,15 @@ async function confirmPicker(estado) {
     nuevos.forEach(id => pickerSel.add(id));
     if (!pickerSel.size) { closeM('mPicker'); renderPuestos(); renderDetStats(); return; }
   }
-  const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length);
-  if (pickerSel.size > libres) { toast(`Este puesto tiene ${libres} cupo(s) libre(s) y estás agregando ${pickerSel.size}. Quitá ${pickerSel.size - libres} para no pasarte del tope.`); return; }
-  const outs = [], conflicts = [], rotViolations = [], ausPenal = [];
+  const lug = lugaresDe(currentConvId, p), libres = lug.total;
+  if (pickerSel.size > libres) { toast(`Este puesto tiene ${libres} lugar(es) libre(s)${lug.bk ? ' (' + lug.tit + ' del cupo y ' + lug.bk + ' de back-up)' : ''} y estás agregando ${pickerSel.size}. Quitá ${pickerSel.size - libres} para no pasarte del tope.`); return; }
+  const outs = [], conflicts = [], rotViolations = [], ausPenal = [], parciales = [];
   pickerSel.forEach(pid => {
     const pers = people.find(x => x.id === pid);
     if (pers?.out_flag) outs.push(pers.nombre);
-    if (pers) choquesDeFecha(pers, c, p).forEach(ch => conflicts.push(textoChoque(pers.nombre, ch)));
+    // 10-dic (Thomas: «afinar esos límites»): quien ya está en otro puesto sólo ALGUNOS de estos días se suma en los días
+    // libres (como en «Agregar con filtros»); antes este camino la dejaba afuera entera.
+    if (pers) { const chs = choquesDeFecha(pers, c, p), oc = new Set(chs.flatMap(ch => ch.fechas)), lib = fechasDePuesto(c, p).filter(f => !oc.has(f)); if (chs.length && lib.length && postsConDias) parciales.push({ pers, chs, lib }); else chs.forEach(ch => conflicts.push(textoChoque(pers.nombre, ch))); }
     const rot = checkRotacion(pid);
     if (rot.excede) rotViolations.push(`${pers?.nombre} (${rot.count}/${rot.max} eventos en ${rotacionConfig.dias_periodo}d)`);
     const a = checkAusencia(pers);
@@ -16371,11 +16428,17 @@ async function confirmPicker(estado) {
     if (ausenciaConfig.modo === 'bloqueo') { alert(msg + '\n\nNo se puede asignar durante la penalidad (modo bloqueo).'); return; }
     if (!confirm(msg + '\n\n¿Asignar igual?')) return;
   }
-  const newPosts = []; pickerSel.forEach(pid => { const pers = people.find(x => x.id === pid); if (pers) { const np = { id: uid(), convId: currentConvId, puestoId: currentPuestoId, personaId: pid, nombre: pers.nombre, estado: estado || 'pendiente', notas: '' }; posts.push(np); newPosts.push(np); } });
+  const diasDe = new Map();
+  if (parciales.length) {
+    const det = parciales.slice(0, 6).map(z => '• ' + z.pers.nombre + ': ya está en ' + choqueTxt(z.chs) + '. Libre: ' + diasTexto(z.lib)).join('\n') + (parciales.length > 6 ? '\n… y ' + (parciales.length - 6) + ' más' : '');
+    if (!confirm(`${parciales.length === 1 ? 'Ya está' : parciales.length + ' ya están'} en otro puesto algunos de estos días:\n${det}\n\n¿Sumar${parciales.length === 1 ? 'la' : 'las'} sólo en los días libres?`)) return;
+    parciales.forEach(z => diasDe.set(z.pers.id, z.lib));
+  }
+  const newPosts = []; pickerSel.forEach(pid => { const pers = people.find(x => x.id === pid); if (pers) { const np = { id: uid(), convId: currentConvId, puestoId: currentPuestoId, personaId: pid, nombre: pers.nombre, estado: estado || 'pendiente', notas: '', dias: (diasDe.get(pid) || []).join(','), backup: newPosts.length >= lug.tit }; posts.push(np); newPosts.push(np); } });
   renderGestList(); renderPuestos(); renderDetStats(); closeM('mPicker');
   try {
-    await sbInsert('postulaciones', newPosts.map(x => ({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null })));
-    toast(`✓ ${newPosts.length} personas agregadas`);
+    await sbInsert('postulaciones', newPosts.map(x => Object.assign({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null }, x.dias ? { dias: x.dias } : {}, x.backup ? { backup: true } : {})));
+    { const nb = newPosts.filter(x => x.backup).length, nd = newPosts.filter(x => x.dias).length; toast(`✓ ${newPosts.length} personas agregadas` + (nb ? ' (' + nb + ' como back-up)' : '') + (nd ? ' (' + nd + ' sólo en sus días libres)' : '')); }
     checkCupoLleno(currentConvId, currentPuestoId);
   } catch (_) {}
 }
@@ -16468,7 +16531,7 @@ function masDispoIndice(c) {
 function masDispoDe(c, p, idx) { const doc = docNucleo(p.cuit); if (!doc) return []; const s = (idx || masDispoIndice(c)).get(doc); return s ? [...s].sort() : []; }
 function updateMasivaPreview(desdeBusca) {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
-  const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length);
+  const lug = lugaresDe(currentConvId, p), libres = lug.total;
   document.getElementById('masLibres').textContent = libres;
   const orden = (document.getElementById('masOrden') || {}).value || 'dispo';
   const dispoDe = new Map(), idx = masDispoLista ? masDispoIndice(c) : null;
@@ -16484,7 +16547,7 @@ function updateMasivaPreview(desdeBusca) {
   masUltimos = match.filter(x => !dijoNo.has(x.id));
   const sumables = masUltimos.length, conDispo = masUltimos.filter(x => dispoDe.get(x.id).length).length;
   document.getElementById('masResumen').innerHTML = `<strong>${match.length.toLocaleString('es-AR')}</strong> persona${match.length === 1 ? '' : 's'}${masDispoLista ? ' · ' + conDispo + ' con dispo para este evento' : ' · viendo quién marcó dispo…'}${dijoNo.size ? ' · ' + dijoNo.size + (dijoNo.size === 1 ? ' dijo' : ' dijeron') + ' que no a este evento (al final)' : ''}`;
-  document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos para sumar más.' : sumables > libres ? 'Con «Agregar a todos» entran los primeros ' + libres + ' (los cupos que quedan).' : '';
+  document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos (o los back-ups) para sumar más.' : (sumables > libres ? 'Con «Agregar a todos» entran los primeros ' + libres + ' (los lugares que quedan). ' : '') + (lug.bk ? (lug.tit ? 'Quedan ' + lug.tit + ' del cupo y ' + lug.bk + ' de back-up: los que pasen el cupo entran como back-up.' : 'El cupo está completo: los que sumes entran como back-up (' + lug.bk + ' lugares).') : '');
   const bt = document.getElementById('masTodosBtn'); if (bt) { bt.textContent = 'Agregar a todos los que se ven (' + Math.min(sumables, libres) + ')'; bt.disabled = !sumables || !libres; }
   const tb = document.getElementById('masTbody'); if (!tb) return;
   const shM = showsPorPersona();
@@ -16503,8 +16566,8 @@ let masUltimos = [], masLimite = 300;
 // Sumar una lista de personas al puesto (de a una, o todos los que se ven), con el mismo bloqueo de siempre por choque de fechas.
 async function masSumar(match, masivo) {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
-  const libres = Math.max(0, p.cupos - posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId && x.estado !== 'rechazado').length);
-  if (libres === 0) { toast('No hay cupos libres: subí los cupos del puesto'); return; }
+  const lug = lugaresDe(currentConvId, p), libres = lug.total;
+  if (libres === 0) { toast('No hay lugares libres: subí los cupos o los back-ups del puesto'); return; }
   match = match.slice(0, libres);
   if (!match.length) { toast('Ninguna persona coincide'); return; }
   // 8-dic (Mercedes): quien ya está en otro puesto sólo ALGUNOS días de este se puede sumar en los días que tiene libres
@@ -16529,14 +16592,15 @@ async function masSumar(match, masivo) {
   }
   const sinChoque = match.filter(pers => !afuera.includes(pers));
   if (masivo && !confirm('¿Sumar a ' + sinChoque.length + ' persona' + (sinChoque.length === 1 ? '' : 's') + ' a ' + p.nombre + '?')) return;
-  const newPosts = sinChoque.map(pers => ({ id: uid(), convId: currentConvId, puestoId: currentPuestoId, personaId: pers.id, nombre: pers.nombre, estado: 'pendiente', notas: '', dias: (diasDe.get(pers.id) || []).join(',') }));
+  const newPosts = sinChoque.map(pers => ({ id: uid(), convId: currentConvId, puestoId: currentPuestoId, personaId: pers.id, nombre: pers.nombre, estado: 'pendiente', notas: '', dias: (diasDe.get(pers.id) || []).join(','), backup: false }));
+  newPosts.forEach((x, i) => { x.backup = i >= lug.tit; });
   posts.push(...newPosts);
   [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
   try { if (masivo) closeM('mMasiva'); else updateMasivaPreview(); } catch (_) {}
   try {
-    await sbInsert('postulaciones', newPosts.map(x => Object.assign({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null }, x.dias ? { dias: x.dias } : {})));
-    const conSusDias = newPosts.filter(x => x.dias).length;
-    toast((masivo ? `✓ ${newPosts.length} personas sumadas a ${p.nombre}` : '✓ ' + (newPosts[0] ? newPosts[0].nombre : '') + ' sumada a ' + p.nombre) + (conSusDias ? (masivo ? ' (' + conSusDias + ' sólo en sus días libres)' : ', sólo en sus días libres') : ''));
+    await sbInsert('postulaciones', newPosts.map(x => Object.assign({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null }, x.dias ? { dias: x.dias } : {}, x.backup ? { backup: true } : {})));
+    const conSusDias = newPosts.filter(x => x.dias).length, comoBk = newPosts.filter(x => x.backup).length;
+    toast((masivo ? `✓ ${newPosts.length} personas sumadas a ${p.nombre}` : '✓ ' + (newPosts[0] ? newPosts[0].nombre : '') + ' sumada a ' + p.nombre) + (conSusDias ? (masivo ? ' (' + conSusDias + ' sólo en sus días libres)' : ', sólo en sus días libres') : '') + (comoBk ? (masivo ? ' (' + comoBk + ' como back-up)' : ', como back-up') : ''));
     checkCupoLleno(currentConvId, currentPuestoId);
   } catch (_) {}
 }
@@ -16713,7 +16777,7 @@ async function checkCupoLleno(convId, puestoId) {
   const c = convs.find(x => x.id === convId);
   const p = (c?.puestos || []).find(x => x.id === puestoId);
   if (!p) return;
-  const usados = posts.filter(x => x.convId === convId && x.puestoId === puestoId && x.estado !== 'rechazado').length;
+  const usados = titularesDe(convId, puestoId);
   if (usados >= p.cupos) {
     const yaNotif = notificaciones.find(n => n.tipo === 'cupo_lleno' && n.titulo.includes(p.nombre) && n.titulo.includes(c?.nombre||'') && n.estado !== 'descartada');
     if (!yaNotif) {
@@ -20046,7 +20110,7 @@ function openReporte() {
   document.getElementById('mRepTitle').textContent = `Reporte — ${c.nombre}`;
   const cPosts = posts.filter(p => p.convId === c.id);
   const totalCupos = (c.puestos||[]).reduce((s,p) => s+p.cupos, 0);
-  const usados = cPosts.filter(p => p.estado !== 'rechazado').length;
+  const usados = cPosts.filter(ocupaCupo).length;
   const aprobados = cPosts.filter(esAprobado).length;
   const pct = totalCupos > 0 ? Math.round(usados/totalCupos*100) : 0;
   let html = `<div style="background:#f9fafb;border-radius:8px;padding:14px 16px;margin-bottom:16px">
@@ -20058,7 +20122,7 @@ function openReporte() {
     </div>
   </div>`;
   (c.puestos||[]).forEach(p => {
-    const pp = cPosts.filter(x => x.puestoId === p.id && x.estado !== 'rechazado');
+    const pp = cPosts.filter(x => x.puestoId === p.id && ocupaCupo(x));
     const ppct = p.cupos>0?Math.round(pp.length/p.cupos*100):0;
     html += `<div style="margin-bottom:14px"><div style="font-size:13px;font-weight:600;color:#111827;margin-bottom:6px;display:flex;align-items:center;gap:10px">${eN(p.nombre)}<span style="font-size:11px;color:#9ca3af;font-weight:400">${pp.length}/${p.cupos} cupos · ${ppct}%</span></div>`;
     if (pp.length) {
@@ -20673,7 +20737,7 @@ function dispMasivoHTML() {
   if (!n) return '<div class="dp-pasos"><span><b>1</b>Tildá a los que van (el cuadradito de arriba elige a todos los que se ven)</span><span><b>2</b>Elegí el puesto y sumalos</span><span><b>3</b>Desde el puesto, les mandás el mail y el contrato</span></div>';
   if (!puestos.length) return `<span><b>${n}</b> elegido${n === 1 ? '' : 's'}</span><span class="disp-masivo-ayuda">${esGeneral(c) ? 'Es una disponibilidad general: para sumarlos a un puesto, abrí la convocatoria de la jornada y, en su disponibilidad, elegí esta general en «Ver».' : 'Primero agregá un puesto en la convocatoria (Puestos y cupos).'}</span>`;
   if (!puestos.some(p => p.id === dispPuestoElegido)) dispPuestoElegido = puestos[0].id;
-  const libres = p => Math.max(0, (p.cupos || 0) - posts.filter(x => x.convId === currentConvId && x.puestoId === p.id && x.estado !== 'rechazado').length);
+  const libres = p => lugaresDe(currentConvId, p).total;
   return `<span><b>${n}</b> elegido${n === 1 ? '' : 's'}</span>`
     + `<select class="filt" id="dispPuesto" onchange="dispPuestoElegido=this.value" aria-label="A qué puesto">${puestos.map(p => `<option value="${e(p.id)}"${p.id === dispPuestoElegido ? ' selected' : ''}>${e(p.nombre)} · ${libres(p)} libre${libres(p) === 1 ? '' : 's'}</option>`).join('')}</select>`
     + `<button class="btn btn-primary btn-sm" onclick="dispSumarAlPuesto()">Sumar al puesto</button><button class="btn btn-sec btn-sm" onclick="dispSel.clear();renderDispBody()">Limpiar</button>`;
