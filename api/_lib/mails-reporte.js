@@ -2,9 +2,8 @@
 // de SBS y el saludo de Navidad): el reporte de incidencias (a la 1:30) y el informe para socios (al día siguiente).
 // Los arma el servidor con el marco de todos los mails (mail-sbs.js), así la Navidad se prende y se apaga con
 // navidad.js como el resto. Los textos son los que tenía el script; si el script recibe estos mails, usa estos.
-import { marcoMail, parrafo, botonHtml, esc, FIRMA_RRHH, navidadLista } from './mail-sbs.js';
+import { esc, SITIO, FIRMA_RRHH, navidadLista, saludoNavidad } from './mail-sbs.js';
 
-const F = "Poppins,'Segoe UI',Helvetica,Arial,sans-serif";   // la de mail-sbs.js
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
@@ -20,13 +19,28 @@ export function detalleIncidencias(lista) {
   const res = resueltas === total ? (total === 1 ? 'resuelta' : 'todas resueltas') : resueltas + (resueltas === 1 ? ' resuelta' : ' resueltas');
   return total + (total === 1 ? ' incidencia' : ' incidencias') + ', ' + res + '.';
 }
-// La carpeta con todos los informes: un renglón con el link (sin negrita: es texto corrido).
-const todosHtml = link => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#2b2b2b;font-family:${F}">Todos los informes de los shows, en un solo lugar: <a href="${esc(link)}" style="color:#1a1a1a;text-decoration:underline">ver todos los informes</a>.</p>`;
+// 10-dic (Thomas: «no volvimos a lo anterior, dejando lo de felices fiestas»): estos dos mails van con el diseño que
+// tenían en el script de Google (la tarjeta blanca sobre gris, el logo redondo, la firma de RR. HH.) y, debajo del logo,
+// el saludo de Navidad mientras esté prendido. El resto de los mails sigue con el marco de mail-sbs.js.
+const FT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const P = 'margin:0 0 16px;font-size:15px;line-height:1.65;color:#374151';
+const pT = t => `<p style="${P}">${esc(t)}</p>`;
+// El saludo de mail-sbs.js, a la izquierda (debajo del logo) en vez de centrado.
+const saludoTarjeta = () => saludoNavidad().replace('align="center" ', '').replace('margin:16px auto 0', 'margin:0 0 22px');
 
-function armar({ titulo, hola, parrafos, boton, link, todos, firmaTexto }) {
-  const cuerpo = [parrafo(hola + ':'), ...parrafos.map(parrafo), link ? botonHtml(boton, link) : '', todos ? todosHtml(todos) : ''].filter(Boolean).join('\n    ');
-  const html = marcoMail({ kicker: 'Movistar Arena', titulo, cuerpo, firma: FIRMA_RRHH, instagram: true });
-  const text = ['Movistar Arena', titulo, '', hola + ':', ''].concat(parrafos.flatMap(p => [p, '']),
+function armar({ titulo, hola, parrafos, boton, link, todos, firmaTexto, pie }) {
+  const html = `<div style="background:#f5f5f7;margin:0;padding:32px 16px;font-family:${FT}">
+<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:40px 44px">
+  <img src="${SITIO}/logo-sbs.png" alt="Show Business Solutions" width="56" height="56" style="display:block;width:56px;height:56px;border:0;margin-bottom:22px">
+  ${saludoTarjeta()}
+  ${pT(hola + ':')}${parrafos.map(pT).join('')}
+  ${link ? `<p style="margin:22px 0"><a href="${esc(link)}" style="display:inline-block;background:#0f1117;color:#ffffff;text-decoration:none;font-size:16px;font-weight:bold;padding:14px 26px;border-radius:10px">${esc(boton)}</a></p>` : ''}
+  ${todos ? `<p style="${P}">Todos los informes de los shows, en un solo lugar: <a href="${esc(todos)}" style="color:#0f1117;font-weight:bold">ver todos los informes</a>.</p>` : ''}
+  <div style="margin-top:28px;padding-top:22px;border-top:1px solid #ececf1"><img src="${FIRMA_RRHH}" alt="Show Business Solutions · Gerencia de RR. HH." width="300" style="max-width:300px;width:100%;height:auto;display:block;border:0"></div>
+</div>${pie ? `
+<div style="max-width:560px;margin:16px auto 0;text-align:center;font-size:11px;color:#9ca3af;line-height:1.7">Show Business Solutions · <a href="https://show-bs.com/" style="color:#9ca3af;text-decoration:underline">show-bs.com</a><br>Instagram <a href="https://www.instagram.com/showbs/" style="color:#9ca3af;text-decoration:underline">@showbs</a> · <a href="https://www.instagram.com/showbspain/" style="color:#9ca3af;text-decoration:underline">@showbspain</a></div>` : ''}
+</div>`;
+  const text = [hola + ':', ''].concat(parrafos.flatMap(p => [p, '']),
     link ? [boton + ': ' + link, ''] : [], todos ? ['Todos los informes, en un solo lugar: ' + todos, ''] : [], ['Saludos,', firmaTexto]).join('\n');
   return { html, text };
 }
@@ -39,7 +53,7 @@ export async function mailsDelShow(show, lista) {
     titulo: 'Reporte de incidencias', hola: 'Hola a todos',
     parrafos: ['Les compartimos el reporte de incidencias del show de ' + show.nombre + ' del ' + cuando + ' en el ' + lugar + ': ' + detalleIncidencias(lista),
       'Pueden verlo en el sistema, siempre actualizado, con el resumen y la línea de tiempo de cada incidencia. Si lo necesitan en PDF, se descarga desde ahí.'],
-    boton: 'Ver el informe', link: show.link, todos: show.link_todos, firmaTexto: 'Show Business Solutions · convocatorias.arena@show-bs.com'
+    boton: 'Ver el informe', link: show.link, todos: show.link_todos, firmaTexto: 'Show Business Solutions · convocatorias.arena@show-bs.com', pie: true
   });
   const socios = show.link_socios ? armar({
     titulo: 'Informe del show', hola: 'Hola',
