@@ -20091,9 +20091,15 @@ async function singleSolSt(id, estado) {
     await queueNotif('aprobacion', aviso.asunto, aviso.texto, s.email || null, s.nombre);
     // Decía siempre "agregada a la nómina", incluso cuando no se agregaba nada.
     const alPuesto = s.conv_id && s.puesto_id ? ' y al puesto' : '';
-    toast(existe
-      ? `Solicitud aprobada. ${s.nombre} ya estaba en la nómina${alPuesto ? ', se asignó al puesto' : ''}`
-      : `✓ ${s.nombre} agregada a la nómina${alPuesto}`);
+    // 10-dic (Thomas: «aplico pasar a nómina, actualizo y sigue igual»): si ya tenía ficha (mismo documento) no se crea otra,
+    // y puede estar donde no se la busca (en OUT, en otra área o con otro nombre): se dice dónde quedó, y con un aviso que no se va solo.
+    if (existe) {
+      const AREAS_N = { arena: 'Arena', externos: 'Externos', espana: 'España' }, donde = existe.out_flag ? 'la pestaña OUT' + (existe.out_nota ? ' (' + existe.out_nota + ')' : '') : 'la pestaña ' + (AREAS_N[existe.area] || existe.area || 'Todas');
+      const otroNombre = (existe.nombre || '').toLowerCase().trim() !== (s.nombre || '').toLowerCase().trim() ? ' con el nombre «' + existe.nombre + '»' : '';
+      const distinta = existe.out_flag || existe.area !== s.area || otroNombre;
+      const msj = `${s.nombre} ya tenía ficha en la nómina (mismo documento)${otroNombre}: está en ${donde}. No se creó otra${alPuesto ? '; se la asignó al puesto' : ''}.`;
+      if (distinta) alert(msj + (existe.out_flag ? '\n\nPara que vuelva a aparecer en la nómina hay que sacarla de OUT desde su ficha.' : existe.area !== s.area ? '\n\nSe inscribió en ' + (AREAS_N[s.area] || s.area) + ': si tiene que pasar a esa área, se cambia desde su ficha.' : '')); else toast(msj);
+    } else toast(`✓ ${s.nombre} agregada a la nómina${alPuesto}`);
   }
   try { await sbUpdate('solicitudes', id, { estado }); } catch(_) {}
   renderSolicitudes(); refreshSolBadge(); nomRefresh();
