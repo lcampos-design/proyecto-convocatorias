@@ -35,8 +35,12 @@ const sitioSBS = color => `<a href="https://show-bs.com" style="color:${color};t
 // La Navidad (8-dic, Thomas: «sumémoslo» a los mails): debajo del logo, el arbolito con «SBS TE DESEA FELICES FIESTAS».
 // Se prende y se apaga con navidad.js del sitio (ACTIVA), el mismo interruptor de toda la plataforma: se lee una vez por
 // arranque; si todavía no respondió (o no responde), el mail sale como siempre. admin.html tiene la misma (saludoNavidadMail).
-let NAVIDAD = false;
-export const navidadLista = fetch(SITIO + '/navidad.js', { signal: AbortSignal.timeout(4000) })
+// 10-dic (Thomas, con el informe a socios sin el saludo: «falta el felices fiestas»): si navidad.js no llega a responder
+// (el servidor recién arranca y se pide a sí mismo), ya no se da por apagada: vale el calendario (del 1-dic al 6-ene) y,
+// cuando el sitio responde, manda lo que diga navidad.js. Se espera hasta 8 segundos.
+const hoyAr = new Date(Date.now() - 3 * 3600 * 1000), mesAr = hoyAr.getUTCMonth() + 1, diaAr = hoyAr.getUTCDate();
+let NAVIDAD = mesAr === 12 || (mesAr === 1 && diaAr <= 6);
+export const navidadLista = fetch(SITIO + '/navidad.js', { signal: AbortSignal.timeout(8000) })
   .then(r => (r.ok ? r.text() : ''))
   .then(code => { if (!code) return; const v = {}; new Function('window', code)(v); NAVIDAD = !!(v.sbsNavidad && v.sbsNavidad.activa); })
   .catch(() => {});
