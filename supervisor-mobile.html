@@ -282,6 +282,8 @@ body[data-pantalla="screenLogin"]::before{background:linear-gradient(var(--velo)
 .pl-btn:active{transform:scale(.96)}
 .pl-p.on{background:#1F6E43;color:#CFF5DC}
 .pl-a.on{background:var(--grave);color:var(--grave-letra)}
+.pl-ch{display:inline-flex;align-items:center;justify-content:center;width:40px;padding:0!important}.pl-ch svg{width:20px;height:20px;display:block}
+.pl-ch.on{background:#E8B10A;color:#1a1a1a}
 .pl-acts{display:flex;gap:4px;flex-shrink:0;margin-left:auto}
 #listaBody .pl-btn{padding:0 11px}
 .fb-send{width:100%;min-height:50px;padding:0 14px;background:var(--tinta);color:var(--fondo);border:0;border-radius:12px;font:600 15px var(--inc-fuente);cursor:pointer;margin-top:14px}
@@ -2400,6 +2402,27 @@ function svElemTexto(e) {
   if (!e) return '';
   return [e.chaleco ? 'Chaleco' + (e.chaleco === true ? '' : ' nº ' + e.chaleco) : '', e.gorra ? 'Gorra' : '', e.otro || ''].filter(Boolean).join(' · ');
 }
+// 10-dic (Thomas: «al lado de presentes, sólo para validadores y supervisores, un ícono de chaleco para marcar si le dieron
+// o no ese chaleco»): un toque lo marca y otro lo saca. Es el mismo «Chaleco» de Elementos (se ve también ahí y en el panel).
+const SV_CHALECO_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 5 5v15h6V9L8 3Z"/><path d="M16 3l3 2v15h-6V9l3-6Z"/><path d="M8 3c1 2 2.3 3 4 3s3-1 4-3"/><path d="M5 13h6M13 13h6M5 16.5h6M13 16.5h6"/></svg>';
+function svLlevaChaleco(x) { return svConElementos() && /validador|supervisor/i.test(String((x && x.puesto) || '')); }
+function svChalecoBtn(x) {
+  if (!svLlevaChaleco(x) || !listaSlotId) return '';
+  const e = svElemDe(x, listaSlotId), si = !!(e && e.chaleco), t = si ? 'Chaleco entregado' + (e.chaleco === true ? '' : ' (nº ' + e.chaleco + ')') + ': tocá para sacarlo' : 'Marcar que se le dio el chaleco';
+  return '<button type="button" class="pl-btn pl-ch' + (si ? ' on' : '') + '" onclick="svChaleco(\'' + esc(x.post_id) + '\')" title="' + esc(t) + '" aria-label="' + esc(t) + '" aria-pressed="' + si + '">' + SV_CHALECO_SVG + '</button>';
+}
+let svChalecoEnCurso = false;
+async function svChaleco(postId) {
+  const x = lista.find(p => p.post_id === postId), slot = listaSlotId; if (!x || !slot || svChalecoEnCurso) return;
+  const e = svElemDe(x, slot) || {}, nuevo = { chaleco: e.chaleco ? false : true, gorra: !!e.gorra, otro: e.otro || '' };
+  svChalecoEnCurso = true;
+  let r = null; try { r = await sb.rpc('sup_elementos', { p_post_id: x.post_id, p_conv_id: currentConvId, p_slot_id: slot, p_elementos: nuevo }); } catch (_) {}
+  svChalecoEnCurso = false;
+  if (!r || r.error || !r.data || !r.data.ok) { toast((r && r.data && r.data.error) || 'No se pudo guardar'); return; }
+  x.elementos = r.data.elementos || {};
+  renderLista();
+  toast(nuevo.chaleco ? 'Chaleco entregado' : 'Sin chaleco');
+}
 let svElemPost = null;
 function svAbrirElementos(postId) {
   const x = lista.find(p => p.post_id === postId); if (!x || !listaSlotId) return;
@@ -2546,7 +2569,7 @@ function renderLista() {
         ${agrupado ? (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : '<div class="person-meta">sin aprobar</div>') : '<div class="person-meta">' + esc(x.puesto || 'Sin sector') + (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : ' · sin aprobar') + '</div>'}
       </div>
       <div class="pl-acts">
-        <button class="pl-btn pl-p${m === 'presente' ? ' on' : ''}" onclick="marcar('${x.post_id}','presente')">Presente</button>
+        ${SV_APP_EXT ? svChalecoBtn(x) : ''}<button class="pl-btn pl-p${m === 'presente' ? ' on' : ''}" onclick="marcar('${x.post_id}','presente')">Presente</button>
         <button class="pl-btn pl-a${m === 'ausente' ? ' on' : ''}" onclick="marcar('${x.post_id}','ausente')">Ausente</button>
       </div>${extra}
     </div>`;
