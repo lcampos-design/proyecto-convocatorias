@@ -13924,7 +13924,7 @@ async function tgRefrescar() {
 function tgIrA(v) {
   tgVista = v; tgCerrarPop(); if (v === 'mails') tgCargarMails();
   // Al entrar a Presentismo se revisan las P sin contrato del evento: sale el que falta o queda dicho por qué no salió.
-  if (v === 'presentismo') { try { ctRevisar(tgConvId).then(() => tgRefrescarConv(tgConvId)); } catch (_) {} }
+  if (v === 'presentismo') { try { ctRevisar(tgConvId).then(() => { if (!ctRevisando) tgRefrescarConv(tgConvId); }); } catch (_) {} }
   renderTurnosAcr();
 }
 // Los contratos del evento, de nuevo (después de la revisión), y la vista.
@@ -14732,6 +14732,8 @@ function tgPresentismoHTML(c) {
     if (err) return '<span class="tg-pill warn">' + e(err) + '</span>';
     if (presentesDe(x)[t.id] !== 'presente') return '';
     // Lo que encontró la revisión (11-dic: al volver a entrar quedaba «Saliendo…» para siempre, sin decir por qué no salió).
+    // Mientras la revisión corre, lo anterior no vale (11-dic: recién cargado el monto se veía el «sin monto» de antes).
+    if (ctRevisando || tgSaliendo[x.id + '|' + t.id]) return '<span class="tg-pill">Saliendo…</span>';
     const pr = (ctRevision.problemas || []).find(z => z.post === x.id && z.turno === t.id);
     if (pr) return '<span class="tg-pill warn">No salió: ' + e(CT_MOTIVO[pr.error] || pr.detalle || pr.error) + '</span>';
     return ctRevisando || tgSaliendo[x.id + '|' + t.id] ? '<span class="tg-pill">Saliendo…</span>' : '<span class="tg-pill warn">Sin contrato todavía</span>';
@@ -24067,6 +24069,8 @@ function openRevisionExt() {
 }
 const resumenFechasTxt = c => { const fs = convFechasArr(c).sort(); return fs.length ? fechaDMA(fs[0]).slice(0, 5) + (fs.length > 1 ? ' al ' + fechaDMA(fs[fs.length - 1]).slice(0, 5) : '') : ''; };
 function ctRevisionRepintar() {
+  // Con Presentismo abierto: los contratos que acaban de salir y lo que quedó sin salir.
+  try { const mt = document.getElementById('mTurnosAcr'); if (mt && mt.style.display !== 'none' && tgVista === 'presentismo' && tgConvId) tgRefrescarConv(tgConvId); } catch (_) {}
   try { renderDashboard(); } catch (_) {}
   try { renderDetRevision(); } catch (_) {}
   const m = document.getElementById('mRevisionExt'); if (m && m.style.display !== 'none') openRevisionExt();
