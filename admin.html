@@ -641,6 +641,7 @@ textarea.fi{height:64px;resize:vertical}
 .puesto-cupo .prog-wrap{flex:1}
 .cupo-num{font-size:14px;font-weight:600;color:#111827;font-variant-numeric:tabular-nums}
 .cupo-label{font-size:11px;font-weight:500}
+.disps-area{color:#18181b!important;font-size:13px!important;border-top:1px solid #e5e7eb;padding-top:14px;margin-top:18px}
 .base-btns{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .base-sec{background:#fff;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:12px;overflow-x:auto}
 .base-cab{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #e5e7eb}
@@ -7992,6 +7993,17 @@ function cvDispTipoHTML(tipo, mes) {
     + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + g.id + '\')">Ver anotados</button>'
     + '<button class="btn btn-sec btn-sm" onclick="openEditConv(\'' + g.id + '\')" title="Nombre, días, turnos y opciones"><i class="ic ic-lapiz"></i> Editar</button></div>';
 }
+// 11-dic (Thomas: «disponibilidad, dividir en las áreas correspondientes, porque están todas juntas»): cuando en la lista
+// hay disponibilidades de más de un área (la pestaña «Todas», o las que quedaron para «Arena y Externos» y por eso salen en
+// las dos pestañas), van separadas con el título de cada área: Movistar Arena, Externos, España, cada servicio fijo y, al
+// final, las compartidas.
+function dispsPorArea(l) {
+  const peso = x => x === 'movistar_arena' ? 0 : x === 'externos' ? 1 : x === 'espana' ? 2 : x === 'ambas' ? 9 : esFijo(x) ? 3 : 4;
+  const m = new Map();
+  l.forEach(c => { const x = normArea(c.area); if (!m.has(x)) m.set(x, { k: x, t: x === 'ambas' ? 'Compartidas: Arena y Externos' : areaLargo(c.area), l: [] }); m.get(x).l.push(c); });
+  return [...m.values()].sort((a, b) => peso(a.k) - peso(b.k) || String(a.t).localeCompare(String(b.t), 'es'));
+}
+function dispsAreaTit(g) { return '<div class="disps-grupo disps-area">' + e(g.t) + (g.k === 'ambas' ? ' <span style="font-weight:400;text-transform:none;letter-spacing:0">· salen en las dos áreas; con Editar se pasan a una sola</span>' : '') + '</div>'; }
 function cvDispsHTML(generales, todas) {
   const hoyMes = hoyLocalISO().slice(0, 7), sig = (() => { const x = new Date(hoyMes + '-15T12:00:00'); x.setMonth(x.getMonth() + 1); return x.toISOString().slice(0, 7); })();
   const ultima = c => { const s = slotsDe(c); return s.length ? String(s[s.length - 1].fecha).slice(0, 7) : ''; };
@@ -8005,15 +8017,18 @@ function cvDispsHTML(generales, todas) {
     html += meses.map(m => '<div class="cv-mes dn-mes"><span class="cv-mes-t">' + nombreDeMes(m) + '</span><span class="dn-acc">' + enviada(m) + '<button type="button" class="dn-btn" onclick="dnAbrir(\'' + m + '\')" title="Un mail a cada persona de la nómina de Externos con la disponibilidad del mes que le toca según lo que ocupó"><i class="ic ic-sobre"></i> Mandar a toda la nómina</button></span></div><div class="cvd-mes">' + cvDispTipoHTML('servicios', m) + cvDispTipoHTML('acreditaciones', m) + '</div>').join('');
     const viejas = generales.filter(g => tipoDeGeneral(g) && ultima(g) < hoyMes).sort((a, b) => ultima(b).localeCompare(ultima(a)));
     const otras = generales.filter(g => !tipoDeGeneral(g)).sort((a, b) => ultima(b).localeCompare(ultima(a)));
-    if (otras.length) html += '<div class="disps-grupo">Otras disponibilidades generales</div><div class="cvd-mes">' + otras.map(cvDispFila).join('') + '</div>';
+    if (otras.length) { const gs = dispsPorArea(otras); html += gs.length > 1 ? gs.map(g => dispsAreaTit(g.k === 'ambas' ? g : Object.assign({}, g, { t: 'Otras disponibilidades generales' })) + '<div class="cvd-mes">' + g.l.map(cvDispFila).join('') + '</div>').join('') : '<div class="disps-grupo">' + (gs[0].k === 'ambas' ? 'Compartidas: Arena y Externos' : 'Otras disponibilidades generales') + '</div><div class="cvd-mes">' + otras.map(cvDispFila).join('') + '</div>'; }
     if (viejas.length) html += '<div class="disps-grupo">De meses que ya pasaron</div><div class="cvd-mes">' + viejas.map(cvDispFila).join('') + '</div>';
   } else {
     const l = generales.slice().sort((a, b) => ultima(b).localeCompare(ultima(a)));
-    html += l.length ? '<div class="cvd-mes">' + l.map(cvDispFila).join('') + '</div>' : '<div class="empty">No hay disponibilidades generales en esta área.</div>';
+    const gs = dispsPorArea(l);
+    html += !l.length ? '<div class="empty">No hay disponibilidades generales en esta área.</div>'
+      : gs.length > 1 || gs[0].k === 'ambas' ? gs.map(g => dispsAreaTit(g) + '<div class="cvd-mes">' + g.l.map(cvDispFila).join('') + '</div>').join('')
+      : '<div class="cvd-mes">' + l.map(cvDispFila).join('') + '</div>';
   }
   // Las rondas propias de cada evento (las que tienen la ronda abierta o gente anotada).
   const rondas = todas.filter(c => !esGeneral(c) && !c.archivada && enAreaConv(c, cvArea) && (c.disp_abierta || dispConteos.get(c.id) > 0) && ultima(c) >= hoyMes);
-  if (rondas.length) html += '<div class="disps-grupo">Rondas propias de cada evento</div><div class="cvd-mes">' + rondas.map(cvDispFila).join('') + '</div>';
+  if (rondas.length) { const gs = dispsPorArea(rondas); html += gs.length > 1 ? gs.map(g => '<div class="disps-grupo disps-area">Rondas propias de cada evento · ' + e(g.t) + '</div><div class="cvd-mes">' + g.l.map(cvDispFila).join('') + '</div>').join('') : '<div class="disps-grupo">Rondas propias de cada evento</div><div class="cvd-mes">' + rondas.map(cvDispFila).join('') + '</div>'; }
   return html;
 }
 function cvRowHTML(c) {
@@ -21847,7 +21862,9 @@ function renderDisps() {
       + '<span class="disps-cuenta">' + (n == null ? '…' : n + (n === 1 ? ' anotado' : ' anotados')) + '</span>'
       + '<button class="btn btn-sec btn-sm" onclick="dispsVer(\'' + c.id + '\')">Ver anotados</button></div>';
   };
-  cont.innerHTML = (vienen.length ? '<div class="disps-grupo">Las que vienen</div>' + vienen.map(fila).join('') : '') + (pasaron.length ? '<div class="disps-grupo">Ya pasaron</div>' + pasaron.map(fila).join('') : '');
+  const bloque = (v, p) => (v.length ? '<div class="disps-grupo">Las que vienen</div>' + v.map(fila).join('') : '') + (p.length ? '<div class="disps-grupo">Ya pasaron</div>' + p.map(fila).join('') : '');
+  const gs = dispsPorArea(lista);
+  cont.innerHTML = gs.length > 1 || gs[0].k === 'ambas' ? gs.map(g => { const ids = new Set(g.l.map(c => c.id)); return dispsAreaTit(g) + bloque(vienen.filter(c => ids.has(c.id)), pasaron.filter(c => ids.has(c.id))); }).join('') : bloque(vienen, pasaron);
 }
 // Ver anotados: entra a la convocatoria y abre su disponibilidad (ahí se eligen y se suman a un puesto).
 function dispsVer(id) { closeM('mDisps'); openDetail(id); openDispAdmin(); }
