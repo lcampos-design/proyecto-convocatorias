@@ -12412,6 +12412,9 @@ function baseAlternar() {
   const c = convs.find(x => x.id === currentConvId);
   if (baseVista && c && gm.convId !== c.id) { try { Promise.resolve(gmCargar(c.id)).then(() => { if (baseVista && currentConvId === c.id) renderPuestos(); }).catch(() => {}); } catch (_) {} }
 }
+// 11-dic (Thomas: «tendríamos que considerar el tema feedbacks: la primera vez de las personas, marcadas en las planillas de
+// supervisores»): la misma marca del Excel para supervisores y de la app («Primera vez» / «Nuevo»), al lado del nombre.
+function baseNuevoDe(c, x) { try { return rotuloNuevo(trayectoriaDe(personaPorId(x.personaId) || { id: x.personaId || '', cuit: x.cuit || '' }, areaDeShow(c.area), convFechasArr(c).slice().sort()[0], c.id)) || ''; } catch (_) { return ''; } }
 function baseViandaDe(x) { try { return (solicitudDe(personaPorId(x.personaId) || { cuit: x.cuit }) || {}).alimentacion || ''; } catch (_) { return ''; } }
 // Cómo está una persona un día: { k, txt, tit }.
 function baseCelda(c, x, d) {
@@ -12434,13 +12437,13 @@ function baseHTML(c) {
     const tit = mios.filter(ocupaCupo).sort(orden), bks = mios.filter(x => x.backup && x.estado !== 'rechazado').sort(orden), no = mios.filter(x => x.estado === 'rechazado').length;
     const cupo = Number(p.cupos) || 0;
     const fila = (x, n, bk) => {
-      const an = apellidoYNombre(nombrePropio(x.nombre || '')); let nd = 0;
+      const an = apellidoYNombre(nombrePropio(x.nombre || '')), nv = baseNuevoDe(c, x); let nd = 0;
       const celdas = dias.map(d => {
         if (!dp.includes(d)) return '<td class="bd fuera"></td>';
         const s = baseCelda(c, x, d); if (s.k !== 'vac' && s.k !== 'no') nd++;
         return `<td class="bd ${s.k}" title="${e(s.tit)}" onclick="baseTocar('${x.id}','${d}')">${s.txt}</td>`;
       }).join('');
-      return `<tr class="${bk ? 'bkf' : ''}"><td class="bn"${bk ? ' title="Back-up: no ocupa el cupo"' : ''}>${bk ? 'BK' : n}</td><td>${e(an.apellido || an.nombre)}</td><td>${e(an.apellido ? an.nombre : '')}</td><td>${e(baseViandaDe(x))}</td>${celdas}<td class="bn">${nd}</td></tr>`;
+      return `<tr class="${bk ? 'bkf' : ''}"><td class="bn"${bk ? ' title="Back-up: no ocupa el cupo"' : ''}>${bk ? 'BK' : n}</td><td>${e(an.apellido || an.nombre)}</td><td>${e(an.apellido ? an.nombre : '')}${nv ? ' <span class="sv-nuevo-panel" style="margin:0 0 0 6px" title="El supervisor tiene que hacerle el feedback: sale marcada en su app y en el Excel para supervisores">' + (nv === 'PRIMERA VEZ' ? 'Primera vez' : 'Nuevo') + '</span>' : ''}</td><td>${e(baseViandaDe(x))}</td>${celdas}<td class="bn">${nd}</td></tr>`;
     };
     const libres = Math.max(0, cupo - tit.length);
     const filasLibres = Array.from({ length: Math.min(libres, 60) }, (_, i) => `<tr class="libre"><td class="bn">${tit.length + i + 1}</td><td colspan="${3 + dias.length + 1}">Lugar a cubrir</td></tr>`).join('');
