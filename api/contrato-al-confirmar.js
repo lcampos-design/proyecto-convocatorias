@@ -30,6 +30,7 @@
 
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
 import { FIJOS, esExterno, esFijo } from './_lib/areas.js';
+import { pasadaDatos } from './_lib/datos-al-confirmar.js';
 import { armarMail, armarMailPeriodo, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
 
 export const config = { maxDuration: 60 };
@@ -487,6 +488,14 @@ export default async function handler(req, res) {
   let cuerpo;
   try { cuerpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (_) { return res.status(400).json({ error: 'El pedido no es JSON' }); }
   if (cuerpo.accion === 'turno') return contratoTurno(req, res, cuerpo, servicio, resend);
+  // 11-dic: la página de confirmación avisa que alguien confirmó, para que el segundo mail (punto de encuentro y grupo
+  // de WhatsApp) le salga en el momento. Sin sesión: no dice nada de nadie y sólo manda lo que igual saldría en la
+  // próxima vuelta (a quien ya confirmó en ese evento y todavía no lo recibió). Ver api/_lib/datos-al-confirmar.js.
+  if (cuerpo.accion === 'datos') {
+    if (!UUID.test(String(cuerpo.conv || ''))) return res.status(400).json({ error: 'Datos inválidos' });
+    try { const r = await pasadaDatos({ servicio, resend, convId: String(cuerpo.conv) }); return res.status(200).json({ ok: !!r.ok, enviados: r.enviados || 0, esperan_datos: r.esperan_datos || 0 }); }
+    catch (_) { return res.status(200).json({ ok: false }); }
+  }
   // La revisión desde el panel (todos los eventos o uno) o desde la app (sólo un evento que la cuenta tenga asignado).
   if (cuerpo.accion === 'revisar') {
     const quien = await quienLlama(req);

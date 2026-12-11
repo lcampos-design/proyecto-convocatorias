@@ -3001,6 +3001,7 @@ tr:hover td{background:#f9f9fb}
         <div class="fg"><label>Lugar</label><input type="text" class="fi" id="puLugar"></div>
         <div class="fg"><label>Link de WhatsApp</label><input type="text" class="fi" id="puWhatsapp"></div>
       </div>
+      <div class="fg"><label>Punto de encuentro</label><input type="text" class="fi" id="puEncuentro" placeholder="Ej: puerta 3, sobre la calle lateral, 30 minutos antes"><div class="cv-ayuda">No va en el primer mail: el punto de encuentro y el link del grupo le llegan a cada persona en un segundo mail, cuando confirma.</div></div>
       <div class="fg"><label>Forma de pago</label><input type="text" class="fi" id="puPago"></div>
       <div class="fg"><label>Sobre el pago</label><textarea class="fi" id="puAclaraciones" rows="2" placeholder="Opcional: días in situ y de BO, honorario total, si hace falta factura…"></textarea></div>
       <div class="fg"><label>Tareas del puesto</label><textarea class="fi" id="puTareas" rows="3" placeholder="Opcional: una por renglón"></textarea></div>
@@ -3266,6 +3267,10 @@ tr:hover td{background:#f9f9fb}
     <div class="fg"><label>Vianda</label><input type="text" class="fi" id="plVianda"></div>
     <div class="fg"><label>Vestimenta</label><input type="text" class="fi" id="plVestimenta" placeholder="Separá con · cada punto"></div>
     <div class="fg"><label>Imagen de referencia (va adjunta en el mail)</label><div class="pu-img" id="plImg"></div></div>
+    <div class="pu-mail-t">Lo que llega recién al confirmar</div>
+    <div class="cv-ayuda" style="margin:-4px 0 10px">El primer mail lleva lo básico (fecha, horario, lugar, pago, vestimenta). Cuando la persona confirma, le llega solo un segundo mail con el punto de encuentro, el link del grupo de WhatsApp y la vestimenta otra vez.</div>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 12px;cursor:pointer"><input type="checkbox" class="cb" id="plPreaviso" style="margin-top:2px"><span>Mandar el punto de encuentro y el grupo de WhatsApp recién cuando confirman</span></label>
+    <div class="fg"><label>Punto de encuentro</label><input type="text" class="fi" id="plEncuentro" placeholder="Opcional: si cambia por puesto, se carga en cada puesto"></div>
     <div class="pu-mail-t">El pie de todos los mails de confirmación</div>
     <div class="cv-ayuda" style="margin:-4px 0 10px">Es el mismo para todos los eventos.</div>
     <div class="fg"><label>Link para completar el perfil</label><input type="text" class="fi" id="plPerfil"></div>
@@ -12827,7 +12832,7 @@ function puCargarExt(p) {
   puPintarExt();
 }
 // Los campos del mail del puesto y su clave en puestos.datos_mail (9-dic: + asunto, copia, aclaraciones, tareas, capacitación).
-const PU_MAIL_CAMPOS = [['puLugar', 'venue'], ['puWhatsapp', 'whatsapp'], ['puPago', 'pago'], ['puVianda', 'vianda'], ['puVestimenta', 'vestimenta'],
+const PU_MAIL_CAMPOS = [['puLugar', 'venue'], ['puWhatsapp', 'whatsapp'], ['puEncuentro', 'encuentro'], ['puPago', 'pago'], ['puVianda', 'vianda'], ['puVestimenta', 'vestimenta'],
   ['puAsunto', 'asunto'], ['puCc', 'cc'], ['puAclaraciones', 'aclaraciones'], ['puTareas', 'tareas'], ['puCapacitacion', 'capacitacion']];
 // ── LA IMAGEN DE REFERENCIA (9-dic, Mercedes: «adjuntar una imagen por puesto, la vestimenta de referencia») ──
 // Se achica acá (hasta 1600 px, JPG) y se guarda en el almacenamiento (api/send-email.js → api/_lib/mail-imagen.js); el
@@ -13110,7 +13115,9 @@ function gmEstadoDe(x) {
 }
 function gmCelda(x) {
   const s = gmEstadoDe(x);
-  return '<span class="gm-est ' + s.k + '" title="' + e(s.t) + '">' + GM_EST[s.k] + '</span>' + (s.det ? '<span class="gm-det">' + e(s.det) + '</span>' : '');
+  const dat = gm.convId === currentConvId && gm.filas.find(f => f.postulacion_id === x.id && f.tipo === 'datos' && gmClave(f.estado) !== 'fallo');
+  return '<span class="gm-est ' + s.k + '" title="' + e(s.t) + '">' + GM_EST[s.k] + '</span>' + (s.det ? '<span class="gm-det">' + e(s.det) + '</span>' : '')
+    + (dat ? '<span class="gm-det" title="Al confirmar le llegó el segundo mail, con el punto de encuentro y el grupo de WhatsApp">+ datos al confirmar · ' + e(tgFechaHora(dat.fecha)) + '</span>' : '');
 }
 // Falta responder: sólo quien ya tiene (o puede tener) el mail. A quien no se le mandó, no le falta responder.
 function gFaltaResp(x) { return gSinResponder(x) && gmEstadoDe(x).k !== 'sin'; }
@@ -13168,7 +13175,8 @@ function gEnviarA(lista, preparar) {
 async function gmRegistrar(r, convId, tipo, resp, falla, cco) {
   if (!r || !r.postulacionId || !convId) return;
   const id = (crypto.randomUUID && crypto.randomUUID()) || null;
-  const base = { conv_id: convId, postulacion_id: r.postulacionId, persona_id: r.personaId || null, email: r.email || null, turnos: [], tipo, enviado_por: currentUserName || null };
+  const pre = !falla && (tipo === 'confirmacion' || tipo === 'recordatorio') && preavisoDe(convs.find(x => x.id === convId));
+  const base = { conv_id: convId, postulacion_id: r.postulacionId, persona_id: r.personaId || null, email: r.email || null, turnos: pre ? ['preaviso'] : [], tipo, enviado_por: currentUserName || null };
   if (id) base.id = id;
   const extra = { resend_id: (!cco && resp && resp.id) || null, estado: falla ? 'fallo' : 'sent', detalle: falla ? String(falla).slice(0, 200) : cco ? 'cco' : null };
   let fila = null;
@@ -13908,7 +13916,7 @@ async function bmGuardarPreparados(subject, bodyTpl, que) {
       if (!r.postulacionId || !r.puestoId) continue;
       const body = bmCuerpoDe(r, bodyTpl, conv);
       filas.push({ postulacion_id: r.postulacionId, conv_id: currentConvId, puesto_id: r.puestoId, email: r.email, de: from, asunto: subject,
-        html: renderEmailHtml(body, from, bmFromArea, { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }), texto: body,
+        html: renderEmailHtml(body, from, bmFromArea, { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }) + (preavisoDe(conv) ? '<!--preaviso-->' : ''), texto: body,
         cc: ccBm.filter(x => x !== String(r.email || '').toLowerCase()), adjuntos: imgBm, preparado_por: currentUserName || null, preparado_at: ahora, enviado_at: null, error: null });
     }
     for (let i = 0; i < filas.length; i += 25) { const r = await sb.from('backups_cola').upsert(filas.slice(i, i + 25)); if (r && r.error) throw r.error; }
@@ -17345,6 +17353,15 @@ function conLinkDeFirma(texto, link, docs) {
   return /\{link\}/.test(texto) ? texto.replace(/\{link\}/g, link)
     : texto + `\n\nAdjuntamos tu contrato de trabajo${d.length ? ' y, junto con él, ' + listaY(d) : ''}. Para firmarlo${d.length ? 's' : ''} online${d.length ? ' (una sola firma para todo)' : ''}, ingresá a este link:\n${link}`;
 }
+// ── EL PRE-AVISO (11-dic). Mercedes: «gente que no nos confirmó, como tenía los datos de la convocatoria, fue igual».
+// Thomas: «que el mail tenga lo básico y, cuando confirme, le llegue un segundo mail con la info más sensible; pero que
+// no sea una doble confirmación, sino como un desbloqueo». Mercedes: «en el primero, sólo el venue, no el punto de
+// encuentro; en la confirmación, el punto de encuentro, el grupo de WhatsApp y que repita el dress code».
+// En Externos el mail de confirmación sale sin el link del grupo ni el punto de encuentro y queda anotado en
+// turnos_mails con turnos = ["preaviso"]; el servidor (api/_lib/datos-al-confirmar.js) manda el segundo mail cuando la
+// persona confirma. Se apaga por evento en la plantilla del mail (mail_plantillas[evento].preaviso = false). ──
+const PRE_FRASE = 'Por favor, confirmá tu asistencia con los botones de este mail. Cuando confirmes, te llega otro mail con el punto de encuentro y el link al grupo de WhatsApp.';
+function preavisoDe(c) { return !!c && normArea(c.area) !== 'movistar_arena' && plantillaDe(c).preaviso !== false; }
 // Cuerpo del mail de Externos, armado desde sus campos editables.
 function externosBodyFromFields(saludo, fecha, horario, venue, monto, sector, whatsapp, extra) {
   const ex = Object.assign({}, MAIL_DEF, Object.fromEntries(Object.entries(extra || {}).filter(([, v]) => typeof v === 'boolean' ? v : String(v || '').trim())));
@@ -17364,8 +17381,10 @@ function externosBodyFromFields(saludo, fecha, horario, venue, monto, sector, wh
     t('capacitacion') && 'Capacitación:\n' + t('capacitacion'),
     ex.vianda,
     'Vestimenta obligatoria:\n' + vestimentaPuntos(ex.vestimenta) + (ex.imagen === true ? '\nTe adjuntamos una imagen de referencia.' : ''),
-    'IMPORTANTE:\nPor favor, esperamos tu confirmación uniéndote al grupo a través del siguiente link y también confirmando por este medio (mail).',
-    `Link de WhatsApp: ${whatsapp}`,
+    // 11-dic (pre-aviso): el punto de encuentro y el grupo de WhatsApp llegan en un segundo mail, recién al confirmar.
+    ex.preaviso === true ? 'IMPORTANTE:\n' + PRE_FRASE
+      : 'IMPORTANTE:\nPor favor, esperamos tu confirmación uniéndote al grupo a través del siguiente link y también confirmando por este medio (mail).',
+    ex.preaviso === true ? '' : `Link de WhatsApp: ${whatsapp}`,
     'En caso de que no puedas asistir, te pedimos que nos lo informes a la brevedad.',
     links.join('\n'),
     'Saludos cordiales,\n' + (String(pie.firma || '').trim() || 'Show Business Solutions')
@@ -17398,7 +17417,8 @@ function bmModo() { const r = document.querySelector('input[name="bmModo"]:check
 // El texto sin el nombre de cada uno ni los botones.
 function textoCco(t) {
   return String(t).replace(/^(Estimado\/a|Hola)\s*\{nombre\}\s*[,:]?/m, 'Hola,').replace(/\{nombre\}/g, '')
-    .replace('confirmá o avisanos si no podés con los botones de este mail', 'confirmá o avisanos si no podés respondiendo este mail');
+    .replace('confirmá o avisanos si no podés con los botones de este mail', 'confirmá o avisanos si no podés respondiendo este mail')
+    .replace('confirmá tu asistencia con los botones de este mail', 'confirmá tu asistencia respondiendo este mail');
 }
 function bmElegirModo() {
   const cco = bmModo() === 'cco';
@@ -17421,6 +17441,14 @@ function bmPintarRecap() {
     ? `Vas a dejar guardado el mail de confirmación de <b>${bulkMailRecipients.length}</b> back-up(s).${sin} No sale ahora: le llega a cada uno cuando le toque subir al cupo.`
     : `Vas a enviar a <b>${bulkMailRecipients.length}</b> persona(s).${sin}` + (bmModo() === 'cco' ? '' : ' El texto <b>{nombre}</b> se reemplaza por el nombre de cada persona.');
   const bt = document.getElementById('bmSendBtn'); if (bt) bt.textContent = bmPreparar ? 'Dejar guardado →' : 'Enviar a todos →';
+  // 11-dic (pre-aviso): qué va en el segundo mail y si falta cargarlo.
+  const cPre = convs.find(x => x.id === currentConvId);
+  if (bmFromArea !== 'movistar' && !bmModoConv && preavisoDe(cPre) && queMandas('bm') !== 'contrato' && queMandas('bm') !== 'documento') {
+    const md = mailDatosPuesto(cPre, currentPuestoId), wa = tgGrupoValido(md.whatsapp), falta = !wa && !md.encuentro;
+    el.innerHTML += '<div style="margin-top:6px' + (falta ? ';color:#9a3412' : '') + '">' + (falta
+      ? 'Este mail no lleva el punto de encuentro ni el grupo de WhatsApp: llegan en un segundo mail al confirmar. <b>Todavía no están cargados</b> en el puesto (lápiz del puesto): el segundo mail sale cuando los cargues.'
+      : 'Este mail no lleva el punto de encuentro ni el grupo de WhatsApp: a cada uno le llegan solos en un segundo mail, cuando confirma (' + [md.encuentro ? 'punto de encuentro' : '', wa ? 'grupo de WhatsApp' : ''].filter(Boolean).join(' y ') + ' ' + (md.encuentro && wa ? 'cargados' : 'cargado') + ').') + '</div>';
+  }
 }
 
 function prepMailTemplate(area) {
@@ -17504,6 +17532,7 @@ function prepMailTemplate(area) {
       document.getElementById('mailSubject').value = md.asunto;
       mailExtraCtx = extraDe(md); cc = md.cc; img = md.imagen;
     }
+    if (mailExtraCtx) mailExtraCtx.preaviso = preavisoDe(conv);
     document.getElementById('mailCc').value = ccLista(cc).join(', ');
     pintarImgMail('mail', img);
     extraFields.style.display = 'flex';
@@ -17992,6 +18021,7 @@ function prepBulkTemplate(area) {
       if (mds.length === 1) document.getElementById('bmSubject').value = mds[0].asunto;
       document.getElementById('bmCc').value = ccLista([...new Set(mds.map(m => m.cc || ''))].join(',')).join(', ');
       pintarImgMail('bm', img);
+      bmExtraCtx.preaviso = preavisoDe(conv);
     }
     bmExtra.style.display = 'flex';
   }
@@ -20707,7 +20737,7 @@ function asuntoDe(tpl, c, puesto, dias) {
 function mailDefEvento(c) {
   const pl = plantillaDe(c), t = k => String(pl[k] || '').trim();
   return { venue: (c && c.venue) || '', whatsapp: (c && c.link_whatsapp) || '', pago: t('pago') || MAIL_DEF.pago, vianda: t('vianda') || MAIL_DEF.vianda, vestimenta: t('vestimenta') || MAIL_DEF.vestimenta,
-    asunto: t('asunto') || ASUNTO_DEF, cc: t('cc'), aclaraciones: t('aclaraciones'), tareas: t('tareas'), capacitacion: t('capacitacion'), imagen: pl.imagen && pl.imagen.url ? pl.imagen : null };
+    encuentro: t('encuentro'), asunto: t('asunto') || ASUNTO_DEF, cc: t('cc'), aclaraciones: t('aclaraciones'), tareas: t('tareas'), capacitacion: t('capacitacion'), imagen: pl.imagen && pl.imagen.url ? pl.imagen : null };
 }
 // La imagen de un puesto: la suya, «ninguna» (la sacó aunque el evento tenga) o la del evento.
 function imagenDe(dm, def) { return dm.imagen === 'ninguna' ? null : dm.imagen && dm.imagen.url ? dm.imagen : def.imagen; }
@@ -20719,13 +20749,13 @@ function mailDatosPuesto(c, pid, post) {
   const k = x => String(dm[x] || '').trim() || def[x];
   return { fecha: fs.length ? fs.map(f => fmtFecha(f)).join(' y ') : '[COMPLETAR FECHA]', dias: fs, horario: (p && p.horario) || (c && c.horario) || '[COMPLETAR HORARIO]',
     venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: montoMailDe(c, pid) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
-    pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: dm.vestimenta || def.vestimenta, puesto: p ? p.nombre : '',
+    pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: dm.vestimenta || def.vestimenta, encuentro: String(dm.encuentro || '').trim() || def.encuentro || '', puesto: p ? p.nombre : '',
     // 9-dic: la descripción del puesto, el asunto, la copia, las aclaraciones del pago, las tareas, la capacitación y la imagen.
     desc: String((p && p.desc) || '').trim(), asunto: asuntoDe(k('asunto'), c, p ? p.nombre : '', fs), cc: k('cc'), aclaraciones: k('aclaraciones'), tareas: k('tareas'), capacitacion: k('capacitacion'), imagen: imagenDe(dm, def) };
 }
 // La ventana de la plantilla: lo del evento (o lo de siempre) y el pie.
 const PL_CAMPOS = [['plAsunto', 'asunto', () => ASUNTO_DEF], ['plCc', 'cc', () => ''], ['plPago', 'pago', () => MAIL_DEF.pago], ['plAclaraciones', 'aclaraciones', () => ''],
-  ['plTareas', 'tareas', () => ''], ['plCapacitacion', 'capacitacion', () => ''], ['plVianda', 'vianda', () => MAIL_DEF.vianda], ['plVestimenta', 'vestimenta', () => MAIL_DEF.vestimenta]];
+  ['plTareas', 'tareas', () => ''], ['plCapacitacion', 'capacitacion', () => ''], ['plVianda', 'vianda', () => MAIL_DEF.vianda], ['plVestimenta', 'vestimenta', () => MAIL_DEF.vestimenta], ['plEncuentro', 'encuentro', () => '']];
 function openPlantillaMail() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const pl = plantillaDe(c), pie = pieMail();
@@ -20733,6 +20763,7 @@ function openPlantillaMail() {
   PL_CAMPOS.forEach(([id, k, def]) => { document.getElementById(id).value = String(pl[k] || '').trim() || def(); });
   document.getElementById('plPerfil').value = pie.perfil || ''; document.getElementById('plBbva').value = pie.bbva || ''; document.getElementById('plFirma').value = pie.firma || '';
   imgHeredada.pl = null; imgSel.pl = pl.imagen && pl.imagen.url ? pl.imagen : null; pintarImgSel('pl');
+  document.getElementById('plPreaviso').checked = pl.preaviso !== false;
   showM('mPlantillaMail');
 }
 async function guardarPlantillaMail() {
@@ -20742,6 +20773,7 @@ async function guardarPlantillaMail() {
   const nueva = {};
   PL_CAMPOS.forEach(([id, k, def]) => { const val = k === 'cc' ? ccLista(document.getElementById(id).value).join(', ') : document.getElementById(id).value.trim(); if (val && val !== def()) nueva[k] = val; });
   if (imgSel.pl && imgSel.pl.url) nueva.imagen = { url: imgSel.pl.url, nombre: imgSel.pl.nombre || '' };
+  if (!document.getElementById('plPreaviso').checked) nueva.preaviso = false;
   const pie = { perfil: document.getElementById('plPerfil').value.trim(), bbva: document.getElementById('plBbva').value.trim(), firma: document.getElementById('plFirma').value.trim() };
   const btn = document.getElementById('plGuardarBtn'); btn.disabled = true;
   try {

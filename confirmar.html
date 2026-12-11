@@ -95,6 +95,20 @@ function preguntar(aviso){
     + (aviso ? '<div class="aviso">' + esc(aviso) + '</div>' : '')
     + (RESP === 'si' ? si + no : no + si));
 }
+// 11-dic: al confirmar, el servidor manda el segundo mail (punto de encuentro y grupo de WhatsApp) si el evento lo usa.
+// Si sale, se lo decimos acá también. Si no hay nada para mandar, la página queda como siempre.
+function avisarDatos(){
+  try {
+    fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'datos', conv: CONV }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (!d || !d.ok || !(d.enviados > 0)) return;
+        var n = document.querySelector('.note'); if (!n || document.getElementById('datosAviso')) return;
+        var el = document.createElement('div'); el.id = 'datosAviso'; el.className = 'center'; el.style.marginTop = '14px';
+        el.textContent = 'Te mandamos otro mail con el punto de encuentro y el grupo de WhatsApp.';
+        n.parentNode.insertBefore(el, n);
+      }).catch(function () {});
+  } catch (_) {}
+}
 async function responder(resp){
   document.querySelectorAll('.btn-conf').forEach(b => { b.disabled = true; });
   await registrar(resp);
@@ -115,6 +129,7 @@ async function registrar(resp){
       // no se le dice «confirmás»: antes veía el gracias y en el panel seguía como que no venía.
       if (resp === 'si' && data.marcadas === 0) { show(noQuedoHTML(data.convocatoria)); return; }
       if (resp === 'si') {
+        avisarDatos();
         show('<div class="ic">' + ICONO_SI + '</div><div class="t">¡Gracias' + esc(nombre) + '!</div>'
           + '<div class="center">Registramos que <strong>CONFIRMÁS</strong> tu asistencia' + conv + '. ¡Nos vemos!</div>'
           + '<div class="note">¿Te equivocaste? Volvé al mail y tocá el otro botón.</div>');
@@ -170,6 +185,7 @@ async function enviarDias(){
     if (error) throw error;
     if (!data || !data.ok) { pintarDias('No pudimos registrar tu respuesta. Escribile a la coordinación.'); return; }
     if (data.marcadas === 0) { show(noQuedoHTML(EVENTO)); return; }
+    avisarDatos();
     show('<div class="ic">' + ICONO_SI + '</div><div class="t">¡Gracias' + (QUIEN ? ', ' + esc(QUIEN) : '') + '!</div>'
       + '<div class="center">Registramos que <strong>CONFIRMÁS</strong>' + (EVENTO ? ' para <strong>' + esc(EVENTO) + '</strong>' : '') + ':</div>'
       + '<div class="resumen"><div><b>Vas</b> ' + esc(listaY(si.map(diaLargo))) + '</div>' + (no.length ? '<div class="no"><b>No podés</b> ' + esc(listaY(no.map(diaLargo))) + '</div>' : '') + '</div>'

@@ -148,7 +148,7 @@ export async function pasadaBackups({ servicio, resend, simular }) {
         }
         resendId = envio.id; total.mails++; quedan--;
         await sbFetch(servicio, `backups_cola?postulacion_id=eq.${s.id}`, { method: 'PATCH', body: { enviado_at: new Date().toISOString(), error: null } });
-        await sbFetch(servicio, 'turnos_mails', { method: 'POST', body: { conv_id: conv.id, postulacion_id: s.id, persona_id: p.persona_id || null, email: q.email, turnos: [], tipo: 'confirmacion', enviado_por: 'Automático (back-ups)', resend_id: resendId, estado: 'sent' } });
+        await sbFetch(servicio, 'turnos_mails', { method: 'POST', body: { conv_id: conv.id, postulacion_id: s.id, persona_id: p.persona_id || null, email: q.email, turnos: /<!--preaviso-->/.test(String(q.html || '')) ? ['preaviso'] : [], tipo: 'confirmacion', enviado_por: 'Automático (back-ups)', resend_id: resendId, estado: 'sent' } });
         await espera(550);
       }
       const sube = await sbFetch(servicio, `postulaciones?id=eq.${s.id}`, { method: 'PATCH', body: { backup: false } });

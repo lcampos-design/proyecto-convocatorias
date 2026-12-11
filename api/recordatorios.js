@@ -20,6 +20,7 @@ import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
 import { armarMail as armarMailSBS } from './_lib/mail-sbs.js';
 import { esExterno } from './_lib/areas.js';
 import { pasadaBackups } from './_lib/backups.js';
+import { pasadaDatos } from './_lib/datos-al-confirmar.js';
 
 export const config = { maxDuration: 60 };
 
@@ -118,7 +119,12 @@ export default async function handler(req, res) {
   // Los back-ups en automático (11-dic): otra tarea, con la misma clave; va acá por el tope de 12 funciones de Vercel.
   // El script la llama cada 5 minutos. { accion: 'backups', simular: true } dice qué haría, sin tocar ni mandar nada.
   if (cuerpo.accion === 'backups') {
-    try { return res.status(200).json(await pasadaBackups({ servicio, resend, simular: cuerpo.simular === true })); }
+    // En la misma vuelta, el segundo mail de los que confirmaron (punto de encuentro y grupo): api/_lib/datos-al-confirmar.js.
+    try {
+      const r = await pasadaBackups({ servicio, resend, simular: cuerpo.simular === true });
+      try { r.datos = await pasadaDatos({ servicio, resend, simular: cuerpo.simular === true }); } catch (e) { r.datos = { ok: false, error: String((e && e.message) || e).slice(0, 200) }; }
+      return res.status(200).json(r);
+    }
     catch (err) { return res.status(500).json({ ok: false, error: 'Falló la pasada de back-ups', detalle: String((err && err.message) || err).slice(0, 200) }); }
   }
 
