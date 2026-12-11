@@ -4832,6 +4832,8 @@ async function loadAll() {
   if (plCfg && plCfg.value && typeof plCfg.value === 'object') contratoPlantillas = plCfg.value;
   const empCfg = (cfgData || []).find(c => c.key === 'contrato_empresas');
   contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
+  const mfCfg = (cfgData || []).find(c => c.key === 'montos_fijo');
+  montosFijo = (mfCfg && mfCfg.value && typeof mfCfg.value === 'object') ? mfCfg.value : {};
   const ppCfg = (cfgData || []).find(c => c.key === 'pago_periodo');
   pagoPeriodo = { puestos: Object.assign({}, (ppCfg && ppCfg.value && ppCfg.value.puestos && typeof ppCfg.value.puestos === 'object') ? ppCfg.value.puestos : {}) };
   // Las cuentas de Eventos externos ven solas todos los eventos de Externos (2-dic): se pone al día al abrir el panel.
@@ -12567,7 +12569,9 @@ function mtTurnos(c, parte) {
 function montosProblemas(c, parte) {
   const out = [];
   // Lo que no tiene monto de ningún lado (ni el suyo, ni el del puesto, ni el del evento), aunque todavía no tenga gente.
-  const ev = montoANumero(c.remuneracion), delPuesto = pid => montoANumero(((c.puestos || []).find(p => p.id === pid) || {}).remuneracion);
+  // En un servicio fijo con los de 6 y 8 hs. cargados, todo tiene monto.
+  const mfa = montosFijoDeArea(c), conFijo = !!mfa && montoANumero(mfa.h6) > 0 && montoANumero(mfa.h8) > 0;
+  const ev = conFijo ? 1 : montoANumero(c.remuneracion), delPuesto = pid => montoANumero(((c.puestos || []).find(p => p.id === pid) || {}).remuneracion);
   mtPuestos(c, parte).forEach(p => { const tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id); if (!montoANumero(p.remuneracion) && !ev && !(tp.length && tp.every(x => tgMonto(x.monto) > 0))) out.push(p.nombre + ' sin monto'); });
   mtTurnos(c, parte).forEach(r => { if (!delPuesto(r.puestoId) && !ev && r.turnos.some(x => !(tgMonto(x.monto) > 0))) out.push(r.nombre + ' sin monto'); });
   mtPuestos(c, parte).forEach(p => { const n = montoANumero(p.remuneracion); if (n > 0 && n < MT_BAJO) out.push(p.nombre + ' ' + montoTexto(p.remuneracion) + ' (¿bien?)'); });
@@ -12583,6 +12587,9 @@ function openMontos() {
   const fila = (tipo, id, nombre, sub, valor, extra) => '<div class="mt-fila" data-tipo="' + tipo + '" data-id="' + e(id) + '"' + (extra || '') + '><div><b>' + e(nombre) + '</b><small>' + e(sub) + '</small></div>'
     + '<input type="text" class="fi mt-in" value="' + e(valor) + '" data-antes="' + e(valor) + '" oninput="mtAvisos()" onchange="this.value = montoTexto(this.value); mtAvisos()"><div class="mt-aviso"></div></div>';
   let h = '';
+  if (esFijo(c.area)) { const mf = montosFijoDeArea(c) || {};
+    h += '<div class="mt-sec">Por horas · ' + e(areaLargo(c.area)) + ' (todos los meses)</div>'
+      + fila('f', 'h6', '6 hs.', 'Lunes a sábado', montoTexto(mf.h6 || '')) + fila('f', 'h8', '8 hs.', 'Domingos', montoTexto(mf.h8 || '')); }
   if (ps.length) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
     const n = gente(p.id), tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id), cubierto = tp.length && tp.every(x => tgMonto(x.monto) > 0);
     return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : '') + (esPagoPeriodo(p.id) ? ' · por el total del período' : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
@@ -12599,14 +12606,17 @@ function mtAvisos() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const ev = montoTexto(c.remuneracion || ''), filas = [...document.querySelectorAll('#mtCuerpo .mt-fila')];
   const delPuesto = pid => { const f = filas.find(x => x.dataset.tipo === 'p' && x.dataset.id === pid); if (f) return montoTexto(f.querySelector('.mt-in').value); const p = (c.puestos || []).find(x => x.id === pid); return montoTexto((p && p.remuneracion) || ''); };
+  const valF = k => { const f = filas.find(x => x.dataset.tipo === 'f' && x.dataset.id === k); return f ? montoANumero(f.querySelector('.mt-in').value) : 0; };
+  const porHoras = valF('h6') > 0 && valF('h8') > 0;
   filas.forEach(f => {
     const el = f.querySelector('.mt-in'), av = f.querySelector('.mt-aviso'), n = montoANumero(el.value), dp = f.dataset.tipo === 't' ? delPuesto(f.dataset.puesto) : '';
-    const respaldo = f.dataset.cubierto ? 'Lo toma de cada turno de la grilla' : dp && montoANumero(dp) ? 'Vale el del puesto: ' + dp : ev ? 'Vale el del evento: ' + ev : '';
+    const respaldo = f.dataset.tipo === 'f' ? '' : f.dataset.cubierto ? 'Lo toma de cada turno de la grilla' : porHoras ? 'Vale el de 6 hs. (lunes a sábado) o el de 8 hs. (domingos)' : dp && montoANumero(dp) ? 'Vale el del puesto: ' + dp : ev ? 'Vale el del evento: ' + ev : '';
     el.placeholder = f.dataset.distinto ? 'Distinto según el día' : respaldo || 'Ej: $48.200';
     let txt = '', mal = false;
     if (n > 0 && n < MT_BAJO) { txt = '¿' + montoTexto(el.value) + '? Es menos de $1.000: revisá que esté bien escrito (por ejemplo, $75.000).'; mal = true; }
     else if (!String(el.value).trim()) {
-      if (f.dataset.distinto) txt = 'Cada día tiene el suyo (se ven en Turnos). Si escribís uno, vale para todos los días.';
+      if (f.dataset.tipo === 'f') txt = valF('h6') > 0 || valF('h8') > 0 ? 'Falta este: cargá los dos.' : 'Con los dos cargados, salen los contratos de cada presente: no hace falta completar lo de abajo.';
+      else if (f.dataset.distinto) txt = 'Cada día tiene el suyo (se ven en Turnos). Si escribís uno, vale para todos los días.';
       else if (respaldo) txt = respaldo + '.';
       else { txt = 'Sin monto: el contrato no sale.'; mal = true; }
     }
@@ -12618,6 +12628,20 @@ async function guardarMontos() {
   const filas = [...document.querySelectorAll('#mtCuerpo .mt-fila')];
   const cambio = f => { const i = f.querySelector('.mt-in'); return montoTexto(i.value) !== montoTexto(i.dataset.antes || ''); };
   let n = 0;
+  // Los de 6 y 8 hs. del servicio fijo: en config.montos_fijo, por área (valen para todos sus meses).
+  const fs = filas.filter(f => f.dataset.tipo === 'f');
+  if (fs.some(cambio)) {
+    try {
+      const { data, error } = await sb.from('config').select('value').eq('key', 'montos_fijo').maybeSingle();
+      if (error) throw error;
+      const todo = (data && data.value && typeof data.value === 'object') ? Object.assign({}, data.value) : {};
+      const m = {}; fs.forEach(f => { const v = montoTexto(f.querySelector('.mt-in').value); if (v) m[f.dataset.id] = v; });
+      if (Object.keys(m).length) todo[normArea(c.area)] = m; else delete todo[normArea(c.area)];
+      const r = await sb.from('config').upsert({ key: 'montos_fijo', value: todo, updated_at: new Date().toISOString() });
+      if (r.error) throw r.error;
+      montosFijo = todo; n += fs.filter(cambio).length;
+    } catch (err) { toast('No se pudieron guardar los montos por horas: ' + ((err && err.message) || err)); return; }
+  }
   for (const f of filas.filter(f => f.dataset.tipo === 'p' && cambio(f))) {
     const p = (c.puestos || []).find(x => x.id === f.dataset.id); if (!p) continue;
     const v = montoTexto(f.querySelector('.mt-in').value) || null;
@@ -18066,6 +18090,16 @@ async function guardarEmpresaContrato(convId, emp) {
 // UN contrato por el total, del primero al último día, con la primera P, y la Tercera dice el total (Modelo de contrato
 // › Pago por período). Lo arma api/contrato-al-confirmar.js; la Liquidación cuenta el total una vez.
 let pagoPeriodo = { puestos: {} };
+// Los montos de un servicio fijo por horas (11-dic, Thomas, por el Teatro Colón: «necesito 2, 6 hs. y 8 hs.; de lunes a
+// viernes corresponden 6 hs., los domingos 8 hs.»): config.montos_fijo { área: { h6, h8 } }, para todos los meses del
+// servicio. El domingo vale el de 8 hs.; los demás días, el de 6 hs. Lo aplica api/contrato-al-confirmar.js (montoFijoDe).
+let montosFijo = {};
+const montosFijoDeArea = c => (c && esFijo(c.area) && montosFijo[normArea(c.area)]) || null;
+function montoFijoDe(c, fecha) {
+  const m = montosFijoDeArea(c); if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) return '';
+  const v = new Date(fecha + 'T12:00:00Z').getUTCDay() === 0 ? m.h8 : m.h6;
+  return montoANumero(v) > 0 ? v : '';
+}
 const esPagoPeriodo = pid => !!(pid && pagoPeriodo.puestos && pagoPeriodo.puestos[pid]);
 async function guardarPagoPeriodo(pid, si) {
   const { data, error } = await sb.from('config').select('value').eq('key', 'pago_periodo').maybeSingle();
@@ -18083,6 +18117,7 @@ function tgPagoDe(c, t) {
   if (!t) return { monto: 0, periodo: false };
   const propio = tgMonto(t.monto);
   if (propio) return { monto: propio, periodo: t.pago === 'periodo' };
+  const mf = tgMonto(montoFijoDe(c, t.fecha)); if (mf) return { monto: mf, periodo: false };
   const pu = ((c && c.puestos) || []).find(p => p.id === t.puestoId);
   return pu && esPagoPeriodo(pu.id) && tgMonto(pu.remuneracion) ? { monto: tgMonto(pu.remuneracion), periodo: true } : { monto: 0, periodo: false };
 }

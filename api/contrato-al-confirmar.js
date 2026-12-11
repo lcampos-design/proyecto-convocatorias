@@ -29,7 +29,7 @@
 // Variables de entorno en Vercel: SUPABASE_SERVICE_ROLE_KEY y RESEND_API_KEY (las de siempre); CRON_SECRET si está.
 
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
-import { FIJOS, esExterno } from './_lib/areas.js';
+import { FIJOS, esExterno, esFijo } from './_lib/areas.js';
 import { armarMail, armarMailPeriodo, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
 
 export const config = { maxDuration: 60 };
@@ -220,6 +220,17 @@ export function periodoDe(conv, post, turno, puesto, pagoPuestos) {
   return { clave: 'periodo:' + puesto.id, dias, presente: conPresente.length > 0, monto: puesto.remuneracion };
 }
 
+// Los montos de un servicio fijo por horas (11-dic, Thomas, por el Teatro Colón: «necesito 2, 6 hs. y 8 hs.; de lunes a
+// viernes corresponden 6 hs., los domingos 8 hs.; completo sólo esas dos para que salgan los contratos»). Se cargan en
+// Montos (config.montos_fijo { área: { h6, h8 } }) y valen para todos los meses del servicio: el domingo, el de 8 hs.; los
+// demás días, el de 6 hs. Un turno con su monto propio lo conserva. Sin efectos: '' si no es un fijo o no está cargado.
+export function montoFijoDe(cfg, conv, fecha) {
+  if (!conv || !esFijo(conv.area) || !FECHA.test(String(fecha || ''))) return '';
+  const m = (cfg && typeof cfg === 'object' && cfg[String(conv.area || '').trim().toLowerCase()]) || null;
+  if (!m) return '';
+  const v = new Date(fecha + 'T12:00:00Z').getUTCDay() === 0 ? m.h8 : m.h6;
+  return montoANumero(v) > 0 ? v : '';
+}
 // Arma (si hace falta) y manda el contrato de una jornada. Devuelve { status, body } (lo mismo que contesta el endpoint).
 async function procesarTurno(servicio, resend, post, turnoId, marco) {
   const R = (body, status = 200) => ({ status, body });
@@ -228,31 +239,39 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
   const [rconv, rc, rpp] = await Promise.all([
     sbJson(servicio, `convocatorias?select=id,nombre,area,venue,turnos,fecha,remuneracion&id=eq.${post.conv_id}`),
     sbJson(servicio, `contratos?select=id,estado,token,email,nombre,puesto&postulacion_id=eq.${postId}&turno_id=eq.${encodeURIComponent(turnoId)}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado`),
-    sbJson(servicio, 'config?select=value&key=eq.pago_periodo')
+    sbJson(servicio, 'config?select=key,value&key=in.(pago_periodo,montos_fijo)')
   ]);
   if (!rc.ok) return R({ error: 'Falta correr turnos-acreditaciones.sql en Supabase', detalle: (rc.data && rc.data.message) || '' }, 500);
   const conv = rconv.ok && Array.isArray(rconv.data) ? rconv.data[0] : null;
-  const pagoPuestos = (rpp.ok && Array.isArray(rpp.data) && rpp.data[0] && rpp.data[0].value && rpp.data[0].value.puestos) || {};
+  const cfgDe = k => ((rpp.ok && Array.isArray(rpp.data) ? rpp.data : []).find(x => x && x.key === k) || {}).value || {};
+  const pagoPuestos = cfgDe('pago_periodo').puestos || {}, cfgFijo = cfgDe('montos_fijo');
   let turno = conv && (Array.isArray(conv.turnos) ? conv.turnos : []).find(t => t && String(t.id) === turnoId);
   let periodo = null;
   // Sin grilla (sólo Externos): la jornada de ese día, con el monto del puesto o del evento.
   if (conv && !(turno && turno.nombre) && areaDe(conv) === 'externos') {
     const rpj = UUID.test(String(post.puesto_id || '')) ? await sbJson(servicio, `puestos?select=*&id=eq.${post.puesto_id}`) : { ok: true, data: [] };
     const pj = (rpj.ok && Array.isArray(rpj.data) && rpj.data[0]) || null;
+    const propioJ = montoANumero(turno && turno.monto) > 0;
     turno = jornadaSinGrilla(conv, turnoId, turno || null, pj);
-    periodo = turno && periodoDe(conv, post, turno, pj, pagoPuestos);
+    // Un servicio fijo por horas: el de 6 u 8 hs. según el día (si la jornada no tiene su monto).
+    const mfJ = turno && !propioJ ? montoFijoDe(cfgFijo, conv, turno.fecha) : '';
+    if (mfJ) turno = Object.assign({}, turno, { monto: mfJ });
+    else periodo = turno && periodoDe(conv, post, turno, pj, pagoPuestos);
   }
   if (!turno || !(turno.nombre || turno.jornada)) return R({ ok: false, error: 'sin_turno' });
   // Un turno de la grilla sin monto propio: el de su puesto (el del turno o el de la persona) o, si no, el del evento.
   if (turno.nombre) {
     const ids = [...new Set([UUID.test(String(turno.puestoId || '')) ? turno.puestoId : post.puesto_id, post.puesto_id].filter(x => UUID.test(String(x || ''))))];
     const propio = montoANumero(turno.monto) > 0;
+    // Un servicio fijo por horas: el de 6 u 8 hs. según el día (por jornada; no mira el puesto).
+    const mf = propio ? '' : montoFijoDe(cfgFijo, conv, turno.fecha);
     // El puesto que le da el monto (sin monto propio en la fila): también dice si se paga por período.
-    const rpm = ids.length && !propio ? await sbJson(servicio, `puestos?select=id,remuneracion&id=in.(${ids.join(',')})`) : { ok: true, data: [] };
+    const rpm = ids.length && !propio && !mf ? await sbJson(servicio, `puestos?select=id,remuneracion&id=in.(${ids.join(',')})`) : { ok: true, data: [] };
     const pus = rpm.ok && Array.isArray(rpm.data) ? rpm.data : [];
     const pDelMonto = ids.map(id => pus.find(p => p.id === id)).find(p => p && montoANumero(p.remuneracion) > 0) || null;
-    periodo = periodoDe(conv, post, turno, pDelMonto, pagoPuestos);
-    if (!propio) turno = Object.assign({}, turno, { monto: (pDelMonto && pDelMonto.remuneracion) || (conv && conv.remuneracion) || '' });
+    periodo = mf ? null : periodoDe(conv, post, turno, pDelMonto, pagoPuestos);
+    if (mf) turno = Object.assign({}, turno, { monto: mf });
+    else if (!propio) turno = Object.assign({}, turno, { monto: (pDelMonto && pDelMonto.remuneracion) || (conv && conv.remuneracion) || '' });
   }
   if (periodo) return procesarPeriodo(servicio, resend, post, conv, turno, periodo, marco);
   // Lo que manda es lo que dice la base (se guarda antes de llamar): presente y, en la grilla, asignada a ese turno.
