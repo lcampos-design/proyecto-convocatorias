@@ -13942,7 +13942,7 @@ function renderTurnosAcr() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   if (esFijo(c.area) && currentConvId === c.id) { try { renderCalFijo(); } catch (_) {} }
   const acr = /acredit/i.test(c.nombre || '') || tgTurnos(c).some(t => /operador/i.test(t.nombre || ''));
-  const bol = /teatro_colon/.test(normArea(c.area)) || /boleter/i.test(c.nombre || '');
+  const bol = /teatro_colon/.test(normArea(c.area));
   const titulo = { turnos: bol ? 'Turnos de Boletería' : acr ? 'Turnos de Acreditaciones' : 'Turnos', planilla: 'Planilla', mails: 'Mails', presentismo: 'Presentismo', liquidacion: 'Liquidación' }[tgVista];
   document.getElementById('tgTitulo').innerHTML = e(String(c.nombre || '').split(' — ')[0]) + ' · ' + titulo;
   document.getElementById('tgTabs').innerHTML = [['turnos', 'Turnos'], ['planilla', 'Planilla'], ['mails', 'Mails'], ['presentismo', 'Presentismo'], ['liquidacion', 'Liquidación']]
@@ -16460,7 +16460,9 @@ async function aprobarElegidas(claves) {
   for (const k of claves) {
     const solId = k.slice(4);
     const sol = solicitudes.find(x => x.id === solId); if (!sol) continue;
-    await singleSolSt(solId, 'aprobado');
+    // (Acá el aviso del OUT ya se dio antes de aprobar.)
+    const antes = solOutLote; solOutLote = [];
+    try { await singleSolSt(solId, 'aprobado'); } finally { solOutLote = antes; }
     const d = docNucleo(sol.cuit);
     const pers = d ? people.find(p => docNucleo(p.cuit) === d) : people.find(p => p.nombre === sol.nombre);
     if (pers) ids.push(pers.id);
@@ -20137,6 +20139,9 @@ async function solAction(estado) {
   await singleSolSt(solViewId, estado);
   closeM('mSolView');
 }
+// Las que al aprobarse entran a la nómina en OUT por lo que declararon: de a una se avisa en el momento; de a varias, una vez al final.
+let solOutLote = null;
+function solOutTexto(l) { return (l.length === 1 ? nombrePropio(l[0].nombre || '') + ' pasó a la nómina, pero en OUT:\n' + l[0].out_nota + '.' : l.length + ' pasaron a la nómina, pero en OUT:\n' + l.map(p => '• ' + nombrePropio(p.nombre || '') + ': ' + p.out_nota).join('\n')) + '\n\nNo aparece' + (l.length === 1 ? '' : 'n') + ' con el resto de la nómina: está' + (l.length === 1 ? '' : 'n') + ' en Nómina › OUT.'; }
 async function singleSolSt(id, estado) {
   const s = solicitudes.find(x => x.id === id); if (!s) return;
   if (estado === 'rechazado') {
@@ -20174,6 +20179,8 @@ async function singleSolSt(id, estado) {
       people.push(np);
       personaId = np.id;
       try { await sbUpsert('personas', { id: np.id, nombre: np.nombre, area: np.area, estado: np.estado, email: np.email, tel: np.tel, cuit: np.cuit, notas: np.notas, cv: np.cv, ...out }); } catch(_) {}
+      // 11-dic (Thomas, por una inscripción que «pasó a nómina y sigue igual»: estaba en OUT): se avisa al aprobar.
+      if (out.out_flag) { Object.assign(np, out); if (Array.isArray(solOutLote)) solOutLote.push(np); else alert(solOutTexto([np])); }
     } else {
       personaId = existe.id;
     }
@@ -20211,7 +20218,8 @@ async function bulkSolSt(estado) {
   if (!solSelIds.size) return;
   if (estado === 'aprobado' && !confirm(`¿Aprobar ${solSelIds.size} solicitudes y pasarlas a la nómina?`)) return;
   if (estado === 'rechazado' && !confirm(`¿Rechazar y ELIMINAR ${solSelIds.size} solicitudes? Las personas van a poder registrarse de nuevo.`)) return;
-  for (const id of [...solSelIds]) await singleSolSt(id, estado);
+  solOutLote = [];
+  try { for (const id of [...solSelIds]) await singleSolSt(id, estado); } finally { const l = solOutLote; solOutLote = null; if (l.length) alert(solOutTexto(l)); }
   solSelIds.clear(); updateSolBulkBar(); toast(`${solSelIds.size || 'Postulantes'} actualizados`);
 }
 
