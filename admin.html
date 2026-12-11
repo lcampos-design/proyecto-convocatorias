@@ -2984,6 +2984,7 @@ tr:hover td{background:#f9f9fb}
       <div class="fg"><label title="Gente de más a la que se le puede mandar, sin tocar el cupo del pedido">Back-ups</label><input type="number" class="fi" id="puBackups" min="0" placeholder="0"></div>
       <div class="fg"><label>Área</label><select class="fi" id="puArea"><option value="">Sin especificar</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
     </div>
+    <div class="fg" id="puBkFg"><label>Tiempo para responder el mail (back-ups)</label><select class="fi" id="puBkHoras"></select><div class="cv-ayuda">Cuánto se espera la respuesta de cada persona de este puesto. Pasado ese tiempo, su lugar se le puede dar a un back-up: a mano o en automático, desde la lista del puesto («Back-ups en automático»).</div></div>
     <div class="fg"><label style="display:flex;align-items:center;gap:8px;cursor:pointer" title="Si le sacás el tilde, este puesto no aparece en la página para anotarse aunque el evento esté publicado. Acá en el panel se sigue viendo y se le puede sumar gente."><input type="checkbox" class="cb" id="puPublicar" checked> Mostrar este puesto en la página para anotarse (cuando el evento está publicado)</label></div>
     <div class="fg" id="puParteFg" style="display:none"><label>Parte del evento</label><div class="pu-partes"><button type="button" class="pu-parte" data-p="acreditaciones" onclick="puElegirParte('acreditaciones')">Acreditaciones</button><button type="button" class="pu-parte" data-p="servicios" onclick="puElegirParte('servicios')">Servicios</button></div></div>
     <div class="pu-mail-t">Datos del mail de confirmación</div>
@@ -12815,7 +12816,7 @@ async function archivarConv(id, val) {
 }
 function toggleArchivar(id) { const c = convs.find(x => x.id === id); if (c) archivarConv(id, !c.archivada); }
 
-function openAddPuesto() { editPuestoId = null; document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puBackups').value = ''; document.getElementById('puPublicar').checked = true; document.getElementById('puArea').value = ''; puCargarExt(null); puCargarPago(null); puBoceto(); showM('mPuesto'); }
+function openAddPuesto() { editPuestoId = null; puBkPintar(null); document.getElementById('mPuestoTitle').textContent = 'Agregar puesto'; ['puNombre', 'puDesc', 'puRemu', 'puHorario'].forEach(i => document.getElementById(i).value = ''); const bb = document.getElementById('puBocetoBox'); if (bb) bb.open = false; document.getElementById('puCupos').value = ''; document.getElementById('puBackups').value = ''; document.getElementById('puPublicar').checked = true; document.getElementById('puArea').value = ''; puCargarExt(null); puCargarPago(null); puBoceto(); showM('mPuesto'); }
 // Lo de Externos en el formulario del puesto (4-dic): la parte, los días y los datos del mail, con lo del evento escrito.
 let puParteSel = 'servicios', puDiasSel = new Set(), puParteTocada = false;
 function puCargarExt(p) {
@@ -12910,7 +12911,7 @@ function puPintarPago() {
 // planilla o del turno): el tilde se sacó y acá siempre es que no. Los que ya salieron así siguen valiendo.
 function alConfirmarDe() { return false; }
 let puestosConAlConfirmar = false;   // si la base ya tiene la columna (contrato-al-confirmar.sql)
-function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puBackups').value = p.backups || ''; document.getElementById('puPublicar').checked = !p.oculto; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puCargarExt(p); puCargarPago(p); puBoceto(); showM('mPuesto'); }
+function openEditPuesto(pid) { const c = convs.find(x => x.id === currentConvId); if (!c) return; const p = (c.puestos || []).find(x => x.id === pid); if (!p) return; editPuestoId = pid; document.getElementById('mPuestoTitle').textContent = 'Editar puesto'; document.getElementById('puNombre').value = p.nombre; document.getElementById('puCupos').value = p.cupos; document.getElementById('puBackups').value = p.backups || ''; puBkPintar(pid); document.getElementById('puPublicar').checked = !p.oculto; document.getElementById('puArea').value = p.area || ''; document.getElementById('puDesc').value = p.desc || ''; document.getElementById('puRemu').value = p.remuneracion || ''; document.getElementById('puHorario').value = p.horario || ''; puCargarExt(p); puCargarPago(p); puBoceto(); showM('mPuesto'); }
 // El boceto del mail de confirmación de este puesto (1-dic): con lo que se está escribiendo.
 function puBoceto() {
   const el = document.getElementById('puBoceto'), c = convs.find(x => x.id === currentConvId); if (!el || !c) return;
@@ -12967,6 +12968,7 @@ async function savePuesto() {
   if (editPuestoId) { const p = (c.puestos || []).find(x => x.id === editPuestoId); if (p) { p.nombre = nom; p.cupos = cupos; p.backups = backups; p.oculto = oculto; p.area = d.area || ''; p.desc = d.descripcion || ''; p.remuneracion = d.remuneracion || ''; p.horario = horario; p.alConfirmar = alConf; } }
   else { if (!c.puestos) c.puestos = []; c.puestos.push({ id: d.id, nombre: nom, cupos, backups, oculto, area: d.area || '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', horario, alConfirmar: alConf }); }
   if (ext) { const p = c.puestos.find(x => x.id === d.id); if (p) { p.parte = ext.parte; p.fechas = ext.fechas || ''; p.datosMail = ext.datos_mail || {}; } if (PARTES[ext.parte]) detParte = ext.parte; }
+  { const nb = Number(document.getElementById('puBkHoras').value); if (conBackups && nb > 0 && nb !== bkHorasDe(d.id)) bkGuardarHoras(d.id, nb); }
   renderPuestos(); renderDetStats(); closeM('mPuesto');
   try { await sbUpsert('puestos', d); toast(editPuestoId ? 'Puesto actualizado' : 'Puesto agregado'); } catch (_) { return; }
   if (puConPago(c) && porPeriodo !== esPagoPeriodo(d.id)) {
@@ -13142,14 +13144,15 @@ function gmAvisoHTML(myPosts) {
     + '<button class="btn btn-sec btn-xs" onclick="gCopiarTelefonos()" title="Nombre y teléfono de cada uno, para escribirles">Copiar los teléfonos</button>');
   // 11-dic (Mercedes: «que no los mande sólo cuando rechazaron, sino también si pasaron X tiempo que no tenemos respuesta»).
   if (conBackups) {
-    const venc = gVencidos(myPosts), cand = gBkCandidatos(myPosts);
+    const venc = gVencidos(myPosts), cand = gBkCandidatos(myPosts), pBk = ((convs.find(y => y.id === currentConvId) || {}).puestos || []).find(y => y.id === currentPuestoId);
     const hs = bkHorasDe(currentPuestoId), espera = cand.filter(gSinMail).length;
     const sel = '<select class="filt" style="font-size:12px;padding:2px 6px" onchange="gBkHoras(this.value)" title="Cuánto se espera la respuesta en este puesto antes de darle el lugar a un back-up">'
       + BK_TIEMPOS.map(n => '<option value="' + n + '"' + (n === hs ? ' selected' : '') + '>' + bkTxt(n) + '</option>').join('') + '</select>';
     if (venc.length && cand.length) h += fila('⏱ <b>' + venc.length + '</b> del cupo ' + (venc.length === 1 ? 'lleva' : 'llevan') + ' más de ' + sel + ' sin responder y hay <b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's'),
       '<button class="btn btn-primary btn-xs" onclick="gBackupsPorTiempo()" title="Los que no respondieron bajan a back-up y suben los back-ups (primero los que ya confirmaron); después se abre el mail de confirmación para los que subieron">Darles el lugar a los back-ups</button>');
+    else if (!cand.length && pBk && pBk.backups) h += fila('Back-ups: todavía no hay ninguno cargado (se suman con «Agregar personas», pasado el cupo) · en este puesto se espera la respuesta ' + sel, '');
     else if (cand.length) h += fila('<b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's') + (espera ? ' (' + espera + ' sin mail: ' + (espera === 1 ? 'espera' : 'esperan') + ' a que se libere un lugar)' : '') + ' · en este puesto se espera la respuesta ' + sel, '');
-    h += bkAutoFila(myPosts, cand, fila);
+    h += bkAutoFila(myPosts, cand, fila, !!(pBk && pBk.backups));
   }
   if (mal.length) h += fila('✕ <b>' + mal.length + '</b> con el mail rebotado o que no salió', '<button class="btn btn-sec btn-xs" onclick="gmVer(\'mal\')">Verlos</button>');
   if (nose.length && !gm.restringida) h += fila('<b>' + nose.length + '</b> de antes del registro de mails (9-dic): no se sabe si se les mandó',
@@ -13837,6 +13840,19 @@ function gBkCandidatos(l) {
   return l.filter(x => x.backup && x.estado !== 'rechazado' && x.confirmacion !== 'no')
     .sort((a, b) => (b.confirmacion === 'si' ? 1 : 0) - (a.confirmacion === 'si' ? 1 : 0) || String(a.creado || '').localeCompare(String(b.creado || '')));
 }
+// 11-dic (Mercedes: «miré el formulario del puesto entero, sólo tiene Cupos y Back-ups… no hay nada de frecuencia»): el
+// tiempo también se elige en el formulario del puesto, al lado de Back-ups.
+function puBkPintar(pid) {
+  const el = document.getElementById('puBkHoras'), fg = document.getElementById('puBkFg'); if (!el) return;
+  if (fg) fg.style.display = conBackups ? '' : 'none';
+  const hs = pid ? bkHorasDe(pid) : bkHoras;
+  el.innerHTML = BK_TIEMPOS.map(n => '<option value="' + n + '"' + (n === hs ? ' selected' : '') + '>' + (n < 1 ? Math.round(n * 60) + ' minutos' : n === 1 ? '1 hora' : n + ' horas') + '</option>').join('');
+}
+async function bkGuardarHoras(pid, n) {
+  bkPuestos[pid] = n;
+  try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: { horas: bkHoras, puestos: bkPuestos }, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
+  catch (err) { toast('No se pudo guardar el tiempo de los back-ups: ' + ((err && err.message) || err)); }
+}
 async function gBkHoras(v) {
   const n = Number(v); if (!(n > 0)) return;
   if (!currentPuestoId) return;
@@ -13865,10 +13881,10 @@ async function bkAutoCargar(convId) {
 // Los back-ups que todavía no respondieron ni recibieron el mail: son los que necesitan tenerlo guardado para subir solos.
 function bkEsperan(cand) { return cand.filter(x => x.confirmacion !== 'si' && gSinMail(x)); }
 function bkGuardado(x) { const q = bkCola.get(x.id); return !!q && !q.enviado_at; }
-function bkAutoFila(myPosts, cand, fila) {
+function bkAutoFila(myPosts, cand, fila, previstos) {
   if (!bkAutoOk || !currentPuestoId) return '';
   const a = bkAuto[currentPuestoId], on = !!(a && a.activo);
-  if (!on && !cand.length) return '';
+  if (!on && !cand.length && !previstos) return '';
   if (!on) return fila('Back-ups en automático: apagado', '<button class="btn btn-sec btn-xs" onclick="bkAutoPrender(true)" title="El sistema reemplaza solo a los que no responden a tiempo y les manda el mail a los back-ups que suben">Prender</button>');
   const esperan = bkEsperan(cand), listos = esperan.filter(bkGuardado).length, faltan = esperan.length - listos;
   const u = a.ultimo_resultado, movio = u && (u.subieron || u.bajaron) ? ' · último movimiento: subieron ' + (u.subieron || 0) + (u.bajaron ? ', bajaron ' + u.bajaron : '') : '';
