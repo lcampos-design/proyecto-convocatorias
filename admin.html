@@ -641,6 +641,11 @@ textarea.fi{height:64px;resize:vertical}
 .puesto-cupo .prog-wrap{flex:1}
 .cupo-num{font-size:14px;font-weight:600;color:#111827;font-variant-numeric:tabular-nums}
 .cupo-label{font-size:11px;font-weight:500}
+.dp-plan{font-size:12.5px}.dp-plan thead .dp-th{background:#4c3d99!important;color:#fff!important;position:sticky;top:0;z-index:1;text-transform:none;border-right:1px solid rgba(255,255,255,.18)}.dp-plan .dp-th .dp-hor{color:#ddd6fe}
+.dp-plan .dp-td{padding:7px 8px;border-right:1px solid var(--r-line2);white-space:nowrap}.dp-plan .pl-i{text-align:left}.dp-plan .pl-t{color:#52525b;font-size:12px}
+.dp-plan .pl-c{cursor:pointer;font-weight:600;min-width:104px}.dp-plan .pl-c:hover{outline:2px solid #4c3d99;outline-offset:-2px}
+.dp-plan td.pl-conv,.pl-ley.pl-conv{background:#d9ead3!important}.dp-plan td.pl-conf,.pl-ley.pl-conf{background:#93c47d!important}.dp-plan td.pl-no,.pl-ley.pl-no{background:#ea9999!important}
+.pl-ley{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid rgba(0,0,0,.1)}
 .disps-area{color:#18181b!important;font-size:13px!important;border-top:1px solid #e5e7eb;padding-top:14px;margin-top:18px}
 .base-btns{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .base-sec{background:#fff;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:12px;overflow-x:auto}
@@ -3271,6 +3276,14 @@ tr:hover td{background:#f9f9fb}
 
 <!-- Modal: Conflictos de agenda / Buscar por CUIT -->
 <!-- Modal: los días de una persona en su puesto (8-dic, Mercedes) -->
+<!-- Modal: pintar (convocar a alguien a un show desde la planilla de disponibilidad, 11-dic) -->
+<div class="modal-bg" id="mPintar" style="display:none" onclick="bgClose('mPintar',event)">
+  <div class="modal" style="max-width:460px">
+    <div class="modal-title"><span id="pintTitulo">Convocar</span><button class="mclose" onclick="closeM('mPintar')">✕</button></div>
+    <div id="pintCuerpo"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mPintar')">Cancelar</button><button class="btn btn-primary" onclick="dispPintOk()">Convocar</button></div>
+  </div>
+</div>
 <!-- Modal: uniformes del Arena (11-dic) -->
 <div class="modal-bg" id="mUniformes" style="display:none" onclick="bgClose('mUniformes',event)">
   <div class="modal" style="max-width:760px">
@@ -21385,6 +21398,7 @@ function renderDispBody() {
     <input type="text" class="srch" id="dispSrch" placeholder="Buscar por nombre, apellido o CUIL…" value="${e(dispBusqueda)}" oninput="dispBuscar(this)" style="flex:1;min-width:200px">
     <select class="filt" id="dispFiltro" onchange="dispFiltro=this.value;renderDispBody()" title="Quiénes se ven">${opc([['', 'Todas las personas'], ['nomina', 'Sólo de la nómina'], ['verde', 'Semáforo verde'], ['amarillo', 'Semáforo amarillo'], ['rojo', 'Semáforo rojo'], ['sinfb', 'Sin feedback'], ['cv', 'Con CV'], ['fuera', 'No están en la nómina']], dispFiltro)}</select>
     <select class="filt" id="dispOrden" onchange="dispOrden=this.value;renderDispBody()" title="En qué orden">${opc([['nombre', 'Por nombre'], ['fb', 'Mejor feedback primero'], ['dias', 'Más días disponibles']], dispOrden)}</select>
+    <button class="btn btn-sec btn-sm" onclick="dispPlanilla=!dispEsPlanilla(convs.find(x=>x.id===currentConvId));renderDispBody()" title="La planilla: una fila por respuesta y SI o NO en cada fecha, para pintar a quién se convoca. La lista: tildar a varios y sumarlos juntos a un puesto">${dispEsPlanilla(c) ? 'Ver como lista' : 'Ver como planilla'}</button>
     <button class="btn btn-sec btn-sm" onclick="exportarDisponibilidad()" title="Baja la tabla en Excel; se abre en Google Sheets con Archivo → Importar">↓ Excel</button>
   </div>`;
   if (!dispRows.length) { html += dispVacioHTML(c, f); document.getElementById('dispBody').innerHTML = html; return; }
@@ -21410,6 +21424,7 @@ function renderDispBody() {
   dispPersonasVisibles = visibles.map(x => x.per).filter(Boolean);
   // Otros eventos esas fechas (estar en este mismo no cuenta).
   const ocupadoDisp = ocupadosEnFechas(slots.map(s => s.fecha), x => x.convId === currentConvId);
+  if (!resumen && dispEsPlanilla(c)) { html += dispPlanillaHTML(c, slots, visibles); document.getElementById('dispBody').innerHTML = html; arrastrable(document.getElementById('dispScroll')); return; }
   const rows = visibles.map(({ r, per, sol }) => {
     const rf = Array.isArray(r.fechas) ? r.fechas : [];
     const email = per?.email || sol?.email || '';
@@ -21471,6 +21486,98 @@ function renderDispBody() {
   <div class="dp-ley"><span><span class="dp-si">✓</span> puede</span><span><span class="dp-si oc">✓</span> puede, pero ese día ya está en otro evento</span><span>Tocá el nombre para ver la ficha · arrastrá la tabla para moverte</span></div>`;
   document.getElementById('dispBody').innerHTML = html;
   arrastrable(document.getElementById('dispScroll'));
+}
+// ── LA DISPONIBILIDAD COMO LA PLANILLA DE RESPUESTAS DEL FORMS (11-dic, Thomas: «la vista de disponibilidad tendría que ser lo
+// más parecido a la visual y funcionalidad de Google Forms»; y antes: «lo que hace Tomi es pintar a la gente: completa 25
+// fechas que sí, él pinta los "sí" de cada fecha; ¿cómo se da cuenta de que alguien no está convocado? porque no tiene
+// pintado el sí») ──
+// Una fila por respuesta y una columna por fecha, con SI o NO. Pintada de verde, la fecha en que ya está convocada en un
+// show (más fuerte si confirmó) y de rojo si dijo que no. Tocar una celda es pintarla: la convoca al show de ese día, en el
+// sector que se elija (viene propuesto el último que hizo); tocar una pintada le saca ese día. Es la vista de entrada en
+// el Arena; con «Ver como lista» vuelve la de siempre (tildar varios y sumarlos a un puesto).
+let dispPlanilla = null, dispDiaF = '', dispPint = null;
+function dispEsPlanilla(c) { return dispPlanilla == null ? !!c && !esFijo(c.area) && areaDeShow(c.area) === 'movistar_arena' : dispPlanilla; }
+// Para cada persona (por su id y por su documento), en qué show está cada fecha: [{ d, k, x, cv }].
+function dispConvocIdx(fechas) {
+  const dias = new Set(fechas), m = new Map(), deConv = new Map();
+  convs.forEach(cv => { if (cv.archivada || esGeneral(cv)) return; const ds = convFechasArr(cv).filter(d => dias.has(d)); if (ds.length) deConv.set(cv.id, { cv, ds }); });
+  const porId = new Map(people.map(p => [p.id, p]));
+  posts.forEach(x => {
+    const g = deConv.get(x.convId); if (!g) return;
+    const doc = docNucleo(x.cuit || (porId.get(x.personaId) || {}).cuit);
+    g.ds.forEach(d => { const k = gCatDia(g.cv, x, d); if (!k) return; const it = { d, k, x, cv: g.cv };
+      [x.personaId ? 'p:' + x.personaId : '', doc ? 'd:' + doc : ''].filter(Boolean).forEach(key => { const l = m.get(key) || []; if (!l.includes(it)) l.push(it); m.set(key, l); }); });
+  });
+  return (per, cuit) => { const a = (per && m.get('p:' + per.id)) || [], b = m.get('d:' + docNucleo(cuit || (per && per.cuit))) || []; return [...new Set(a.concat(b))]; };
+}
+const dispPesoK = k => k === 'conf' ? 0 : k === 'no' ? 2 : 1;
+function dispPlanillaHTML(c, slots, visibles) {
+  const idx = dispConvocIdx(slots.map(s => s.fecha));
+  const diaLargo = f => { const d = new Date(f + 'T12:00:00'); return isNaN(d) ? f : ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'][d.getDay()] + ' ' + String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const marca = iso => { const d = new Date(iso); return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const sDia = slots.find(s => s.id === dispDiaF); if (!sDia) dispDiaF = '';
+  const filas = visibles.map(v => Object.assign({ en: idx(v.per, v.r.cuit) }, v)).filter(v => !sDia || (Array.isArray(v.r.fechas) && v.r.fechas.includes(sDia.id)));
+  const celda = (v, s) => {
+    const puede = Array.isArray(v.r.fechas) && v.r.fechas.includes(s.id);
+    const e1 = v.en.filter(it => it.d === s.fecha).sort((a, b) => dispPesoK(a.k) - dispPesoK(b.k))[0];
+    const pu = e1 && ((e1.cv.puestos || []).find(p => p.id === e1.x.puestoId) || {}).nombre;
+    const cl = !e1 ? '' : e1.k === 'conf' ? ' pl-conf' : e1.k === 'no' ? ' pl-no' : ' pl-conv';
+    const tit = !e1 ? (puede ? 'Puede. Tocá para convocarla ese día.' : 'Dijo que no puede. Tocá para convocarla igual.')
+      : e1.cv.nombre + (pu ? ' · ' + nombrePropio(pu) : '') + ' · ' + (e1.k === 'conf' ? 'confirmó' : e1.k === 'no' ? 'dijo que no' : 'convocada, sin responder') + (e1.k === 'no' ? '' : '. Tocá para sacarle ese día.');
+    return `<td class="dp-td pl-c${cl}" title="${e(tit)}" onclick="dispPintar('${e(docNucleo(v.r.cuit))}','${s.fecha}')">${puede ? 'SI' : 'NO'}</td>`;
+  };
+  const rows = filas.map(v => { const an = apellidoYNombre(nombrePropio(v.r.nombre || '')), per = v.per, sol = v.sol;
+    const nom = per ? `<button class="disp-nom" onclick="dispVerPersona('${per.id}')" title="Ver la ficha">${e(an.apellido || an.nombre)}</button>` : e(an.apellido || an.nombre);
+    return `<tr><td class="dp-td pl-t">${e(marca(v.r.updated_at || v.r.created_at || ''))}</td><td class="dp-td pl-i">${nom}${per ? '' : ' <span class="disp-fuera" title="' + (sol ? 'Se inscribió, no está en la nómina' : 'No está en la plataforma') + '">fuera de la nómina</span>'}</td><td class="dp-td pl-i">${e(an.apellido ? an.nombre : '')}</td><td class="dp-td pl-t">${e(v.r.cuit || '')}</td><td class="dp-td pl-t">${e((per && per.tel) || (sol && sol.tel) || '')}</td><td class="dp-td pl-t">${e((solicitudDe(per || { cuit: v.r.cuit }) || {}).alimentacion || '')}</td>${slots.map(s => celda(v, s)).join('')}</tr>`; }).join('');
+  const pie = slots.map(s => { const si = filas.filter(v => Array.isArray(v.r.fechas) && v.r.fechas.includes(s.id)).length, cv = filas.filter(v => v.en.some(it => it.d === s.fecha && it.k !== 'no')).length; return `<td class="dp-tot" title="Dijeron que sí · ya convocados">${si} sí · ${cv} conv.</td>`; }).join('');
+  const filtro = `<div class="disp-filtros" style="margin-top:0"><select class="filt" onchange="dispDiaF=this.value;renderDispBody()" title="Como el filtro de la planilla: sólo los que dijeron SI esa fecha"><option value="">Todas las fechas</option>${slots.map(s => `<option value="${e(s.id)}"${s.id === dispDiaF ? ' selected' : ''}>SI el ${e(diaLargo(s.fecha).toLowerCase())}${s.nombre ? ' · ' + e(s.nombre) : ''}</option>`).join('')}</select><span style="font-size:12px;color:#6b7280">${filas.length} respuesta${filas.length === 1 ? '' : 's'}</span></div>`;
+  return filtro + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Alimentación</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot dp-tot-t" colspan="6">Dijeron que sí · ya convocados</td>${pie}</tr></tfoot></table></div>
+  <div class="dp-ley"><span><span class="pl-ley pl-conv"></span> convocada, sin responder</span><span><span class="pl-ley pl-conf"></span> confirmó</span><span><span class="pl-ley pl-no"></span> dijo que no</span><span>Tocá una celda para convocarla ese día (o sacárselo) · tocá el apellido para ver la ficha</span></div>`;
+}
+// Pintar: convocarla al show de ese día; si ya está pintada, sacarle el día.
+function dispPintar(cn, fecha) {
+  const c = convs.find(x => x.id === currentConvId), r = dispRows.find(z => docNucleo(z.cuit) === cn); if (!c || !r) return;
+  const per = people.find(p => docNucleo(p.cuit) === cn);
+  if (!per) { toast('No está en la nómina: pasá a «Ver como lista» para sumarla desde su inscripción o crearle la ficha'); return; }
+  const en = dispConvocIdx([fecha])(per, r.cuit).filter(it => it.k !== 'no');
+  if (en.length) {
+    const it = en[0], pu = ((it.cv.puestos || []).find(p => p.id === it.x.puestoId) || {}).nombre || '';
+    if (fechasDePost(it.cv, it.x).length < 2) { toast(nombrePropio(per.nombre) + ' está en ' + it.cv.nombre + (pu ? ' · ' + nombrePropio(pu) : '') + ' sólo ese día: para sacarla, entrá al show › Gestionar'); return; }
+    baseTocar(it.x.id, fecha).then(() => { try { renderDispBody(); } catch (_) {} });
+    return;
+  }
+  const area = areaDeShow(c.area);
+  const shows = convs.filter(cv => !cv.archivada && !esGeneral(cv) && !esFijo(cv.area) && areaDeShow(cv.area) === area && convFechasArr(cv).includes(fecha) && (cv.puestos || []).length);
+  if (!shows.length) { toast('No hay un show cargado el ' + diaCorto(fecha) + ' (o todavía no tiene sectores)'); return; }
+  // El sector de siempre: el del último show en que estuvo.
+  const ult = posts.filter(x => x.personaId === per.id && x.estado !== 'rechazado').map(x => ({ x, cv: convs.find(k => k.id === x.convId) })).filter(z => z.cv && !esGeneral(z.cv) && areaDeShow(z.cv.area) === area)
+    .sort((a, b) => String(convFechasArr(b.cv).slice().sort()[0] || '').localeCompare(String(convFechasArr(a.cv).slice().sort()[0] || '')))[0];
+  const habitual = ult ? baseNorm(((ult.cv.puestos || []).find(p => p.id === ult.x.puestoId) || {}).nombre) : '';
+  dispPint = { perId: per.id, fecha, shows: shows.map(s => s.id), convId: (shows.find(s => s.id === c.id) || shows[0]).id, habitual, puestoId: '' };
+  dispPintPintar(); showM('mPintar');
+}
+function dispPintPintar() {
+  const k = dispPint; if (!k) return; const per = personaPorId(k.perId), cv = convs.find(x => x.id === k.convId); if (!per || !cv) return;
+  const ps = (cv.puestos || []).filter(p => fechasDePuesto(cv, p).includes(k.fecha));
+  if (!ps.some(p => p.id === k.puestoId)) k.puestoId = (ps.find(p => baseNorm(p.nombre) === k.habitual) || ps.find(p => lugaresDe(cv.id, p).total) || ps[0] || {}).id || '';
+  const sel = 'width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13.5px;margin:4px 0 12px', lbl = t => '<div style="font-size:12px;font-weight:600;color:#52525b">' + t + '</div>';
+  document.getElementById('pintTitulo').textContent = 'Convocar a ' + nombrePropio(per.nombre || '') + ' · ' + diaCorto(k.fecha);
+  document.getElementById('pintCuerpo').innerHTML = (k.shows.length > 1 ? lbl('Show') + `<select style="${sel}" onchange="dispPint.convId=this.value;dispPint.puestoId='';dispPintPintar()">${k.shows.map(id => { const s = convs.find(x => x.id === id); return `<option value="${id}"${id === k.convId ? ' selected' : ''}>${e(s.nombre)}</option>`; }).join('')}</select>` : '<div style="font-size:13px;color:#27272a;margin-bottom:12px">' + e(cv.nombre) + '</div>')
+    + lbl('Sector') + `<select style="${sel}" onchange="dispPint.puestoId=this.value">${ps.map(p => { const l = lugaresDe(cv.id, p); return `<option value="${p.id}"${p.id === k.puestoId ? ' selected' : ''}>${e(nombrePropio(p.nombre))} · ${l.tit ? l.tit + ' libre' + (l.tit === 1 ? '' : 's') : l.bk ? 'completo, entra como back-up' : 'completo'}${baseNorm(p.nombre) === k.habitual ? ' · su sector de siempre' : ''}</option>`; }).join('')}</select>`
+    + '<div style="font-size:12.5px;color:#6b7280;line-height:1.5">Queda en la base del show, sin mail: la confirmación se manda después desde el show.</div>';
+}
+async function dispPintOk() {
+  const k = dispPint; if (!k) return; const per = personaPorId(k.perId), cv = convs.find(x => x.id === k.convId), p = cv && (cv.puestos || []).find(x => x.id === k.puestoId); if (!per || !p) return;
+  // Si ya está en ese show otros días, se le suma el día a lo que tiene.
+  const ya = posts.find(x => x.convId === cv.id && x.personaId === per.id && x.estado !== 'rechazado');
+  if (ya) { closeM('mPintar'); await baseTocar(ya.id, k.fecha); try { renderDispBody(); } catch (_) {} return; }
+  const lug = lugaresDe(cv.id, p); if (!lug.total) { toast('Ese sector está completo: elegí otro, o subí el cupo o los back-ups'); return; }
+  const ch = choquesDeFecha(per, cv, p, [k.fecha]); if (ch.length) { alert(nombrePropio(per.nombre) + ' ya está en ' + choqueTxt(ch) + '.'); return; }
+  const dp = fechasDePuesto(cv, p), nuevo = { id: uid(), convId: cv.id, puestoId: p.id, personaId: per.id, nombre: per.nombre, estado: 'aprobado', notas: '', dias: dp.length > 1 ? k.fecha : '', backup: !lug.tit, creado: new Date().toISOString(), presentes: {}, asignaciones: {} };
+  posts.push(nuevo); tgIdx = null; closeM('mPintar');
+  [renderDispBody, renderPuestos, renderDetStats].forEach(fn => { try { fn(); } catch (_) {} });
+  try { await sbInsertPosts([nuevo]); toast('✓ ' + nombrePropio(per.nombre) + ' convocada el ' + diaCorto(k.fecha) + ' · ' + nombrePropio(p.nombre) + (nuevo.backup ? ' (back-up)' : '')); }
+  catch (err) { postsDeshacer([nuevo], err); try { renderDispBody(); } catch (_) {} }
 }
 let dispBusqueda = '', dispFiltro = '', dispOrden = 'nombre';
 // Elegir quiénes van: se van tildando (quedan tildados aunque se filtre o se busque)
