@@ -7993,7 +7993,7 @@ function openDetail(id) {
   const bt = document.getElementById('btnTurnosAcr'); if (bt) bt.style.display = c.area === 'movistar_arena' && !tgEsGrilla(c) ? 'none' : '';
   cfAbiertoAgregar = false; cfBusca = '';
   renderDetStats(); renderPuestos(); renderCalFijo();
-  if (normArea(c.area) === 'externos') ctRevisar(c.id);
+  if (normArea(c.area) === 'externos' || esFijo(c.area)) ctRevisar(c.id);
 }
 
 function syncPublicadaBtn(c) {
@@ -12636,7 +12636,7 @@ async function guardarMontos() {
   toast(n ? (n === 1 ? 'Monto guardado' : n + ' montos guardados') : 'Sin cambios');
   try { renderPuestos(); renderDetStats(); } catch (_) {}
   // Los contratos que estaban frenados por el monto salen ahora (la revisión de este evento).
-  if (n && normArea(c.area) === 'externos') { ctRevision.ultimas[c.id] = 0; try { ctRevisar(c.id); } catch (_) {} }
+  if (n && (normArea(c.area) === 'externos' || esFijo(c.area))) { ctRevision.ultimas[c.id] = 0; try { ctRevisar(c.id); } catch (_) {} }
 }
 
 // ── Días de Servicios (4-dic; 5-dic cada puesto con su horario: «hay veces que los servicios tienen distintos horarios»). ──
@@ -13720,7 +13720,7 @@ async function gBackupsSubir() {
   try { await sbUpdateIn('postulaciones', cand.map(x => x.id), { backup: false }); toast('✓ ' + cand.length + (cand.length === 1 ? ' pasó a titular' : ' pasaron a titulares')); checkCupoLleno(c.id, p.id); } catch (_) {}
 }
 let asignacionesEnBase = true, tgConvId = null, tgDispo = [], tgDispoGen = [], tgPorDoc = new Map(), tgSolPorDoc = new Map(), tgSlotElegido = null, tgBusca = '';
-let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrores = {}, tgLiqPara = '', tgEnviada = '';
+let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrores = {}, tgSaliendo = {}, tgLiqPara = '', tgEnviada = '';
 // Las filas que todavía no tienen ningún día cargado (las tres de un evento nuevo y las de "+ Turno"), la que se está
 // editando, y la tarjeta recién asignada o confirmada (se marca con el filo naranja, como en el video).
 let tgFilasExtra = [], tgFilaEdit = null, tgRecien = null;
@@ -13895,7 +13895,20 @@ async function tgRefrescar() {
   } catch (_) {}
 }
 
-function tgIrA(v) { tgVista = v; tgCerrarPop(); if (v === 'mails') tgCargarMails(); renderTurnosAcr(); }
+function tgIrA(v) {
+  tgVista = v; tgCerrarPop(); if (v === 'mails') tgCargarMails();
+  // Al entrar a Presentismo se revisan las P sin contrato del evento: sale el que falta o queda dicho por qué no salió.
+  if (v === 'presentismo') { try { ctRevisar(tgConvId).then(() => tgRefrescarConv(tgConvId)); } catch (_) {} }
+  renderTurnosAcr();
+}
+// Los contratos del evento, de nuevo (después de la revisión), y la vista.
+async function tgRefrescarConv(convId) {
+  try {
+    const { data, error } = await sb.from('contratos').select('id,conv_id,persona_id,postulacion_id,puesto_id,nombre,cuil,email,puesto,estado,fecha_creacion,fecha_envio,fecha_visto,fecha_firma,token,fecha_show,sector,origen,turno_id').eq('conv_id', convId).range(0, 4999);
+    if (!error && data) { const ids = new Set(data.map(k => k.id)); contratos = data.concat(contratos.filter(k => !ids.has(k.id))); }
+  } catch (_) {}
+  if (tgConvId === convId && tgVista === 'presentismo' && document.getElementById('mTurnosAcr').style.display !== 'none') renderTurnosAcr();
+}
 function renderTurnosAcr() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   if (esFijo(c.area) && currentConvId === c.id) { try { renderCalFijo(); } catch (_) {} }
@@ -14691,7 +14704,11 @@ function tgPresentismoHTML(c) {
     if (k && esContratoPeriodo(k)) return { firmado: '<span class="tg-pill os">Contrato del período firmado</span>', visto: '<span class="tg-pill">Contrato del período abierto, sin firmar</span>', enviado: '<span class="tg-pill">Contrato del período enviado</span>' }[k.estado] || '<span class="tg-pill">Contrato del período saliendo (Hotmail, por Google)</span>';
     if (k) return { firmado: '<span class="tg-pill os">Contrato firmado</span>', visto: '<span class="tg-pill">Contrato abierto, sin firmar</span>', enviado: '<span class="tg-pill">Contrato de la jornada enviado</span>' }[k.estado] || '<span class="tg-pill">Contrato saliendo (Hotmail, por Google)</span>';
     if (err) return '<span class="tg-pill warn">' + e(err) + '</span>';
-    return presentesDe(x)[t.id] === 'presente' ? '<span class="tg-pill">Saliendo…</span>' : '';
+    if (presentesDe(x)[t.id] !== 'presente') return '';
+    // Lo que encontró la revisión (11-dic: al volver a entrar quedaba «Saliendo…» para siempre, sin decir por qué no salió).
+    const pr = (ctRevision.problemas || []).find(z => z.post === x.id && z.turno === t.id);
+    if (pr) return '<span class="tg-pill warn">No salió: ' + e(CT_MOTIVO[pr.error] || pr.detalle || pr.error) + '</span>';
+    return ctRevisando || tgSaliendo[x.id + '|' + t.id] ? '<span class="tg-pill">Saliendo…</span>' : '<span class="tg-pill warn">Sin contrato todavía</span>';
   };
   const lugar = c.venue || '—', evento = String(c.nombre || '').split(/ — | @ /)[0];
   return `<div class="tg-info"><span>Evento: ${e(evento)}</span><span>Lugar: ${e(lugar)}</span><span>Empresa: <select class="tg-sel" onchange="tgEmpresa(this.value)" title="Con qué empresa salen los contratos de este evento">${Object.entries(EMPRESAS_CONTRATO).map(([k, t]) => `<option value="${k}"${empresaContrato(c) === k ? " selected" : ""}>${t}</option>`).join("")}</select></span>
@@ -14712,9 +14729,10 @@ async function tgPresente(postId, slotId, valor) {
   if (valor) pr[slotId] = valor; else delete pr[slotId];
   if ((pr[slotId] || '') === antes) return;
   x.presentes = pr; x.asistencia = resumenAsistencia(pr); delete tgErrores[postId + '|' + slotId];
+  const kS = postId + '|' + slotId; if (valor === 'presente') tgSaliendo[kS] = 1;
   renderTurnosAcr();
-  try { await sbUpdate('postulaciones', postId, { presentes: pr, asistencia: x.asistencia }); } catch (_) { return; }
-  if (valor === 'presente' || antes === 'presente') { await tgContrato(x, slotId, true); renderTurnosAcr(); }
+  try { await sbUpdate('postulaciones', postId, { presentes: pr, asistencia: x.asistencia }); } catch (_) { delete tgSaliendo[kS]; renderTurnosAcr(); return; }
+  if (valor === 'presente' || antes === 'presente') { try { await tgContrato(x, slotId, true); } finally { delete tgSaliendo[kS]; } renderTurnosAcr(); }
 }
 // Le pide al servidor que arme y mande (o anule) el contrato de ese turno. callado: lo que pasó queda en la vista.
 async function tgContrato(x, slotId, callado) {
