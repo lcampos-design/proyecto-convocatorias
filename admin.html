@@ -770,6 +770,9 @@ thead .cf-per{z-index:3;font-size:11px!important;letter-spacing:.04em;text-trans
 .cf-nom{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:600;color:var(--r-ink);cursor:pointer;text-align:left}
 .cf-nom:hover{text-decoration:underline;text-underline-offset:3px}
 .cf-per small{display:block;font-size:11px;color:var(--r-faint);font-weight:400}
+tbody .cf-per{padding-right:34px!important}
+.cf-x{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;border:1px solid #E3E5E9;background:#fff;color:#8a8f98;font-size:12px;line-height:1;border-radius:7px;cursor:pointer;padding:0}
+.cf-x:hover{background:#FDECEC;border-color:#F3B6B6;color:#C62828}
 .cf-tabla .ini{box-shadow:inset 1px 0 0 #E5E7EB}
 .cf-c{height:40px;cursor:pointer;font-weight:700;color:#4B5563;user-select:none}
 .cf-c:hover{background:#F3F4F6}
@@ -22770,7 +22773,7 @@ function renderCalFijo() {
   const cls = (d, j) => (fin(d) ? ' fin' : '') + (j === 0 ? ' ini' : '');
   const cab1 = '<tr><th class="cf-per" rowspan="2">Persona</th>' + semanas.map((s, i) => '<th class="cf-sem ini" colspan="' + s.length + '">Semana ' + (i + 1) + '<small>' + dm(s[0]) + ' a ' + dm(s[s.length - 1]) + '</small></th>').join('') + '<th class="cf-tot" rowspan="2">Días</th></tr>';
   const cab2 = '<tr>' + semanas.map(s => s.map((d, j) => '<th class="cf-dia' + cls(d, j) + '">' + CF_LETRA[cfDow(d)] + '<b>' + Number(d.slice(8, 10)) + '</b></th>').join('')).join('') + '</tr>';
-  const filas = gente.map(x => '<tr><td class="cf-per"><button type="button" class="cf-nom" onclick="cfAbrirPersona(\'' + x.id + '\')" title="Ver y tocar sus días en un calendario">' + e(tgNombreCorto(x)) + '</button><small>' + e(tgCuil(x.cuit || (personaPorId(x.personaId) || {}).cuit || '')) + '</small></td>'
+  const filas = gente.map(x => '<tr><td class="cf-per"><button type="button" class="cf-nom" onclick="cfAbrirPersona(\'' + x.id + '\')" title="Ver y tocar sus días en un calendario">' + e(tgNombreCorto(x)) + '</button><small>' + e(tgCuil(x.cuit || (personaPorId(x.personaId) || {}).cuit || '')) + '</small><button type="button" class="cf-x" onclick="cfSacar(\'' + x.id + '\')" title="Sacarla de este calendario (por ejemplo, si quedó repetida)" aria-label="Sacar del calendario">✕</button></td>'
     + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = TG_CLASE[st] || '', pd = cfPuede(x, d), tx = cfTurnoDePost(x, c, d), cod = tx && tx.nombre ? cfCod(tx) : ''; return '<td class="cf-c' + (k ? ' ' + k : pd ? ' pd' : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (cod ? ' · ' + cfTurnoTxt(tx) : '') + (st ? ' · ' + CF_EST[st] : '') + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '">' + (k === 'no' ? '✕' : cod ? cod : k === 'conf' ? '✓' : k ? '•' : '') + '</td>'; }).join('')).join('')
     + '<td class="cf-tot"><b>' + cfDiasDe(x, c) + '</b></td></tr>').join('');
   const pie = '<tr><td class="cf-per cf-pie" title="Cuántas personas tienen ese día asignado (confirmado o no)">Asignados</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length, det = cfTurnosDia(c, d).filter(z => z.nombre).sort((p, q) => tgRango(p) - tgRango(q)).map(z => cfCod(z) + ' ' + tgActivos(c.id, z.id).length + ' de ' + Math.max(1, Number(z.cupo) || 1)).join(' · '); return '<td class="cf-pie' + cls(d, j) + '"' + (det ? ' title="' + e(det) + '"' : '') + '>' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>'
@@ -22802,6 +22805,24 @@ async function cfTocar(postId, dia) {
   else if (st === 'propuesto' || confirm('¿Sacar a ' + tgNombreDe(x) + ' del ' + tgDiaLargo(dia).toLowerCase() + '? (' + CF_EST[st] + ')')) await tgQuitar(x, t.id);
   else return;
   renderCalFijo(); if (cfPersona === postId) cfPintarPersona();
+  try { renderPuestos(); renderDetStats(); } catch (_) {}
+}
+// Sacar a una persona del calendario (11-dic, Thomas: «posibilidad de borrar gente desde acá directamente, porque tengo
+// duplicados»). Borra su lugar en este mes, con sus días. Si ya tiene un presente o un contrato acá, no se saca: es la
+// fila buena (la otra, la repetida, es la que hay que sacar).
+async function cfSacar(postId) {
+  const c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === postId); if (!c || !x) return;
+  const nom = tgNombreDe(x), dias = cfDiasDe(x, c);
+  const conP = Object.values(presentesDe(x)).some(v => v === 'presente' || v === 'ausente');
+  const conK = contratos.some(k => k.postulacion_id === x.id && k.estado !== 'anulado');
+  if (conP || conK) { alert(nom + ' tiene ' + (conK ? 'un contrato' : 'presentes cargados') + ' en este mes: esa fila no se puede sacar desde acá.' + (posts.some(p => p.id !== x.id && p.convId === c.id && p.personaId && p.personaId === x.personaId) ? '\n\nSi está repetida, sacá la otra fila.' : '')); return; }
+  const otra = posts.some(p => p.id !== x.id && p.convId === c.id && p.estado !== 'rechazado' && ((p.personaId && p.personaId === x.personaId) || (docNucleo(p.cuit) && docNucleo(p.cuit) === docNucleo(x.cuit))));
+  if (!confirm('¿Sacar a ' + nom + ' de este calendario?\n\n' + (dias ? 'Esta fila tiene ' + dias + (dias === 1 ? ' día asignado' : ' días asignados') + ': se pierden.' : 'Esta fila no tiene días asignados.') + (otra ? '\nLa persona sigue en su otra fila.' : '\nNo tiene otra fila en este mes: deja de estar en el evento.'))) return;
+  try { await sbDelete('postulaciones', x.id); } catch (_) { toast('No se pudo sacar'); return; }
+  posts = posts.filter(p => p.id !== x.id); tgIdx = null;
+  if (cfPersona === postId) cfPersona = null;
+  toast('✓ ' + nombrePropio(x.nombre || '') + ': fuera del calendario');
+  renderCalFijo();
   try { renderPuestos(); renderDetStats(); } catch (_) {}
 }
 // Agregar una persona de la nómina (por nombre o CUIL), al puesto elegido.
