@@ -23455,7 +23455,9 @@ function supSector(v) { if (v === 'arena') ccTabActual = 'supervisores'; ccArea(
 // ── CENTRO DE CONTROL · EVENTOS EXTERNOS (2-dic) ──
 const extDesde = () => isoDe(new Date(Date.now() - 30 * 864e5));
 // Los eventos de Externos que tocan: de los últimos 30 días en adelante (los más viejos quedan como estaban).
-function extEventos() { const desde = extDesde(); return convs.filter(c => esEventoExt(c) && normArea(c.area) === 'externos' && !c.archivada && convFechasArr(c).some(f => f >= desde)).sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '')); }
+// Con los servicios fijos (11-dic, Thomas, por los Abonos del Colón: «sumemos en Externos, así pueden pasar el presente,
+// estado de contratos, etc., como los demás»): en la app se ve el mes que tiene gente.
+function extEventos() { const desde = extDesde(); return convs.filter(c => ((esEventoExt(c) && normArea(c.area) === 'externos') || (esFijo(c.area) && !esGeneral(c))) && !c.archivada && convFechasArr(c).some(f => f >= desde)).sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '')); }
 // Todas las cuentas de Externos: todos los eventos de Externos.
 function extEventosDe() { return extEventos(); }
 const EXT_CON_CORPORATIVO = () => SUP_EXT;
@@ -23472,7 +23474,7 @@ async function extSincronizar() {
     for (const cu of cuentas) {
       const quiero = new Set(!cu.zona && !gerenciaExt.has(cu.id) ? [] : extEventosDe(cu.zona).map(c => c.id)), tiene = new Set(supConvLinks.filter(l => l.supervisor_id === cu.id).map(l => l.conv_id));
       const sumar = [...quiero].filter(id => !tiene.has(id));
-      const sacar = [...tiene].filter(id => { const c = convs.find(x => x.id === id); return !quiero.has(id) && (!c || (esEventoExt(c) && convFechasArr(c).some(f => f >= desde))); });
+      const sacar = [...tiene].filter(id => { const c = convs.find(x => x.id === id); return !quiero.has(id) && (!c || ((esEventoExt(c) || esFijo(c.area)) && convFechasArr(c).some(f => f >= desde))); });
       try {
         if (sumar.length) { const { error } = await sb.from('supervisor_convocatorias').insert(sumar.map(id => ({ supervisor_id: cu.id, conv_id: id }))); if (!error) sumar.forEach(id => supConvLinks.push({ supervisor_id: cu.id, conv_id: id })); }
         for (const id of sacar) { const { error } = await sb.from('supervisor_convocatorias').delete().eq('supervisor_id', cu.id).eq('conv_id', id); if (!error) supConvLinks = supConvLinks.filter(l => !(l.supervisor_id === cu.id && l.conv_id === id)); }
@@ -23480,7 +23482,7 @@ async function extSincronizar() {
     }
   })();
   // Sin cruce entre áreas (2-dic): las cuentas de zona del Arena, sólo shows del Arena; las de Externos, sólo de Externos.
-  const cruzadas = supConvLinks.filter(l => { const cu = userProfiles.find(p => p.id === l.supervisor_id), c = convs.find(x => x.id === l.conv_id); if (!cu || !cu.zona || !c) return false; return esZonaExt(cu.zona) ? normArea(c.area) !== 'externos' : normArea(c.area) !== 'movistar_arena'; });
+  const cruzadas = supConvLinks.filter(l => { const cu = userProfiles.find(p => p.id === l.supervisor_id), c = convs.find(x => x.id === l.conv_id); if (!cu || !cu.zona || !c) return false; return esZonaExt(cu.zona) ? normArea(c.area) !== 'externos' && !esFijo(c.area) : normArea(c.area) !== 'movistar_arena'; });
   for (const l of cruzadas) {
     try { const { error } = await sb.from('supervisor_convocatorias').delete().eq('supervisor_id', l.supervisor_id).eq('conv_id', l.conv_id); if (!error) supConvLinks = supConvLinks.filter(x => x !== l); } catch (_) {}
   }
