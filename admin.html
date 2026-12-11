@@ -8041,6 +8041,10 @@ function closeDetail() { document.getElementById('cv-list').style.display = 'blo
 // aprobado que tocó CONFIRMO en el mail; lo pone la base, no el panel.
 // Confirmar es lo mismo que estar aprobado (3-dic, Thomas): quien tocó CONFIRMO o confirmó un turno cuenta aunque su fila
 // siga en Pendiente (confirmar-es-aprobar.sql la pasa a confirmado).
+// 11-dic (Mercedes: «la columna Confirmados está sumando Aprobados + Confirmados… que quede sólo los que contestaron que
+// sí; Aprobados como Pendientes. Así de un vistazo sé cuánta gente tengo realmente cerrada»): confirmó de verdad = dijo
+// que sí (desde el mail o un turno) o RR. HH. la pasó a Confirmado. Aprobada sin respuesta = sin confirmar.
+function esConfirmado(p) { return !!p && p.estado !== 'rechazado' && (p.estado === 'confirmado' || p.confirmacion === 'si' || Object.values(asignacionesDe(p)).includes('confirmado')); }
 function esAprobado(p) { return !!p && (p.estado === 'aprobado' || p.estado === 'confirmado' || (p.estado !== 'rechazado' && (p.confirmacion === 'si' || Object.values(asignacionesDe(p)).includes('confirmado')))); }
 // ── INCIDENCIAS: catálogo, semáforo y plano ─────────────────────
 // Este bloque es idéntico en admin.html y supervisor-mobile.html (una prueba
@@ -12205,13 +12209,13 @@ function renderDetStats() {
   const n = est => cPosts.filter(p => p.estado === est).length;
   const usados = cPosts.filter(ocupaCupo).length;
   const conf = r => cPosts.filter(p => p.estado !== 'rechazado' && p.confirmacion === r).length;
-  const sinResp = () => cPosts.filter(p => esAprobado(p) && !p.confirmacion).length;
+  const sinResp = () => cPosts.filter(p => esAprobado(p) && !esConfirmado(p)).length;
   document.getElementById('detStats').innerHTML =
     `<span class="dstat">Cupos${parte ? ' de ' + PARTES[parte] : ''}: <strong>${usados}/${totalCupos}</strong></span>` +
     // 3-dic: confirmar es lo mismo que estar aprobado (un solo número); los en revisión, con los pendientes.
-    `<span class="dstat dstat-link" onclick="openConfirmaciones('si')" title="Los que confirmaron (o aprobaste): van al evento. Tocá para ver la lista">Confirmados: <strong style="color:#0f6e56">${cPosts.filter(esAprobado).length}</strong></span>` +
-    `<span class="dstat" title="Sumados al puesto que todavía no confirmaron">Pendientes: <strong style="color:#854F0B">${n('pendiente') + n('en_revision') - cPosts.filter(p => (p.estado === 'pendiente' || p.estado === 'en_revision') && esAprobado(p)).length}</strong></span>` +
-    (sinResp() ? `<span class="dstat dstat-link" onclick="openConfirmaciones('sin')" title="Aprobados por RR. HH. que todavía no contestaron el mail">Sin respuesta: <strong>${sinResp()}</strong></span>` : '') +
+    `<span class="dstat dstat-link" onclick="openConfirmaciones('si')" title="Los que contestaron que sí (o pasaste a Confirmado). Tocá para ver la lista">Confirmados: <strong style="color:#0f6e56">${cPosts.filter(esConfirmado).length}</strong></span>` +
+    `<span class="dstat" title="Se anotaron solos y todavía no los elegiste (Pendiente o En revisión)">Postulados: <strong style="color:#854F0B">${n('pendiente') + n('en_revision') - cPosts.filter(p => (p.estado === 'pendiente' || p.estado === 'en_revision') && esAprobado(p)).length}</strong></span>` +
+    (sinResp() ? `<span class="dstat dstat-link" onclick="openConfirmaciones('sin')" title="Aprobados por RR. HH. que todavía no contestaron el mail">Sin confirmar: <strong>${sinResp()}</strong></span>` : '') +
     (n('rechazado') ? `<span class="dstat dstat-link" onclick="openConfirmaciones('no')" title="Los que avisaron que no vienen o rechazaste">Rechazados: <strong style="color:#991b1b">${n('rechazado')}</strong></span>` : '') +
     // Los contratos de este evento salen por LEG (30-nov): bien a la vista, para no mandar uno por la empresa equivocada.
     (esEventoExt(c) ? `<span class="dstat" title="${parte ? 'De qué disponibilidad sale la gente de ' + PARTES[parte] + ' (cada parte tiene la suya)' : 'De qué disponibilidad general del mes sale la gente de este evento (Turnos, Agregar personas, Disponibilidad)'}">Dispo${parte ? ' de ' + PARTES[parte] : ''}: <select class="dstat-sel" id="detTipoDispo" onchange="cambiarTipoDispo(this.value)">${Object.entries(DISPO_TIPOS).map(([k, t]) => `<option value="${k}"${tipoDispoDe(c, parte) === k ? ' selected' : ''}>${t} del mes</option>`).join('')}${dispoOtrasGenerales(c).length ? '<optgroup label="Otra disponibilidad general">' + dispoOtrasGenerales(c).map(g => `<option value="${g.id}"${(dispoElegidaDe(c, parte) || {}).id === g.id ? ' selected' : ''}>${e(g.nombre)}</option>`).join('') + '</optgroup>' : ''}</select></span>` : '') +
@@ -12230,7 +12234,7 @@ function totalesPorFecha(c, cPosts, puestos, parte) {
   const dias = convFechasArr(c).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   if (dias.length < 2 || esFijo(c.area)) return [];
   const enDia = new Set(dias), filas = [];
-  const fila = (fecha, pos, orden, pid) => ({ fecha, pos, orden, pid: pid || null, cupo: 0, conf: 0, pend: 0, no: 0, faltan: 0 });
+  const fila = (fecha, pos, orden, pid) => ({ fecha, pos, orden, pid: pid || null, cupo: 0, conf: 0, pend: 0, post: 0, no: 0, faltan: 0 });
   // Los turnos de la grilla.
   const turnos = parte === 'servicios' ? [] : tgTurnos(c).filter(t => t.nombre && enDia.has(t.fecha));
   if (turnos.length) {
@@ -12251,8 +12255,8 @@ function totalesPorFecha(c, cPosts, puestos, parte) {
     cPosts.filter(x => x.puestoId === p.id).forEach(x => {
       const no = diasNoDePost(x);
       if (x.estado === 'rechazado') { new Set(fechasDePost(c, x).concat(no)).forEach(d => { const r = porDia.get(d); if (r) r.no++; }); return; }
-      const suyos = diasRealesDePost(c, x), ok = esAprobado(x);
-      suyos.forEach(d => { const r = porDia.get(d); if (!r) return; if (ok) r.conf++; else r.pend++; });
+      const suyos = diasRealesDePost(c, x), cat = esConfirmado(x) ? 'conf' : esAprobado(x) ? 'pend' : 'post';
+      suyos.forEach(d => { const r = porDia.get(d); if (r) r[cat]++; });
       no.filter(d => !suyos.includes(d)).forEach(d => { const r = porDia.get(d); if (r) r.no++; });
     });
     porDia.forEach(r => filas.push(r));
@@ -12268,13 +12272,14 @@ function totalesPorFechaHTML(c, cPosts, puestos, parte) {
   // Cada número abre a esas personas: en Servicios, la lista del puesto en esa fecha; en Acreditaciones, quiénes son con su turno.
   const num = (r, cat, cls) => r[cat] ? '<button type="button" class="tf-num ' + cls + '" onclick="' + (r.pid ? "gAbrirDia('" + r.pid + "','" + r.fecha + "','" + cat + "')" : "tfAbrirTurnos('" + r.fecha + "','" + cat + "')") + '" title="Ver quiénes son">' + r[cat] + '</button>' : '<span class="cero">0</span>';
   let antes = '';
+  const hayPost = l.some(r => r.post);
   const cuerpo = l.map(r => {
     const primera = r.fecha !== antes; antes = r.fecha;
     return '<tr' + (primera ? ' class="dia"' : '') + '><td>' + (primera ? dia(r.fecha) : '') + '</td>' + (unaSola ? '' : '<td class="pos">' + e(r.pos) + '</td>')
-      + '<td><strong>' + r.cupo + '</strong></td><td>' + num(r, 'conf', 'ok') + '</td><td>' + num(r, 'pend', 'falta') + '</td><td>' + num(r, 'no', 'no') + '</td><td><strong>' + (r.faltan || '<span class="cero">—</span>') + '</strong></td></tr>';
+      + '<td><strong>' + r.cupo + '</strong></td><td>' + num(r, 'conf', 'ok') + '</td><td>' + num(r, 'pend', 'falta') + '</td>' + (hayPost ? '<td>' + num(r, 'post', 'falta') + '</td>' : '') + '<td>' + num(r, 'no', 'no') + '</td><td><strong>' + (r.faltan || '<span class="cero">—</span>') + '</strong></td></tr>';
   }).join('');
   return '<div class="dstat-fechas"><div class="dstat-fechas-t">Por fecha' + (unaSola ? ' · ' + e(l[0].pos) : ' y posición') + '<span>Tocá un número para ver quiénes son</span></div><div class="dstat-fechas-c"><table><thead><tr><th>Fecha</th>' + (unaSola ? '' : '<th>Posición</th>')
-    + '<th title="En Servicios, el cupo del puesto; en Acreditaciones, los lugares de los turnos de ese día">Cupo</th><th title="Confirmaron o los aprobaste">Confirmados</th><th title="Todavía no confirmaron: para llamar">Sin confirmar</th><th title="Avisaron que no vienen ese día o los rechazaste">Rechazados</th><th title="Cupo menos confirmados: los que hay que conseguir para completar">Faltan para completar</th></tr></thead><tbody>'
+    + '<th title="En Servicios, el cupo del puesto; en Acreditaciones, los lugares de los turnos de ese día">Cupo</th><th title="Contestaron que sí (o los pasaste a Confirmado): los que están cerrados">Confirmados</th><th title="Aprobados que todavía no contestaron el mail: para llamar">Sin confirmar</th>' + (hayPost ? '<th title="Se anotaron solos y todavía no los elegiste (Pendiente o En revisión)">Postulados</th>' : '') + '<th title="Avisaron que no vienen ese día o los rechazaste">Rechazados</th><th title="Cupo menos confirmados: los que hay que conseguir para completar">Faltan para completar</th></tr></thead><tbody>'
     + cuerpo + '</tbody></table></div></div>';
 }
 function renderPuestos() {
@@ -13232,14 +13237,14 @@ async function gmBuscarAnteriores() {
 // «interactivo, tanto para Servicios como Acreditaciones») ──
 // gDiaSel: la fecha que se está mirando ('' = todas). gCat: lo que se tocó en el cuadro (conf, pend, no; '' = todos).
 let gDiaSel = '', gCat = '';
-const G_CAT = { conf: 'Confirmados', pend: 'Sin confirmar', no: 'Rechazados' };
+const G_CAT = { conf: 'Confirmados', pend: 'Sin confirmar', post: 'Postulados', no: 'Rechazados' };
 function gDiaTxt(d) { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][x.getDay()] + ' ' + x.getDate() + '/' + (x.getMonth() + 1); }
 // Cómo está una persona un día de su puesto: confirmada, sin confirmar, o no viene (rechazada o dijo que ese día no puede).
 // null = ese día no le toca. Es la misma cuenta del cuadro «Por fecha».
 function gCatDia(c, x, d) {
   const no = diasNoDePost(x);
   if (x.estado === 'rechazado') return fechasDePost(c, x).includes(d) || no.includes(d) ? 'no' : null;
-  if (diasRealesDePost(c, x).includes(d)) return esAprobado(x) ? 'conf' : 'pend';
+  if (diasRealesDePost(c, x).includes(d)) return esConfirmado(x) ? 'conf' : esAprobado(x) ? 'pend' : 'post';
   return no.includes(d) ? 'no' : null;
 }
 // Los del puesto que se están mirando: todos o, con una fecha elegida, los que trabajan ese día (para recordar, copiar
