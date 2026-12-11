@@ -2925,7 +2925,8 @@ tr:hover td{background:#f9f9fb}
               <summary>¿Más de un turno por día?</summary>
               <div class="cv-ayuda" style="margin:8px 0 8px" id="cvTurnosAyuda"></div>
               <div class="cv-tt" id="cvTurnosTabla"></div>
-              <div class="cv-tt-acc"><button type="button" class="cv-tt-mas" onclick="cvTurnoFila()">+ Agregar turno</button><button type="button" class="btn btn-sec btn-sm" onclick="aplicarTurnosATodas()">Aplicar a todos los días</button></div>
+              <div class="cv-tt-acc"><button type="button" class="cv-tt-mas" onclick="cvTurnoFila()">+ Agregar turno</button><button type="button" class="btn btn-sec btn-sm" id="cvTurnosAplicar" onclick="aplicarTurnosATodas()">Aplicar a todos los días</button></div>
+              <div id="cvTurnosDias" style="display:none;margin-top:10px"></div>
             </details>
           </div>
         </div>
@@ -12359,6 +12360,7 @@ function migrarTurnos(c) {
 }
 function renderFechasList() {
   renderCal();
+  try { cvTurnosDiasPintar(); } catch (_) {}
   const el = document.getElementById('fechasList'); if (!el) return;
   const ordT = t => tgRango(t);
   const sorted = [...convTurnos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || ordT(a) - ordT(b) || String(a.horario || '').localeCompare(String(b.horario || '')));
@@ -12450,7 +12452,7 @@ function cvNormalizarTurnos() {
   });
 }
 function cvTurnosDesde(turnos) {
-  const vistos = new Set(); cvTurnosFilas = [];
+  const vistos = new Set(); cvTurnosFilas = []; cvTurnosNo = new Set();
   // Todos los turnos con nombre (la grilla), uno por nombre, con el cupo que más se repite.
   (turnos || []).filter(t => t.nombre).forEach(t => { const k = tgClave(t); if (vistos.has(k)) return; vistos.add(k); cvTurnosFilas.push({ nombre: t.nombre, horario: t.horario || '', cupo: Math.max(1, Number(t.cupo) || 1) }); });
   // Y los que todavía no tienen nombre, si hay días con varios (los viejos, uno por renglón).
@@ -12486,23 +12488,43 @@ function cvNotaHorario() {
   n.style.display = varios ? '' : 'none';
   n.textContent = varios ? 'Con varios turnos por día, a cada persona le llega el día y el horario de su turno cuando la asignás en «Turnos». Este horario queda para el mail general (opcional).' : '';
 }
+// 11-dic (Mercedes: «que en ese botón pueda decidir a qué días agregar el turno»): debajo del botón, los días del evento;
+// los apagados quedan como están (con sus turnos y su gente) y los turnos de la lista se cargan sólo en los prendidos.
+let cvTurnosNo = new Set();
+function cvTurnosDiasPintar() {
+  const el = document.getElementById('cvTurnosDias'), bt = document.getElementById('cvTurnosAplicar'); if (!el) return;
+  const dias = [...new Set(convTurnos.map(t => t.fecha).filter(Boolean))].sort();
+  [...cvTurnosNo].forEach(f => { if (!dias.includes(f)) cvTurnosNo.delete(f); });
+  const van = dias.filter(f => !cvTurnosNo.has(f)).length;
+  if (bt) bt.textContent = dias.length < 2 || van === dias.length ? 'Aplicar a todos los días' : 'Aplicar a ' + van + (van === 1 ? ' día' : ' días');
+  if (dias.length < 2) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = '';
+  el.innerHTML = '<div class="cv-ayuda" style="margin:0 0 6px">A qué días se aplican (tocá para sacar o poner; los que saques quedan como están) · <button type="button" class="tg-link" onclick="cvTurnosDiasTodos(' + (van === dias.length ? 'false' : 'true') + ')">' + (van === dias.length ? 'ninguno' : 'todos') + '</button></div>'
+    + '<div class="pu-dias">' + dias.map(f => '<button type="button" class="pu-dia' + (cvTurnosNo.has(f) ? '' : ' on') + '" onclick="cvTurnosDiaTocar(\'' + f + '\')">' + e(diaCorto(f)) + '</button>').join('') + '</div>';
+}
+function cvTurnosDiaTocar(f) { if (cvTurnosNo.has(f)) cvTurnosNo.delete(f); else cvTurnosNo.add(f); cvTurnosDiasPintar(); }
+function cvTurnosDiasTodos(si) { cvTurnosNo = si ? new Set() : new Set(convTurnos.map(t => t.fecha).filter(Boolean)); cvTurnosDiasPintar(); }
 function aplicarTurnosATodas() {
   const filas = cvTurnosFilas.map(f => ({ nombre: String(f.nombre || '').trim(), horario: String(f.horario || '').trim(), cupo: Math.max(1, parseInt(f.cupo, 10) || 1) })).filter(f => f.nombre || f.horario);
-  const fechasUnicas = [...new Set(convTurnos.map(t => t.fecha).filter(Boolean))].sort();
-  if (!fechasUnicas.length) { toast('Primero agregá las fechas'); return; }
+  const todasLasFechas = [...new Set(convTurnos.map(t => t.fecha).filter(Boolean))].sort();
+  if (!todasLasFechas.length) { toast('Primero agregá las fechas'); return; }
+  const fechasUnicas = todasLasFechas.filter(f => !cvTurnosNo.has(f));
+  if (!fechasUnicas.length) { toast('Elegí al menos un día para aplicar los turnos'); return; }
+  // Los turnos de los días que no se tocan: quedan tal cual.
+  const intactos = convTurnos.filter(t => cvTurnosNo.has(t.fecha));
   if (!filas.length) { toast('Completá al menos un turno: el horario y, si querés, un nombre'); return; }
   if (cvEsArena()) {
     // El Arena, como antes: un turno por renglón con su horario (sin grilla ni cupo).
-    convTurnos = [];
+    convTurnos = intactos.slice();
     fechasUnicas.forEach(f => filas.forEach(x => convTurnos.push({ id: uid(), fecha: f, horario: x.nombre && x.horario ? x.nombre + ': ' + x.horario : (x.horario || x.nombre) })));
-    renderFechasList(); toast(convTurnos.length + ' turnos generados (' + fechasUnicas.length + ' fechas × ' + filas.length + ')'); return;
+    renderFechasList(); toast((fechasUnicas.length * filas.length) + ' turnos generados (' + fechasUnicas.length + ' fechas × ' + filas.length + ')'); return;
   }
   // El nombre de cada fila (el de la grilla): el que se escribió o, si no, por la hora de entrada ("Turno tarde"); sin repetir.
   const usados = new Set();
   filas.forEach((x, i) => { const fr = franjaDeHorario(x.horario), base = x.nombre || (fr ? 'Turno ' + fr.toLowerCase() : 'Turno ' + (i + 1)); let n = base, k = 2; while (usados.has(hiNorm(n))) n = base + ' ' + k++; usados.add(hiNorm(n)); x.nombre = n; });
   // Se reusan los turnos que ya estaban (mismo día y mismo nombre, o el día del calendario sin turno): así no se pierde
   // la gente asignada ni la disponibilidad de cada uno.
-  const viejos = convTurnos.slice(), usadosId = new Set(), nuevos = [];
+  const viejos = convTurnos.filter(t => !cvTurnosNo.has(t.fecha)), usadosId = new Set(), nuevos = [];
   fechasUnicas.forEach(f => filas.forEach((x, i) => {
     let ant = viejos.find(t => t.fecha === f && t.nombre && hiNorm(t.nombre) === hiNorm(x.nombre) && !usadosId.has(t.id));
     // Los turnos viejos sin nombre ("TM: 07:00 a 16:00", uno por renglón): el del mismo horario; si ninguno coincide con
@@ -12518,7 +12540,7 @@ function aplicarTurnosATodas() {
   const quedanAfuera = viejos.filter(t => !usadosId.has(t.id));
   const conGente = editConvId ? quedanAfuera.filter(t => posts.some(p => p.convId === editConvId && (asignacionesDe(p)[t.id] || presentesDe(p)[t.id]))) : [];
   if (conGente.length && !confirm(conGente.length + ' turno' + (conGente.length === 1 ? '' : 's') + ' que ya no están en la lista tienen gente asignada: se sacan con su asignación. ¿Seguir?')) return;
-  convTurnos = nuevos;
+  convTurnos = intactos.concat(nuevos);
   renderFechasList();
   toast(nuevos.length + ' turnos (' + fechasUnicas.length + ' día' + (fechasUnicas.length === 1 ? '' : 's') + ' × ' + filas.length + '). Guardá y asigná a la gente en «Turnos»');
 }
