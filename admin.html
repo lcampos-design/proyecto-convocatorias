@@ -1551,6 +1551,7 @@ button.tg-dh.sd{color:#111827}
 .pos-chip.interes{background:transparent;border-style:dashed;color:var(--r-muted);font-weight:500}
 .pos-chip.probar{background:#fef3c7;border-color:#f59e0b;color:#92400e}
 .pos-chip.dijo-no{background:#fee2e2;border-color:#fca5a5;color:#991b1b}
+.pos-chip.en-otro{background:#FEF3C7;border-color:#FCD34D;color:#854F0B}
 tr.fila-dijo-no td{background:#FAFAFA}
 tr.fila-dijo-no .disp-nom{color:#71717A}
 /* 24-nov, orden: en la lista cada grupo (rótulo + sus chips) es una sola pieza que no se parte; los rótulos van
@@ -3101,6 +3102,7 @@ tr:hover td{background:#f9f9fb}
       <select class="filt" id="masSemF" title="El feedback, como en la nómina"></select>
       <select class="filt" id="masIntF" title="Lo que marcó al inscribirse"></select>
       <select class="filt" id="masOcuF" title="El puesto que ya ocupó"></select>
+      <select class="filt" id="masSacarF" title="Dejar afuera a los que ya ocuparon ese puesto (por ejemplo, buscando acomodadores, sacar a los supervisores)"></select>
       <select class="filt" id="masZonaF" title="La zona de su localidad"></select>
       <select class="filt" id="masShowsF" title="Cuántos shows hizo (cada fecha trabajada cuenta como un show)"><option value="">Shows: todos</option><option value="0">Ninguno todavía</option><option value="1-4">De 1 a 4</option><option value="5+">5 o más</option><option value="10+">10 o más</option><option value="20+">20 o más</option><option value="50+">50 o más</option></select>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" class="cb" id="masRecF"> Sólo recomendados (★)</label>
@@ -16542,7 +16544,7 @@ async function confirmPicker(estado) {
 function openMasiva() { const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return; document.getElementById('masAreaF').value = ''; document.getElementById('masStF').value = ''; document.getElementById('masNomF').value = '';
   // Los mismos filtros de la nómina (1-dic): las opciones salen de sus selects.
   const copiar = (de, a, primera) => { const s = document.getElementById(de), d = document.getElementById(a); if (!s || !d) return; d.innerHTML = s.innerHTML; if (primera) d.options[0].textContent = primera; d.value = ''; };
-  copiar('nomSemFilter', 'masSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'masOcuF', 'Ocupó: todos'); copiar('nomZonaFilter', 'masZonaF', 'Localidad: todas');
+  copiar('nomSemFilter', 'masSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'masOcuF', 'Ocupó: todos'); copiar('nomOcupoFilter', 'masSacarF', 'Sacar: a nadie'); { const sx = document.getElementById('masSacarF'); if (sx) [...sx.options].forEach(o => { if (o.value === '_nunca') o.remove(); else if (o.value) o.textContent = 'Sacar: ' + o.textContent.replace(/^Ocup[oó]:?\s*/i, ''); }); } copiar('nomZonaFilter', 'masZonaF', 'Localidad: todas');
   if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('masIntF', people.map(puestoDePersona), 'Le interesa: todos'); document.getElementById('masIntF').value = ''; }
   document.getElementById('masOrden').value = 'dispo'; document.getElementById('masTitulo').textContent = 'Agregar personas a ' + (p.nombre || 'el puesto');
   document.getElementById('masRecF').checked = false; document.getElementById('masShowsF').value = '';
@@ -16588,7 +16590,7 @@ function masivaFiltrados() {
   masParte = masParteFb(c); masFb = masIndiceFb(masParte); fbTituloColumna('masFbTh', masParte);
   const v = id => (document.getElementById(id) || {}).value || '';
   const shows = showsPorPersona(), showsF = v('masShowsF');
-  const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), posF = '', zonaF = v('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
+  const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), sacF = v('masSacarF'), posF = '', zonaF = v('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
   const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
   const probarAca = p => aProbarEnPuesto(p, puestoNom, (c || {}).area).length > 0;
   // El feedback como en la nómina: el semáforo de la ficha, si tiene o no, y el promedio 4 o más.
@@ -16602,6 +16604,7 @@ function masivaFiltrados() {
     if (fbDe) { const r = fbDe.get(x.id); if (semF === 'con' && !r) return false; if (semF === 'sin' && r) return false; if (semF === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
     if (intF && !puestosDeSol(puestoDePersona(x)).includes(intF)) return false;
     if (ocuF) { const oc = ocupadosVista(x).map(z => z.nombre); if (ocuF === '_nunca' ? oc.length : !oc.includes(ocuF)) return false; }
+    if (sacF && (ocupadosVista(x).some(z => z.nombre === sacF) || posicionesDe(x).includes(sacF))) return false;
     if (posF === '_sin' && posicionesDe(x).length) return false;
     if (posF && posF.startsWith('probar:')) { if (!aProbarDe(x).includes(posF.slice(7))) return false; }
     else if (posF && posF !== '_sin' && !posicionesDe(x).includes(posF)) return false;
@@ -16638,19 +16641,24 @@ function updateMasivaPreview(desdeBusca) {
   // Quien dijo que no a este evento (en otro puesto) va al final, marcado, y no entra en «Agregar a todos» (3-dic).
   const rech = rechazadosDeConv(currentConvId), dijoNo = new Map();
   match.forEach(x => { const r = rech(x); if (r) dijoNo.set(x.id, r); });
+  // Los que ya están en otro evento alguno de esos días van después de los libres, marcados con dónde están, y no entran
+  // en «Agregar a todos» (de a uno sí: se suman en los días que tienen libres).
+  const ocuEn = ocupadosEnFechas(fechasDePuesto(c, p), x => x.convId === currentConvId), enOtro = new Map();
+  match.forEach(x => { const l = ocuEn(x); if (l.length) enOtro.set(x.id, l); });
+  if (enOtro.size) match = match.filter(x => !enOtro.has(x.id)).concat(match.filter(x => enOtro.has(x.id)));
   if (dijoNo.size) match = match.filter(x => !dijoNo.has(x.id)).concat(match.filter(x => dijoNo.has(x.id)));
-  masUltimos = match.filter(x => !dijoNo.has(x.id));
+  masUltimos = match.filter(x => !dijoNo.has(x.id) && !enOtro.has(x.id));
   const sumables = masUltimos.length, conDispo = masUltimos.filter(x => dispoDe.get(x.id).length).length;
-  document.getElementById('masResumen').innerHTML = `<strong>${match.length.toLocaleString('es-AR')}</strong> persona${match.length === 1 ? '' : 's'}${masDispoLista ? ' · ' + conDispo + ' con dispo para este evento' : ' · viendo quién marcó dispo…'}${dijoNo.size ? ' · ' + dijoNo.size + (dijoNo.size === 1 ? ' dijo' : ' dijeron') + ' que no a este evento (al final)' : ''}`;
+  document.getElementById('masResumen').innerHTML = `<strong>${match.length.toLocaleString('es-AR')}</strong> persona${match.length === 1 ? '' : 's'}${masDispoLista ? ' · ' + conDispo + ' con dispo para este evento' : ' · viendo quién marcó dispo…'}${enOtro.size ? ' · ' + enOtro.size + (enOtro.size === 1 ? ' ya está' : ' ya están') + ' en otro evento esos días (al final)' : ''}${dijoNo.size ? ' · ' + dijoNo.size + (dijoNo.size === 1 ? ' dijo' : ' dijeron') + ' que no a este evento (al final)' : ''}`;
   document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos (o los back-ups) para sumar más.' : (sumables > libres ? 'Con «Agregar a todos» entran los primeros ' + libres + ' (los lugares que quedan). ' : '') + (lug.bk ? (lug.tit ? 'Quedan ' + lug.tit + ' del cupo y ' + lug.bk + ' de back-up: los que pasen el cupo entran como back-up.' : 'El cupo está completo: los que sumes entran como back-up (' + lug.bk + ' lugares).') : '');
   const bt = document.getElementById('masTodosBtn'); if (bt) { bt.textContent = 'Agregar a todos los que se ven (' + Math.min(sumables, libres) + ')'; bt.disabled = !sumables || !libres; }
   const tb = document.getElementById('masTbody'); if (!tb) return;
   const shM = showsPorPersona();
   tb.innerHTML = match.length ? match.slice(0, masLimite).map(x => {
     const d = dispoDe.get(x.id) || [], fb = fbCeldaHTML(x.id, masParte);
-    const no = dijoNo.get(x.id);
-    const chips = (no ? `<span class="pos-chip dijo-no" title="Ya respondió en este evento: no se la suma con «Agregar a todos»">${e(rechazoTxt(no))}</span>` : '') + (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + posicionesDe(x).map(z => `<span class="pos-chip">${e(z)}</span>`).join('');
-    return `<tr${no ? ' class="fila-dijo-no"' : ''}><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${e(x.cuit || '')} · <span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span></div></td>
+    const no = dijoNo.get(x.id), eo = enOtro.get(x.id);
+    const chips = (eo ? `<span class="pos-chip en-otro" title="Ya está en otro evento alguno de estos días: no se la suma con «Agregar a todos»">Ya está en: ${e(textoOcupado(eo))}</span>` : '') + (no ? `<span class="pos-chip dijo-no" title="Ya respondió en este evento: no se la suma con «Agregar a todos»">${e(rechazoTxt(no))}</span>` : '') + (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + posicionesDe(x).map(z => `<span class="pos-chip">${e(z)}</span>`).join('');
+    return `<tr${no || eo ? ' class="fila-dijo-no"' : ''}><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${e(x.cuit || '')} · <span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span></div></td>
       <td><div class="mas-fb">${fb}${tieneCv(x) ? ` <button class="cv-ojo" onclick="cvRapidaOrigen='disp';cvRapida('${x.id}')" title="Vista rápida del CV" aria-label="Ver el CV"><i class="ic ic-ojo"></i></button>` : ''}</div></td>
       <td style="font-size:12.5px">${!masDispoLista ? '<span class="lr-n">…</span>' : d.length ? '<b>Marcó dispo</b>: ' + d.map(f => e(tgDia(f))).join(' · ') : '<span class="lr-n">Sin dispo para este evento</span>'}</td>
       <td><button type="button" class="tg-asig" onclick="masSumarUno('${x.id}')"${libres ? '' : ' disabled style="opacity:.45;cursor:not-allowed" title="El puesto ya está completo"'}>Agregar</button></td></tr>`;
@@ -16705,7 +16713,7 @@ async function masSumarUno(id) {
   if (no && !confirm(per.nombre + ': ' + rechazoTxt(no).replace(/^Rechazado/, 'quedó rechazada').replace(/^Dijo/, 'dijo') + ' en este evento.\n\n¿Sumarla igual?')) return;
   await masSumar([per], false);
 }
-document.addEventListener('change', ev => { if (['masAreaF', 'masStF', 'masOrden', 'masSemF', 'masIntF', 'masOcuF', 'masZonaF', 'masShowsF', 'masRecF'].includes(ev.target.id)) updateMasivaPreview(); });
+document.addEventListener('change', ev => { if (['masAreaF', 'masStF', 'masOrden', 'masSemF', 'masIntF', 'masOcuF', 'masSacarF', 'masZonaF', 'masShowsF', 'masRecF'].includes(ev.target.id)) updateMasivaPreview(); });
 
 
 async function doMasiva() { await masSumar(masUltimos.length ? masUltimos : masivaFiltrados(), true); }
