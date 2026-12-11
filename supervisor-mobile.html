@@ -240,6 +240,9 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}body>
 .lista-resumen strong{color:var(--tinta);font-size:14px;font-weight:800}
 .lista-resumen .lr-p,.lista-resumen .lr-a,.lista-resumen .lr-s,.lista-resumen .lr-t,.lista-resumen .lr-ch,.lista-resumen .lr-c{box-shadow:none}.lista-resumen .lr-p{background:#1F6E43;color:#CFF5DC}.lista-resumen .lr-a{background:var(--grave);color:var(--grave-letra)}.lista-resumen .lr-s{background:var(--media);color:var(--media-letra)}
 .lista-resumen .lr-p strong,.lista-resumen .lr-a strong,.lista-resumen .lr-s strong{color:inherit}
+.lista-resumen .lr-m{cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.lista-resumen:has(.lr-p.on,.lr-a.on,.lr-s.on) .lr-m:not(.on){opacity:.45}
+.lista-resumen .lr-m.lr-p.on,.lista-resumen .lr-m.lr-a.on,.lista-resumen .lr-m.lr-s.on{box-shadow:0 0 0 2px var(--fondo),0 0 0 4px var(--tinta)}
 /* 6-dic (Mercedes): teléfono, hora del presente, llegadas tarde y el schedule de turnos. */
 .pl-tel{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .pl-tel a{font:600 11.5px var(--inc-fuente);color:var(--tinta);text-decoration:none;background:var(--tarjeta);border:1px solid var(--linea);border-radius:999px;padding:4px 10px}
@@ -2271,7 +2274,7 @@ function svCtDeFila(x, sl) {
 function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  svSoloTarde = false; svChFiltro = ''; svComs = null;
+  svSoloTarde = false; svChFiltro = ''; svMarcaFiltro = ''; svComs = null;
   const slots = slotsDe(c);
   if (!slots.length) { toast('Este evento no tiene fechas cargadas'); return; }
   // Arranca en el día de hoy; si no hay, en el próximo; si ya pasaron todos, en el último (o el que se abrió).
@@ -2431,6 +2434,10 @@ function svHoraHTML(x, sl, slot) {
 }
 var svSoloTarde = false;
 function svToggleTarde() { svSoloTarde = !svSoloTarde; renderLista(); }
+// Los contadores de la lista se tocan (11-dic, Thomas: «botones que sean interactivos», Externos y Arena): Presentes,
+// Ausentes o Sin marcar dejan sólo a esos; otra vez (o el primero, el total), vuelven todos.
+var svMarcaFiltro = '';
+function svFiltrarMarca(m) { svMarcaFiltro = svMarcaFiltro === m ? '' : m; renderLista(); }
 // En Externos, los feedbacks anteriores (el semáforo y los de otras fechas) sólo los ve el Corporativo; los encargados y
 // asistentes completan el del día y punto (Mercedes). El Arena, como siempre.
 // 8-dic (Mercedes: «entré desde el usuario corporativo externos y no veía los feedbacks… que accedan [el Corporativo] y
@@ -2594,7 +2601,7 @@ function renderLista() {
   const tardes = SV_APP_EXT && base.some(x => 'presentes_hora' in x) ? new Set(base.filter(x => marca(x) === 'presente' && svMinTarde(x, sl, listaSlotId) > 0)) : null;
   if (!tardes) svSoloTarde = false;
   document.getElementById('listaResumen').innerHTML =
-    `<span>${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-p">Presentes <strong>${pres}</strong></span><span class="lr-a">Ausentes <strong>${aus}</strong></span><span class="lr-s">Sin marcar <strong>${base.length - pres - aus}</strong></span>`
+    `<span class="lr-m${svMarcaFiltro ? '' : ' on'}" role="button" onclick="svFiltrarMarca('')" title="Ver a todos">${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-m lr-p${svMarcaFiltro === 'presente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('presente')" title="Ver sólo los presentes">Presentes <strong>${pres}</strong></span><span class="lr-m lr-a${svMarcaFiltro === 'ausente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('ausente')" title="Ver sólo los ausentes">Ausentes <strong>${aus}</strong></span><span class="lr-m lr-s${svMarcaFiltro === 'sin' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('sin')" title="Ver sólo los que falta marcar">Sin marcar <strong>${base.length - pres - aus}</strong></span>`
     + (tardes ? `<span class="lr-t${svSoloTarde ? ' on' : ''}" onclick="svToggleTarde()" title="Los que tienen el presente más de ${SV_TOLERANCIA} minutos después del inicio de su horario. Tocá para ver sólo a ellos">Tarde <strong>${tardes.size}</strong></span>` : '')
     + (SV_APP_EXT ? svChResumenHTML(base) : '')
     + (SV_APP_EXT && svComs !== null && sl ? (n => `<span class="lr-c" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">${n ? 'Comentarios <strong>' + n + '</strong>' : '+ Comentario del turno'}</span>`)(svComsDe(listaSlotId).length) : '');
@@ -2603,9 +2610,9 @@ function renderLista() {
   // cada palabra tiene que estar en el nombre, sin importar mayúsculas ni tildes.
   const bq = document.getElementById('listaBuscar'); bq.hidden = !SV_APP_EXT;
   const q = SV_APP_EXT ? incSinTildes(bq.value.trim()).split(/\s+/).filter(Boolean) : [];
-  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x));
+  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
   const body = document.getElementById('listaBody');
-  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
+  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svMarcaFiltro && base.length ? ({ presente: 'Ningún presente todavía', ausente: 'Ningún ausente', sin: 'No falta marcar a nadie' })[svMarcaFiltro] + (sector ? ' en esta área' : '') : svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
   // (acreditaciones para las de acreditaciones; los demás servicios para la de servicios).
   const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => svZona === 'servicios' ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;
