@@ -13085,6 +13085,7 @@ async function gmCargar(convId) {
     if (!r.error) filas = r.data || [];
   } catch (_) {}
   gm.convId = convId; gm.filas = filas; gm.cols = cols;
+  await bkAutoCargar(convId);
   gmPintar(); gmActualizar();
 }
 function gmPintar() { const m = document.getElementById('mGestionar'); if (m && m.style.display !== 'none' && currentPuestoId) renderGestList(); }
@@ -13140,6 +13141,7 @@ function gmAvisoHTML(myPosts) {
     if (venc.length && cand.length) h += fila('⏱ <b>' + venc.length + '</b> del cupo ' + (venc.length === 1 ? 'lleva' : 'llevan') + ' más de ' + sel + ' sin responder y hay <b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's'),
       '<button class="btn btn-primary btn-xs" onclick="gBackupsPorTiempo()" title="Los que no respondieron bajan a back-up y suben los back-ups (primero los que ya confirmaron); después se abre el mail de confirmación para los que subieron">Darles el lugar a los back-ups</button>');
     else if (cand.length) h += fila('<b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's') + (espera ? ' (' + espera + ' sin mail: ' + (espera === 1 ? 'espera' : 'esperan') + ' a que se libere un lugar)' : '') + ' · en este puesto se espera la respuesta ' + sel, '');
+    h += bkAutoFila(myPosts, cand, fila);
   }
   if (mal.length) h += fila('✕ <b>' + mal.length + '</b> con el mail rebotado o que no salió', '<button class="btn btn-sec btn-xs" onclick="gmVer(\'mal\')">Verlos</button>');
   if (nose.length && !gm.restringida) h += fila('<b>' + nose.length + '</b> de antes del registro de mails (9-dic): no se sabe si se les mandó',
@@ -13152,13 +13154,14 @@ function gEnviarSinMail() {
   gEnviarA(gPostsVista().filter(x => gSinMail(x) && !x.backup).map(x => x.id));
 }
 // Deja seleccionados a esos y abre el mail de confirmación (lo revisás y lo mandás vos).
-function gEnviarA(lista) {
-  const ids = new Set(lista); if (!ids.size) return; gCat = '';
+function gEnviarA(lista, preparar) {
+  const ids = new Set(lista); if (!ids.size) return; gCat = ''; gDiaSel = preparar ? '' : gDiaSel;
   document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = ''; document.getElementById('gMailFilter').value = '';
   renderGestList();
   document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
   checkGestBulk();
   openBulkMail();
+  if (preparar && bulkMailRecipients.length) { bmPreparar = true; bmPintarRecap(); }
 }
 // Anota un mail que salió (o que no salió) desde la lista del puesto. r: { postulacionId, personaId, email }.
 async function gmRegistrar(r, convId, tipo, resp, falla, cco) {
@@ -13831,6 +13834,88 @@ async function gBkHoras(v) {
   bkPuestos[currentPuestoId] = n; renderGestList();
   try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: { horas: bkHoras, puestos: bkPuestos }, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
   catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); }
+}
+// ── Back-ups en automático (11-dic, Mercedes: «tenemos un pedido de 50, los cargamos y cargamos otros 100 de back para
+// los que no confirmen, y que vaya en automático: resolvemos un súper embudo»). Se prende por puesto. El panel deja
+// guardado el mail de confirmación de cada back-up (backups_cola) y el servidor, cada 5 minutos (api/_lib/backups.js),
+// baja a los que no respondieron en el tiempo del puesto, sube back-ups y les manda ese mail. Sin backups-auto.sql
+// corrido, la fila no aparece y todo sigue a mano. ──
+let bkAuto = {}, bkCola = new Map(), bkAutoOk = false;
+async function bkAutoCargar(convId) {
+  try {
+    const [a, q] = await Promise.all([
+      sb.from('backups_auto').select('puesto_id,activo,avisar_baja,ultima_pasada,ultimo_resultado').eq('conv_id', convId),
+      sb.from('backups_cola').select('postulacion_id,enviado_at,error,preparado_at').eq('conv_id', convId).range(0, 4999)
+    ]);
+    if (a.error || q.error) { bkAutoOk = false; return; }
+    bkAuto = {}; (a.data || []).forEach(x => { bkAuto[x.puesto_id] = x; });
+    bkCola = new Map((q.data || []).map(x => [x.postulacion_id, x]));
+    bkAutoOk = true;
+  } catch (_) { bkAutoOk = false; }
+}
+// Los back-ups que todavía no respondieron ni recibieron el mail: son los que necesitan tenerlo guardado para subir solos.
+function bkEsperan(cand) { return cand.filter(x => x.confirmacion !== 'si' && gSinMail(x)); }
+function bkGuardado(x) { const q = bkCola.get(x.id); return !!q && !q.enviado_at; }
+function bkAutoFila(myPosts, cand, fila) {
+  if (!bkAutoOk || !currentPuestoId) return '';
+  const a = bkAuto[currentPuestoId], on = !!(a && a.activo);
+  if (!on && !cand.length) return '';
+  if (!on) return fila('Back-ups en automático: apagado', '<button class="btn btn-sec btn-xs" onclick="bkAutoPrender(true)" title="El sistema reemplaza solo a los que no responden a tiempo y les manda el mail a los back-ups que suben">Prender</button>');
+  const esperan = bkEsperan(cand), listos = esperan.filter(bkGuardado).length, faltan = esperan.length - listos;
+  const u = a.ultimo_resultado, movio = u && (u.subieron || u.bajaron) ? ' · último movimiento: subieron ' + (u.subieron || 0) + (u.bajaron ? ', bajaron ' + u.bajaron : '') : '';
+  const txt = 'Back-ups en automático: <b>prendido</b>'
+    + (esperan.length ? ' · mail guardado para <b>' + listos + '</b> de ' + esperan.length + (faltan ? ' (' + (faltan === 1 ? '1 sin el mail guardado: no sube solo' : faltan + ' sin el mail guardado: no suben solos') + ')' : '') : cand.length ? '' : ' · no hay back-ups cargados')
+    + (a.ultima_pasada ? ' · revisado ' + e(tgFechaHora(a.ultima_pasada)) : ' · todavía sin revisar') + movio;
+  return fila(txt, (faltan ? '<button class="btn btn-primary btn-xs" onclick="bkAutoPreparar(false)" title="Abre el mail de confirmación para revisarlo; en vez de salir ahora, queda guardado para cuando a cada uno le toque subir">Guardar el mail de ' + (faltan === 1 ? 'ese' : 'esos ' + faltan) + '</button>' : '')
+    + (listos ? '<button class="btn btn-sec btn-xs" onclick="bkAutoPreparar(true)" title="Si cambió algo del evento (horario, lugar, monto), vuelve a armar el mail guardado de todos">Rehacer el guardado</button>' : '')
+    + '<button class="btn btn-sec btn-xs" onclick="bkAutoPrender(false)">Apagar</button>');
+}
+async function bkAutoPrender(si) {
+  const c = convs.find(y => y.id === currentConvId), p = ((c && c.puestos) || []).find(y => y.id === currentPuestoId); if (!p) return;
+  if (si && !confirm('Back-ups en automático para «' + p.nombre + '».\n\nCada 5 minutos, de 8 a 22, el sistema mira este puesto:\n· si se liberó un lugar en el cupo, sube a un back-up;\n· si alguien del cupo lleva más de ' + bkTxt(bkHorasDe(p.id)) + ' sin responder el mail, lo baja a back-up, le avisa por mail que su lugar pasó a otra persona y sube a un back-up.\n\nAl back-up que sube le manda el mail de confirmación que dejes guardado (el paso siguiente). Suben primero los que ya confirmaron.\n\n¿Prender?')) return;
+  if (!si && !confirm('¿Apagar los back-ups en automático de «' + p.nombre + '»?\n\nLos mails guardados quedan; no se manda nada más solo.')) return;
+  try {
+    const r = await sb.from('backups_auto').upsert({ puesto_id: p.id, conv_id: c.id, activo: !!si, avisar_baja: true, activado_por: currentUserName || null, updated_at: new Date().toISOString() });
+    if (r && r.error) throw r.error;
+    bkAuto[p.id] = Object.assign({}, bkAuto[p.id] || {}, { puesto_id: p.id, activo: !!si, avisar_baja: true });
+  } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); return; }
+  renderGestList();
+  if (!si) { toast('Back-ups en automático: apagado'); return; }
+  const my = posts.filter(x => x.convId === c.id && x.puestoId === p.id), faltan = bkEsperan(gBkCandidatos(my)).filter(x => !bkGuardado(x));
+  if (faltan.length) { toast('Prendido. Ahora revisá el mail y dejalo guardado para los back-ups'); bkAutoPreparar(false); }
+  else toast('✓ Back-ups en automático: prendido');
+}
+// Abre el mail de confirmación de los back-ups para dejarlo guardado (no sale ahora).
+function bkAutoPreparar(todos) {
+  const c = convs.find(y => y.id === currentConvId); if (!c) return;
+  const my = posts.filter(x => x.convId === c.id && x.puestoId === currentPuestoId);
+  const l = bkEsperan(gBkCandidatos(my)).filter(x => todos || !bkGuardado(x));
+  if (!l.length) { toast('No hay back-ups a los que les falte el mail'); return; }
+  gEnviarA(l.map(x => x.id), true);
+}
+// El envío, cuando es para guardar: arma el mail de cada uno igual que el que sale a mano y lo deja en backups_cola.
+async function bmGuardarPreparados(subject, bodyTpl, que) {
+  if (que !== 'conf' || bmModo() === 'cco') { toast('Para los back-ups en automático va sólo la confirmación, de a un mail por persona'); return; }
+  const n = bulkMailRecipients.length;
+  if (!confirm('¿Dejar guardado este mail para ' + n + ' back-up' + (n === 1 ? '' : 's') + '?\n\nNo sale ahora: le llega a cada uno en el momento en que le toque subir al cupo.')) return;
+  const from = bmFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
+  const btn = document.getElementById('bmSendBtn'), prog = document.getElementById('bmProgress'); btn.disabled = true; prog.style.display = 'block';
+  const conv = convs.find(c => c.id === currentConvId), ccBm = ccLista(v('bmCc')), imgBm = imgAdjunta('bm'), ahora = new Date().toISOString(), filas = [];
+  try {
+    for (let i = 0; i < n; i++) {
+      const r = bulkMailRecipients[i]; prog.textContent = 'Guardando ' + (i + 1) + ' de ' + n + '...';
+      if (!r.postulacionId || !r.puestoId) continue;
+      const body = bmCuerpoDe(r, bodyTpl, conv);
+      filas.push({ postulacion_id: r.postulacionId, conv_id: currentConvId, puesto_id: r.puestoId, email: r.email, de: from, asunto: subject,
+        html: renderEmailHtml(body, from, bmFromArea, { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }), texto: body,
+        cc: ccBm.filter(x => x !== String(r.email || '').toLowerCase()), adjuntos: imgBm, preparado_por: currentUserName || null, preparado_at: ahora, enviado_at: null, error: null });
+    }
+    for (let i = 0; i < filas.length; i += 25) { const r = await sb.from('backups_cola').upsert(filas.slice(i, i + 25)); if (r && r.error) throw r.error; }
+    filas.forEach(f => bkCola.set(f.postulacion_id, { postulacion_id: f.postulacion_id, enviado_at: null, error: null, preparado_at: ahora }));
+  } catch (err) { btn.disabled = false; prog.style.display = 'none'; toast('No se pudo guardar: ' + ((err && err.message) || err)); return; }
+  btn.disabled = false; prog.style.display = 'none'; prog.textContent = '';
+  bmPreparar = false; closeM('mBulkMail'); gmPintar();
+  toast('✓ Mail guardado para ' + filas.length + ' back-up' + (filas.length === 1 ? '' : 's') + ': sale solo cuando les toque subir');
 }
 async function gBackupsPorTiempo() {
   const c = convs.find(y => y.id === currentConvId), p = ((c && c.puestos) || []).find(y => y.id === currentPuestoId); if (!p) return;
@@ -17331,7 +17416,10 @@ let bmSinEmailCtx = 0;
 function bmPintarRecap() {
   const el = document.getElementById('bmRecap'); if (!el) return;
   const sin = bmSinEmailCtx ? ` <span style="color:#9a3412">(${bmSinEmailCtx} sin email — se omiten)</span>` : '';
-  el.innerHTML = `Vas a enviar a <b>${bulkMailRecipients.length}</b> persona(s).${sin}` + (bmModo() === 'cco' ? '' : ' El texto <b>{nombre}</b> se reemplaza por el nombre de cada persona.');
+  el.innerHTML = bmPreparar
+    ? `Vas a dejar guardado el mail de confirmación de <b>${bulkMailRecipients.length}</b> back-up(s).${sin} No sale ahora: le llega a cada uno cuando le toque subir al cupo.`
+    : `Vas a enviar a <b>${bulkMailRecipients.length}</b> persona(s).${sin}` + (bmModo() === 'cco' ? '' : ' El texto <b>{nombre}</b> se reemplaza por el nombre de cada persona.');
+  const bt = document.getElementById('bmSendBtn'); if (bt) bt.textContent = bmPreparar ? 'Dejar guardado →' : 'Enviar a todos →';
 }
 
 function prepMailTemplate(area) {
@@ -17726,9 +17814,9 @@ function cuitDePost(post) {
 // ── ENVÍO MASIVO DE CONFIRMACIÓN (a los seleccionados) ──
 let bulkMailRecipients = [], bmFromArea = null, bmSinEmail = 0;
 
-let bmRecordatorio = false;
+let bmRecordatorio = false, bmPreparar = false;
 function openBulkMail(recordatorio) {
-  bmRecordatorio = recordatorio === true;
+  bmRecordatorio = recordatorio === true; bmPreparar = false; document.getElementById('bmSendBtn').textContent = 'Enviar a todos →';
   const ids = gSelIds();
   if (!ids.length) { toast('Seleccioná al menos una persona'); return; }
   bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = false;
@@ -17916,6 +18004,20 @@ function prepBulkTemplate(area) {
   document.getElementById('bmStep2').style.display = 'block';
 }
 
+// El texto del mail para una persona: su nombre, su puesto, su monto y (Externos) los datos de su puesto.
+function bmCuerpoDe(r, bodyTpl, conv) {
+  const puestoDeR = (conv?.puestos || []).find(x => x.id === r.puestoId);
+  let body = bodyTpl.replace(/\{nombre\}/g, r.nombre || '')
+    .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
+    .replace(/\{monto\}/g, montoMailDe(conv, r.puestoId) || v('bmFMonto'));
+  body = remuArreglar(body);
+  if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
+    const md = mailDatosPuesto(conv, r.puestoId, r.postulacionId ? posts.find(x => x.id === r.postulacionId) : null);
+    body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
+      .replace(/\{pago\}/g, md.pago).replace(/\{vianda\}/g, md.vianda).replace(/• \{vestimenta\}/g, vestimentaPuntos(md.vestimenta)).replace(/\{vestimenta\}/g, md.vestimenta);
+  }
+  return body;
+}
 async function sendBulkMail() {
   const subject = document.getElementById('bmSubject').value.trim();
   const bodyTpl = document.getElementById('bmBody').value.trim();
@@ -17927,6 +18029,7 @@ async function sendBulkMail() {
   const docsBm = que === 'conf' ? [] : titulosDe(anexosBm).map(x => '"' + x + '"');
   const queTxt = soloDoc ? (docsBm.length > 1 ? 'los documentos ' : 'el documento ') + listaY(docsBm)
     : (que === 'contrato' ? 'el contrato' : que === 'ambos' ? 'la confirmación y el contrato' : 'la confirmación') + (docsBm.length ? ' (junto con ' + listaY(docsBm) + ')' : '');
+  if (bmPreparar) { await bmGuardarPreparados(subject, bodyTpl, que); return; }
   if (bmModo() === 'cco') { await sendBulkMailCco(subject, bodyTpl); return; }
   if (!confirm(`¿Enviar ${queTxt} a ${bulkMailRecipients.length} persona(s)?`)) return;
   const from = bmFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
@@ -17970,16 +18073,7 @@ async function sendBulkMail() {
   for (let i = 0; i < bulkMailRecipients.length; i++) {
     const r = bulkMailRecipients[i];
     prog.textContent = `Enviando ${i + 1} de ${bulkMailRecipients.length}...`;
-    const puestoDeR = (conv?.puestos || []).find(x => x.id === r.puestoId);
-    let body = bodyTpl.replace(/\{nombre\}/g, r.nombre || '')
-      .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
-      .replace(/\{monto\}/g, montoMailDe(conv, r.puestoId) || v('bmFMonto'));
-    body = remuArreglar(body);
-    if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
-      const md = mailDatosPuesto(conv, r.puestoId, r.postulacionId ? posts.find(x => x.id === r.postulacionId) : null);
-      body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
-        .replace(/\{pago\}/g, md.pago).replace(/\{vianda\}/g, md.vianda).replace(/• \{vestimenta\}/g, vestimentaPuntos(md.vestimenta)).replace(/\{vestimenta\}/g, md.vestimenta);
-    }
+    let body = bmCuerpoDe(r, bodyTpl, conv);
     // Contrato al confirmar (22-nov, Externos): el contrato queda armado, pero no va en este mail; sale solo cuando
     // toca ✓ CONFIRMO (api/contrato-al-confirmar.js).
     const diferido = adjContrato && que === 'ambos' && alConfirmarDe(conv, r.puestoId);

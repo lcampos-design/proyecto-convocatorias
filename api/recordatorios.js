@@ -19,6 +19,7 @@ import crypto from 'crypto';
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
 import { armarMail as armarMailSBS } from './_lib/mail-sbs.js';
 import { esExterno } from './_lib/areas.js';
+import { pasadaBackups } from './_lib/backups.js';
 
 export const config = { maxDuration: 60 };
 
@@ -113,6 +114,13 @@ export default async function handler(req, res) {
   if (!servicio || !resend) return res.status(500).json({ error: 'Falta configurar en Vercel la clave de Supabase o la de Resend' });
   let cuerpo;
   try { cuerpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (_) { return res.status(400).json({ error: 'El pedido no es JSON' }); }
+
+  // Los back-ups en automático (11-dic): otra tarea, con la misma clave; va acá por el tope de 12 funciones de Vercel.
+  // El script la llama cada 5 minutos. { accion: 'backups', simular: true } dice qué haría, sin tocar ni mandar nada.
+  if (cuerpo.accion === 'backups') {
+    try { return res.status(200).json(await pasadaBackups({ servicio, resend, simular: cuerpo.simular === true })); }
+    catch (err) { return res.status(500).json({ ok: false, error: 'Falló la pasada de back-ups', detalle: String((err && err.message) || err).slice(0, 200) }); }
+  }
 
   // Uno de ejemplo, para ver cómo llega (datos inventados; el link no abre ningún contrato).
   if (cuerpo.prueba) {

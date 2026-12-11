@@ -82,7 +82,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '10-dic, el link del Drive de cada contrato firmado queda anotado en la plataforma';
+var VERSION = '11-dic, back-ups en automático: cada 5 minutos se le pide a la plataforma que revise los puestos que lo tienen prendido';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -186,6 +186,24 @@ function sincronizar() {
   try { socios_(clave); } catch (e) { Logger.log('Error con el informe para socios: ' + e); }
   // Los contratos firmados, al Drive de RR. HH.: cada 15 minutos.
   try { firmados_(clave, false); } catch (e) { Logger.log('Error con los contratos firmados: ' + e); }
+  // Los back-ups en automático (11-dic): en cada vuelta.
+  try { backups_(clave); } catch (e) { Logger.log('Error con los back-ups: ' + e); }
+}
+
+// ── Back-ups en automático (11-dic) ──
+// En los puestos que lo tienen prendido en el panel, la plataforma baja a los que no respondieron el mail en el tiempo
+// del puesto, sube back-ups y les manda el mail de confirmación que quedó guardado. Lo decide ella
+// (api/_lib/backups.js); acá sólo se le pide en cada vuelta. Sólo actúa de 8 a 22.
+function backups_(clave) {
+  var r = pedirRecordatorios_(clave, { accion: 'backups' });
+  if (!r || !r.ok) { Logger.log('Back-ups en automático → ' + JSON.stringify(r)); return; }
+  if (r.subieron || r.bajaron || r.problemas) Logger.log('Back-ups en automático → subieron ' + (r.subieron || 0) + ', bajaron ' + (r.bajaron || 0) + ', mails ' + (r.mails || 0) + ', avisos ' + (r.avisos || 0) + (r.problemas ? ', ' + r.problemas + ' con problema' : ''));
+}
+// Para mirar antes (no toca ni manda nada): qué haría ahora en cada puesto que lo tiene prendido.
+function probar_backups() {
+  var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  if (!clave) throw new Error('Falta la propiedad CLAVE.');
+  Logger.log(JSON.stringify(pedirRecordatorios_(clave, { accion: 'backups', simular: true }), null, 2));
 }
 
 function mandar_(p, clave) {
