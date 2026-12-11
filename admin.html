@@ -2478,6 +2478,7 @@ tr:hover td{background:#f9f9fb}
         <div class="acc-g">Para el día del evento</div>
         <button type="button" class="acc-it" onclick="cerrarDetMas();openTurnosWa()"><i class="ic ic-telefono"></i><span><b>Turnos para WhatsApp</b><span>El texto de cada fecha, con el horario y la gente, para pegar en el grupo interno</span></span></button>
         <button type="button" class="acc-it" onclick="cerrarDetMas();openPasarLista()"><i class="ic ic-tilde-circ"></i><span><b>Corregir presentes</b><span>La lista la pasan los supervisores desde su app: acá se corrige</span></span></button>
+        <button type="button" class="acc-it" id="btnUniformes" style="display:none" onclick="cerrarDetMas();openUniformes()"><i class="ic ic-lista"></i><span><b>Uniformes</b><span>Las prendas, cuáles lleva cada sector y, en este show, lo entregado y lo que falta devolver</span></span></button>
         <div class="acc-g">Después del evento</div>
         <button type="button" class="acc-it" onclick="cerrarDetMas();openImportAsistencia()"><i class="ic ic-subir"></i><span><b>Importar asistencia</b><span>Subir la planilla de presentes de un turno</span></span></button>
         <button type="button" class="acc-it" onclick="cerrarDetMas();bajarPlanillaFeedback()"><i class="ic ic-bajar"></i><span><b>Planilla de feedback</b><span>Bajarla con los convocados para puntuar a cada uno del 1 al 5</span></span></button>
@@ -3269,6 +3270,14 @@ tr:hover td{background:#f9f9fb}
 
 <!-- Modal: Conflictos de agenda / Buscar por CUIT -->
 <!-- Modal: los días de una persona en su puesto (8-dic, Mercedes) -->
+<!-- Modal: uniformes del Arena (11-dic) -->
+<div class="modal-bg" id="mUniformes" style="display:none" onclick="bgClose('mUniformes',event)">
+  <div class="modal" style="max-width:760px">
+    <div class="modal-title"><span>Uniformes</span><button class="mclose" onclick="closeM('mUniformes')">✕</button></div>
+    <div id="uniCuerpo"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mUniformes')">Cerrar</button><button class="btn btn-primary" onclick="uniGuardar()">Guardar</button></div>
+  </div>
+</div>
 <!-- Modal: copiar la base de otro show del Arena (11-dic) -->
 <div class="modal-bg" id="mBaseCopiar" style="display:none" onclick="bgClose('mBaseCopiar',event)">
   <div class="modal" style="max-width:600px">
@@ -4851,12 +4860,14 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, diasNo: p.dias_no || '', dias: p.dias || '', backup: !!p.backup };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, diasNo: p.dias_no || '', dias: p.dias || '', backup: !!p.backup, uniforme: (p.uniforme && typeof p.uniforme === 'object') ? p.uniforme : {} };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
   // Los días de cada persona en el puesto (8-dic): la columna está si la trae alguna postulación (dias-por-persona.sql).
   postsConDias = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'dias');
+  postsConUniforme = !!(postData || []).length && Object.prototype.hasOwnProperty.call(postData[0], 'uniforme');
+  { const u = (cfgData || []).find(c => c.key === 'uniformes'); uniCfg = u && u.value && typeof u.value === 'object' ? u.value : null; }
   // Back-ups (10-dic): las columnas están si las traen las postulaciones y los puestos (back-ups.sql).
   conBackups = (!(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'backup')) && (!(pData || []).length || Object.prototype.hasOwnProperty.call(pData[0], 'backups'));
   feedbacks = fbData || [];
@@ -12560,6 +12571,56 @@ async function baseCopiar() {
     toast('✓ Base copiada de ' + o.nombre + ': ' + newPosts.length + ' persona' + (newPosts.length === 1 ? '' : 's') + (sinLugar ? ' (' + sinLugar + ' sin lugar en su sector)' : ''));
   } catch (err) { postsDeshacer(newPosts, err); }
   baseCopiando = false;
+}
+
+// ── UNIFORMES DEL ARENA (11-dic, Thomas: «al momento del presentismo, como con los chalecos… ícono de buzo, remera,
+// pantalón, para facilitar a los supervisores el control, mismo poner el talle»; «sólo del Arena; devuelven todos al
+// finalizar el show; cada sector tiene determinado uniforme») ──
+// El catálogo va en config «uniformes»: { prendas: [{ id, nombre, stock }], sectores: { "platea baja": [ids] } }. Qué lleva
+// cada sector va por el nombre del sector, así vale para todos los shows. Lo entregado lo marca el supervisor en su app
+// (uniformes-arena.sql) y queda en la postulación, por fecha: { "2026-12-17": { buzos_staff: { t: "M", d: false } } }.
+const UNI_DEF = [['Buzos staff', 83], ['Buzos Rabbane', 9], ['Pantalones', 154], ['Remeras staff', 117], ['Remeras VIP', 37], ['Remeras cargas', 4], ['Camperas Movistar', 71], ['Camperas Puma', 4], ['Sacos VIP', 23], ['Pantalón VIP', 22], ['Remera casino', 7], ['Campera casino', 6], ['Monos casino', 9]];
+const uniId = n => incSinTildes(n).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+let uniCfg = null, uniEd = null, postsConUniforme = false;
+function uniCfgDe() {
+  const u = uniCfg && Array.isArray(uniCfg.prendas) ? uniCfg : { prendas: UNI_DEF.map(([n, s]) => ({ id: uniId(n), nombre: n, stock: s })), sectores: {} };
+  return { prendas: u.prendas.map(p => ({ id: String(p.id || ''), nombre: String(p.nombre || ''), stock: Number(p.stock) || 0 })), sectores: Object.assign({}, u.sectores && typeof u.sectores === 'object' ? u.sectores : {}) };
+}
+function openUniformes() { uniEd = uniCfgDe(); uniPintar(); showM('mUniformes'); }
+function uniDePost(x, f) { const u = (x.uniforme || {})[f]; return u && typeof u === 'object' ? u : {}; }
+function uniPintar() {
+  const c = convs.find(x => x.id === currentConvId), cu = document.getElementById('uniCuerpo'); if (!c || !uniEd) return;
+  const tit = t => '<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;margin:16px 0 8px">' + t + '</div>';
+  const inp = 'padding:7px 9px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13px';
+  const prendas = uniEd.prendas.map((p, i) => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><input type="text" value="${e(p.nombre)}" maxlength="40" placeholder="Nombre de la prenda" onchange="uniEd.prendas[${i}].nombre=this.value.trim();uniPintar()" style="${inp};flex:1"><input type="number" min="0" value="${p.stock}" title="Stock total" onchange="uniEd.prendas[${i}].stock=Math.max(0,parseInt(this.value)||0)" style="${inp};width:90px"><button class="btn btn-danger btn-xs" onclick="uniSacar(${i})" title="Sacar esta prenda">✕</button></div>`).join('');
+  const conNombre = uniEd.prendas.filter(p => p.nombre);
+  const sectores = (c.puestos || []).map(p => { const k = baseNorm(p.nombre), sel = new Set(uniEd.sectores[k] || []);
+    return `<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #f1f1f1"><b style="font-size:13px;min-width:130px;padding-top:6px">${eN(p.nombre)}</b><div class="pu-dias" style="flex:1">${conNombre.map(q => `<button type="button" class="pu-dia${sel.has(q.id) ? ' on' : ''}" onclick="uniTocar('${e(k).replace(/'/g, '')}','${q.id}')">${e(q.nombre)}</button>`).join('')}</div></div>`; }).join('');
+  // En este show: por fecha y prenda, lo entregado, lo devuelto y quién todavía no devolvió.
+  const nombreDe = id => (uniEd.prendas.find(q => q.id === id) || {}).nombre || id;
+  const cPosts = posts.filter(x => x.convId === c.id && x.estado !== 'rechazado');
+  const show = convFechasArr(c).slice().sort().map(f => {
+    const m = new Map();
+    cPosts.forEach(x => Object.entries(uniDePost(x, f)).forEach(([id, v]) => { const g = m.get(id) || { ent: 0, dev: 0, faltan: [] }; g.ent++; if (v && v.d) g.dev++; else g.faltan.push(nombrePropio(x.nombre || '') + (v && v.t ? ' (' + v.t + ')' : '')); m.set(id, g); }));
+    if (!m.size) return '';
+    return '<div style="font-size:13px;font-weight:600;margin:8px 0 4px">' + e(diaCorto(f)) + '</div>' + [...m.entries()].map(([id, g]) => '<div style="font-size:12.5px;padding:3px 0;color:#27272a">' + e(nombreDe(id)) + ': ' + g.ent + ' entregad' + (g.ent === 1 ? 'a' : 'as') + ' · ' + g.dev + ' devuelt' + (g.dev === 1 ? 'a' : 'as') + (g.faltan.length ? ' · <span style="color:#991b1b">faltan ' + g.faltan.length + ': ' + e(g.faltan.join(', ')) + '</span>' : ' · <span style="color:#166534">todo devuelto</span>') + '</div>').join('');
+  }).join('');
+  cu.innerHTML = (postsConUniforme ? '' : '<div class="tg-aviso" style="margin-bottom:10px">Para que los supervisores marquen la entrega y la devolución en su app falta correr <b>uniformes-arena.sql</b> en Supabase. Las prendas y los sectores ya se pueden dejar cargados.</div>')
+    + tit('Las prendas y el stock') + prendas + '<button class="btn btn-sec btn-xs" onclick="uniAgregar()">+ Agregar prenda</button>'
+    + tit('Qué lleva cada sector (vale para todos los shows)') + (sectores || '<div class="empty">Este show todavía no tiene sectores.</div>')
+    + tit('En este show') + (show || '<div style="font-size:12.5px;color:#6b7280">Todavía no se entregó nada.</div>');
+}
+function uniAgregar() { uniEd.prendas.push({ id: 'p_' + Date.now().toString(36), nombre: '', stock: 0 }); uniPintar(); }
+function uniSacar(i) { const p = uniEd.prendas[i]; if (!p) return; if (p.nombre && !confirm('¿Sacar «' + p.nombre + '» de la lista de prendas?')) return; uniEd.prendas.splice(i, 1); Object.keys(uniEd.sectores).forEach(k => { uniEd.sectores[k] = (uniEd.sectores[k] || []).filter(id => id !== p.id); }); uniPintar(); }
+function uniTocar(k, id) { const s = new Set(uniEd.sectores[k] || []); if (s.has(id)) s.delete(id); else s.add(id); uniEd.sectores[k] = [...s]; uniPintar(); }
+async function uniGuardar() {
+  if (!uniEd) return;
+  const prendas = uniEd.prendas.filter(p => p.nombre && /^[a-z0-9_]{1,40}$/.test(p.id)), ids = new Set(prendas.map(p => p.id)), sectores = {};
+  Object.entries(uniEd.sectores).forEach(([k, l]) => { const v = (l || []).filter(id => ids.has(id)); if (v.length) sectores[k] = v; });
+  const valor = { prendas, sectores };
+  try { const r = await sb.from('config').upsert({ key: 'uniformes', value: valor, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
+  catch (err) { alert('No se pudo guardar: ' + ((err && err.message) || 'probá de nuevo')); return; }
+  uniCfg = valor; closeM('mUniformes'); toast('✓ Uniformes guardados');
 }
 
 // ── FECHAS MÚLTIPLES ──
@@ -20944,7 +21005,7 @@ function renderPartes() {
   { const dos = !!c && conPartes(c), ver = (id, si) => { const b = document.getElementById(id); if (b) b.style.display = si ? '' : 'none'; };
     if (dos && detParteConv !== c.id) { detParteConv = c.id; detParte = parteInicial(c); }
     ver('btnEditConv', !dos); ver('btnEditAcr', dos && detParte === 'acreditaciones'); ver('btnEditServ', dos && detParte === 'servicios'); ver('btnDatosEvento', dos);
-    const conMontos = !!c && !esGeneral(c) && normArea(c.area) !== 'movistar_arena'; ver('btnMontos', conMontos); ver('btnAppDatos', conMontos); ver('btnPlantillaMail', conMontos);
+    const conMontos = !!c && !esGeneral(c) && normArea(c.area) !== 'movistar_arena'; ver('btnMontos', conMontos); ver('btnAppDatos', conMontos); ver('btnPlantillaMail', conMontos); ver('btnUniformes', baseEsArena(c));
     { const t = document.getElementById('accLiqTxt'); if (t) t.textContent = dos && detParte === 'servicios' ? 'Los días con presente por lo que cobra cada puesto, con las horas extra y los ajustes; se baja en Excel o se manda a Liquidaciones' : 'Lo que cobra cada persona según los contratos que salieron, con el CBU; se baja en Excel'; }
     if (conMontos) { const pr = montosProblemas(c, dos ? detParte : null), b = document.getElementById('btnMontos'); ver('btnMontosDot', pr.length); if (b) b.title = pr.length ? 'Para revisar: ' + pr.join(' · ') : 'Lo que cobra cada puesto y cada turno: así sale en el mail y en el contrato'; } }
   if (!c || !conPartes(c)) { box.innerHTML = ''; return; }

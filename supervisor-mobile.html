@@ -326,6 +326,14 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}body>
 .pl-ch.on{background:#FFF1CC;color:#F07F13;--franja:#FFE45C;box-shadow:inset 0 0 0 2px #F07F13}
 .pl-ch.on::after{content:'✓';position:absolute;right:-3px;top:-4px;width:17px;height:17px;border-radius:50%;background:#1F6E43;color:#fff;font:700 11px/17px var(--inc-fuente);text-align:center}
 .lista-resumen .lr-ch{cursor:pointer;border:1px solid var(--linea);display:inline-flex;align-items:center;gap:5px;color:var(--tinta);--franja:var(--tarjeta)}.lista-resumen .lr-ch svg{width:17px;height:17px;color:#F07F13;--franja:#FFE45C}
+.pl-un{position:relative;display:inline-flex;align-items:center;justify-content:center;width:46px;padding:0!important;color:#B8B8B8}.pl-un svg{width:26px;height:26px;display:block}
+.pl-un.on{color:var(--tinta);box-shadow:inset 0 0 0 2px var(--tinta)}.pl-un.dev{color:#1F6E43;box-shadow:inset 0 0 0 2px #1F6E43}
+.pl-un b{position:absolute;right:-3px;top:-4px;min-width:17px;height:17px;border-radius:9px;background:var(--tinta);color:var(--fondo);font:700 10px/17px var(--inc-fuente);text-align:center;padding:0 3px}.pl-un.dev b{background:#1F6E43;color:#fff}
+.un-fila{padding:12px 0;border-bottom:1px solid var(--linea)}.un-nom{font:600 15px var(--inc-fuente);color:var(--tinta);margin-bottom:8px}
+.un-talles,.un-acc{display:flex;gap:6px;flex-wrap:wrap}.un-acc{margin-top:8px}
+.un-t{min-width:44px;min-height:40px;border-radius:10px;border:1.5px solid var(--linea);background:transparent;color:var(--tinta);font:600 13px var(--inc-fuente);cursor:pointer}.un-t.on{background:var(--tinta);color:var(--fondo);border-color:var(--tinta)}
+.un-b{flex:1;min-height:44px;border-radius:10px;border:1.5px solid var(--linea);background:transparent;color:var(--tinta);font:600 14px var(--inc-fuente);cursor:pointer}.un-b.on{background:var(--tinta);color:var(--fondo);border-color:var(--tinta)}.un-b.dv.on{background:#1F6E43;border-color:#1F6E43;color:#fff}.un-b:disabled{opacity:.4}
+#unCuerpo{max-height:56vh;overflow-y:auto}
 .lista-resumen .lr-ch.on{background:var(--tinta);color:var(--fondo)}.lista-resumen .lr-ch.on strong{color:inherit}
 .pl-acts{display:flex;gap:4px;flex-shrink:0;margin-left:auto}
 #listaBody .pl-btn{padding:0 11px}
@@ -814,6 +822,18 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <div class="el-fila el-otro"><span>Otro</span><input type="text" class="el-in" id="elOtro" placeholder="Escribilo: handy, credencial…" maxlength="120" aria-label="Otro elemento"></div>
     <button class="fb-send" id="elGuardar" onclick="svGuardarElementos(false)">Guardar</button>
     <button type="button" class="com-borrar el-sacar" id="elSacar" onclick="svGuardarElementos(true)" hidden>Sacar todo</button>
+  </div>
+</div>
+
+<!-- Uniformes del Arena (11-dic): talle, entrega y devolución de cada prenda -->
+<div class="fb-sheet hidden" id="unSheet">
+  <div class="fb-overlay" onclick="svUniCerrar()"></div>
+  <div class="fb-card">
+    <div class="fb-handle"></div>
+    <div class="fb-title" id="unNombre">Persona</div>
+    <div class="fb-sub" id="unSub">Uniforme</div>
+    <div id="unCuerpo"></div>
+    <button class="fb-send" onclick="svUniCerrar()">Listo</button>
   </div>
 </div>
 
@@ -2275,7 +2295,7 @@ function svCtDeFila(x, sl) {
 function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  svSoloTarde = false; svChFiltro = ''; svMarcaFiltro = ''; svComs = null; listaTodos = true;
+  svSoloTarde = false; svChFiltro = ''; svMarcaFiltro = ''; svComs = null; listaTodos = true; svUni = null; svUniFiltro = '';
   const slots = slotsDe(c);
   if (!slots.length) { toast('Este evento no tiene fechas cargadas'); return; }
   // Arranca en el día de hoy; si no hay, en el próximo; si ya pasaron todos, en el último (o el que se abrió).
@@ -2296,6 +2316,7 @@ async function openLista() {
   svParte = svParteInicial(c); svFijarDia(c); svLlenarSectores(c);
   renderLista();
   if (SV_APP_EXT) { svListaCtErr = {}; await Promise.all([svCargarCtLista(), svCargarComs()]); renderLista(); }
+  else { await svUniCargar(); if (svUni) renderLista(); }
 }
 function cerrarLista() { if (SV_APP_EXT) openExt(currentConvId); else openConv(currentConvId); }
 function elegirTurno(id) { listaSlotId = id; listaTodos = false; renderLista(); }
@@ -2588,6 +2609,103 @@ async function svBorrarCom(id) {
   if (error || !data || !data.ok) { toast((data && data.error) || 'No se pudo borrar'); return; }
   svComs = (svComs || []).filter(k => k.id !== id); svPintarComs(); renderLista();
 }
+// ── UNIFORMES DEL ARENA (11-dic, Thomas: «al momento del presentismo, como con los chalecos… ícono de buzo, remera,
+// pantalón, para facilitar a los supervisores el control, mismo poner el talle»; «sólo del Arena; devuelven todos al
+// finalizar el show; cada sector tiene determinado uniforme») ──
+// Las prendas y cuáles lleva cada sector se arman en el panel (config «uniformes»). Acá, un botón por persona: abre sus
+// prendas para marcar el talle, la entrega y la devolución. Con uniformes-arena.sql; sin el SQL o sin catálogo, no aparece.
+const SV_UNI_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.5 3 3 6l2 4 2-1v11h10V9l2 1 2-4-5.500-3a3.500 3.500 0 0 1-7 0Z"/></svg>';
+const SV_TALLES = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+let svUni = null, svUniPost = null, svUniSlot = null, svUniFiltro = '', svUniEnCurso = false;
+const svUniNorm = s => incSinTildes(String(s || '').trim()).split(' ').filter(Boolean).join(' ');
+async function svUniCargar() {
+  svUni = null; if (SV_APP_EXT) return;
+  try {
+    const { data, error } = await sb.rpc('sup_uniformes', { p_conv_id: currentConvId });
+    if (error || !data || !data.ok) return;
+    const cat = data.catalogo || {}; if (!Array.isArray(cat.prendas) || !cat.prendas.length) return;
+    svUni = { prendas: cat.prendas, sectores: (cat.sectores && typeof cat.sectores === 'object') ? cat.sectores : {}, posts: data.posts || {} };
+  } catch (_) {}
+}
+function svUniPrendas(x) { if (!svUni) return []; const ids = svUni.sectores[svUniNorm(x.puesto)] || []; return svUni.prendas.filter(p => ids.includes(p.id)); }
+function svUniDatos(x) { return (svUni && svUni.posts[x.post_id]) || {}; }
+function svUniDe(x, slot) { const u = (svUniDatos(x).uniforme || {})[slot]; return u && typeof u === 'object' ? u : {}; }
+function svUniTalle(x, id, slot) { const v = svUniDe(x, slot)[id]; return (v && v.t) || (svUniDatos(x).talles || {})[id] || ''; }
+function svUniCuenta(x, slot) { const ps = svUniPrendas(x), u = svUniDe(x, slot); return { tot: ps.length, ent: ps.filter(p => u[p.id]).length, dev: ps.filter(p => u[p.id] && u[p.id].d).length }; }
+function svUniBtn(x) {
+  if (!svUni || !listaSlotId) return '';
+  const k = svUniCuenta(x, listaSlotId); if (!k.tot) return '';
+  const todoDev = k.ent > 0 && k.dev === k.ent;
+  const t = !k.ent ? 'Uniforme: sin entregar' : todoDev ? 'Uniforme devuelto' : 'Uniforme entregado: ' + k.ent + ' de ' + k.tot + (k.dev ? ' · devolvió ' + k.dev : '');
+  return '<button type="button" class="pl-btn pl-un' + (todoDev ? ' dev' : k.ent ? ' on' : '') + '" onclick="svUniAbrir(\'' + esc(x.post_id) + '\')" title="' + esc(t) + '" aria-label="' + esc(t) + '">' + SV_UNI_SVG + (k.ent ? '<b>' + (todoDev ? '✓' : k.ent) + '</b>' : '') + '</button>';
+}
+// El contador de arriba: va pasando por todos → a los que les falta entregar → los que todavía no devolvieron.
+function svUniFiltrar() { svUniFiltro = svUniFiltro === '' ? 'sin' : svUniFiltro === 'sin' ? 'dev' : ''; renderLista(); }
+function svUniPasa(x) {
+  if (!svUniFiltro || !svUni) return true;
+  const k = svUniCuenta(x, listaSlotId); if (!k.tot) return false;
+  return svUniFiltro === 'sin' ? k.ent < k.tot : k.ent > k.dev;
+}
+function svUniResumenHTML(base) {
+  if (!svUni) { svUniFiltro = ''; return ''; }
+  const l = base.map(x => svUniCuenta(x, listaSlotId)).filter(k => k.tot); if (!l.length) { svUniFiltro = ''; return ''; }
+  const completos = l.filter(k => k.ent === k.tot).length, faltaDev = l.filter(k => k.ent > k.dev).length;
+  const txt = svUniFiltro === 'sin' ? 'Sin uniforme <strong>' + (l.length - completos) + '</strong>' : svUniFiltro === 'dev' ? 'Falta devolver <strong>' + faltaDev + '</strong>' : 'Uniformes <strong>' + completos + ' de ' + l.length + '</strong>' + (faltaDev ? ' · falta devolver <strong>' + faltaDev + '</strong>' : '');
+  return '<span class="lr-ch lr-un' + (svUniFiltro ? ' on' : '') + '" onclick="svUniFiltrar()" title="Uniformes entregados en esta fecha. Tocá para ver a los que les falta, a los que todavía no devolvieron, o a todos">' + txt + '</span>';
+}
+function svUniAbrir(postId) {
+  const x = lista.find(p => p.post_id === postId); if (!x || !svUni || !listaSlotId) return;
+  svUniPost = postId; svUniSlot = listaSlotId;
+  document.getElementById('unNombre').textContent = x.nombre;
+  document.getElementById('unSub').textContent = 'Uniforme · ' + (x.puesto || '') + ' · ' + svDiaCorto(String(svUniSlot).slice(0, 10));
+  svUniPintar();
+  document.getElementById('unSheet').classList.remove('hidden');
+}
+function svUniCerrar() { document.getElementById('unSheet').classList.add('hidden'); svUniPost = null; }
+function svUniPintar() {
+  const x = lista.find(p => p.post_id === svUniPost); if (!x) return;
+  const ps = svUniPrendas(x), u = svUniDe(x, svUniSlot), k = svUniCuenta(x, svUniSlot);
+  document.getElementById('unCuerpo').innerHTML =
+    '<div class="un-acc"><button type="button" class="un-b" onclick="svUniTodo(\'e\')"' + (k.ent === k.tot ? ' disabled' : '') + '>Entregar todo</button><button type="button" class="un-b dv" onclick="svUniTodo(\'d\')"' + (!k.ent || k.dev === k.ent ? ' disabled' : '') + '>Devolvió todo</button></div>'
+    + ps.map(p => { const v = u[p.id], t = svUniTalle(x, p.id, svUniSlot);
+      return '<div class="un-fila"><div class="un-nom">' + esc(p.nombre) + '</div>'
+        + '<div class="un-talles">' + SV_TALLES.map(s => '<button type="button" class="un-t' + (t === s ? ' on' : '') + '" onclick="svUniMarcar(\'' + p.id + '\',\'t\',\'' + s + '\')">' + s + '</button>').join('') + '</div>'
+        + '<div class="un-acc"><button type="button" class="un-b' + (v ? ' on' : '') + '" onclick="svUniMarcar(\'' + p.id + '\',\'e\')">' + (v ? '✓ Entregada' : 'Entregar') + '</button>'
+        + '<button type="button" class="un-b dv' + (v && v.d ? ' on' : '') + '" onclick="svUniMarcar(\'' + p.id + '\',\'d\')"' + (v ? '' : ' disabled') + '>' + (v && v.d ? '✓ Devuelta' : 'Devolvió') + '</button></div></div>'; }).join('');
+}
+// Guarda una prenda: el talle (t), la entrega (e) o la devolución (d). El talle solo, sin entregar, queda elegido para cuando se entregue.
+async function svUniGuardar(x, id, talle, ent, dev) {
+  const { data, error } = await sb.rpc('sup_uniforme', { p_post_id: x.post_id, p_conv_id: currentConvId, p_slot_id: svUniSlot, p_prenda: id, p_talle: talle || '', p_entregada: ent, p_devuelta: dev });
+  if (error || !data || !data.ok) { toast((data && data.error) || 'No se pudo guardar'); return false; }
+  const d = svUni.posts[x.post_id] || (svUni.posts[x.post_id] = {});
+  d.uniforme = data.uniforme || {}; d.talles = Object.assign({}, d.talles || {}, data.talles || {});
+  return true;
+}
+async function svUniMarcar(id, que, val) {
+  const x = lista.find(p => p.post_id === svUniPost); if (!x || svUniEnCurso) return;
+  const v = svUniDe(x, svUniSlot)[id]; let talle = svUniTalle(x, id, svUniSlot), ent = !!v, dev = !!(v && v.d);
+  if (que === 't') {
+    talle = talle === val ? '' : val;
+    const d = svUni.posts[x.post_id] || (svUni.posts[x.post_id] = {}); d.talles = Object.assign({}, d.talles || {}, { [id]: talle });
+    if (!ent) { svUniPintar(); return; }
+  } else if (que === 'e') { ent = !ent; if (!ent) dev = false; }
+  else if (que === 'd') { if (!ent) return; dev = !dev; }
+  svUniEnCurso = true; const ok = await svUniGuardar(x, id, talle, ent, dev); svUniEnCurso = false;
+  svUniPintar(); renderLista();
+  if (ok && que !== 't') toast(que === 'e' ? (ent ? 'Entregada' : 'Sin entregar') : (dev ? 'Devuelta' : 'Sin devolver'));
+}
+async function svUniTodo(que) {
+  const x = lista.find(p => p.post_id === svUniPost); if (!x || svUniEnCurso) return;
+  svUniEnCurso = true;
+  for (const p of svUniPrendas(x)) {
+    const v = svUniDe(x, svUniSlot)[p.id];
+    if (que === 'e' && !v) { if (!await svUniGuardar(x, p.id, svUniTalle(x, p.id, svUniSlot), true, false)) break; }
+    if (que === 'd' && v && !v.d) { if (!await svUniGuardar(x, p.id, v.t || '', true, true)) break; }
+  }
+  svUniEnCurso = false; svUniPintar(); renderLista();
+  toast(que === 'e' ? 'Uniforme entregado' : 'Uniforme devuelto');
+}
+
 // La línea de abajo de cada persona: los elementos (con el presente) y sus comentarios del turno.
 function svExtraHTML(x, m) {
   const partes = [];
@@ -2623,14 +2741,14 @@ function renderLista() {
   document.getElementById('listaResumen').innerHTML =
     `<span class="lr-m${svMarcaFiltro ? '' : ' on'}" role="button" onclick="svFiltrarMarca('')" title="Ver a todos">${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-m lr-p${svMarcaFiltro === 'presente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('presente')" title="Ver sólo los presentes">Presentes <strong>${pres}</strong></span><span class="lr-m lr-a${svMarcaFiltro === 'ausente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('ausente')" title="Ver sólo los ausentes">Ausentes <strong>${aus}</strong></span><span class="lr-m lr-s${svMarcaFiltro === 'sin' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('sin')" title="Ver sólo los que falta marcar">Sin marcar <strong>${base.length - pres - aus}</strong></span>`
     + (tardes ? `<span class="lr-t${svSoloTarde ? ' on' : ''}" onclick="svToggleTarde()" title="Los que tienen el presente más de ${SV_TOLERANCIA} minutos después del inicio de su horario. Tocá para ver sólo a ellos">Tarde <strong>${tardes.size}</strong></span>` : '')
-    + (SV_APP_EXT ? svChResumenHTML(base) : '')
+    + (SV_APP_EXT ? svChResumenHTML(base) : svUniResumenHTML(base))
     + (SV_APP_EXT && svComs !== null && sl && !todos ?(n => `<span class="lr-c" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">${n ? 'Comentarios <strong>' + n + '</strong>' : '+ Comentario del turno'}</span>`)(svComsDe(listaSlotId).length) : '');
   const sector = document.getElementById('listaSector').value;
   // El buscador (5-dic, Mercedes: «un buscador para escribir y buscar a alguien por nombre o apellido»): sólo en Externos;
   // cada palabra tiene que estar en el nombre, sin importar mayúsculas ni tildes.
   const bq = document.getElementById('listaBuscar'); bq.hidden = !SV_APP_EXT;
   const q = SV_APP_EXT ? incSinTildes(bq.value.trim()).split(/\s+/).filter(Boolean) : [];
-  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
+  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && svUniPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
   const body = document.getElementById('listaBody');
   if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svMarcaFiltro && base.length ? ({ presente: 'Ningún presente todavía', ausente: 'Ningún ausente', sin: 'No falta marcar a nadie' })[svMarcaFiltro] + (sector ? ' en esta área' : '') : svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
@@ -2657,7 +2775,7 @@ function renderLista() {
         ${agrupado ? (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : '<div class="person-meta">sin aprobar</div>') : '<div class="person-meta">' + esc(x.puesto || 'Sin sector') + (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : ' · sin aprobar') + '</div>'}
       </div>
       <div class="pl-acts">
-        ${SV_APP_EXT ? svChalecoBtn(x) : ''}<button class="pl-btn pl-p${m === 'presente' ? ' on' : ''}" onclick="marcar('${x.post_id}','presente')">Presente</button>
+        ${SV_APP_EXT ? svChalecoBtn(x) : svUniBtn(x)}<button class="pl-btn pl-p${m === 'presente' ? ' on' : ''}" onclick="marcar('${x.post_id}','presente')">Presente</button>
         <button class="pl-btn pl-a${m === 'ausente' ? ' on' : ''}" onclick="marcar('${x.post_id}','ausente')">Ausente</button>
       </div>
     </div>`;
