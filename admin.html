@@ -6674,6 +6674,7 @@ async function savePerson() {
   if (editPersonId) { const i = people.findIndex(x => x.id === editPersonId); if (i >= 0) people[i] = { ...people[i], ...d }; pIdxLista = null; }
   else people.push(d);
   nomRefresh(); closeM('mPerson');
+  try { const db = document.getElementById('dispBody'); if (db && db.offsetParent !== null && dispRows.length) renderDispBody(); } catch (_) {}
   try { await sbUpsert('personas', d); toast(editPersonId ? 'Actualizada' : 'Persona agregada'); } catch (_) {}
   if (cambioBanco) await guardarBancoPersona(cambioBanco);
 }
@@ -21075,7 +21076,10 @@ function renderDispBody() {
         + dispOcupoHTML(per)
         // 24-nov: si está "a probar" en algún rol, que se vea al elegir el equipo.
         + (aProbarDe(per).length ? `<span class="pos-chip probar" title="Marcada en su ficha para probarla en ese rol">A probar: ${e(aProbarDe(per).join(', '))}</span>` : '')
-      : `<span class="disp-fuera">${sol ? 'se inscribió, no está en la nómina' : 'no está en la nómina'}</span>`;
+      : sol ? '<span class="disp-fuera">se inscribió, no está en la nómina</span>'
+      // 11-dic (Mercedes: «es gente que no aparece en la plataforma… no tenemos email ni perfil»): llenó la disponibilidad con un
+      // CUIL que no está en la nómina ni inscripto; de ella hay sólo el nombre y el CUIL. Se le puede crear la ficha desde acá.
+      : `<span class="disp-fuera" title="Llenó la disponibilidad con un CUIL que no está en la nómina ni entre los inscriptos: de ella sólo hay el nombre y el CUIL">no está en la plataforma: sin mail ni teléfono</span><button class="fb-obs" data-n="${e(r.nombre || '')}" data-c="${e(r.cuit || '')}" onclick="dispCrearFicha(this.dataset.n, this.dataset.c)" title="Abre «Agregar persona» con su nombre y su CUIL, para cargarle el mail y el teléfono; después se la puede elegir">Crear su ficha</button>`;
     // Si ya está en la convocatoria (en qué puesto y cómo va); si no, el cuadradito para elegirla.
     const cn = docNucleo(r.cuit), enConv = dispEnConvocatoria(per);
     const dijoNo = postDijoNo(enConv), elegible = (per || sol) && (!enConv || dijoNo);
@@ -21165,6 +21169,13 @@ async function dispSumarAlPuesto() {
 }
 // La ficha de alguien de la nómina: la de siempre (CV, datos y feedback) o, si
 // no tiene nada de eso cargado, la de editar.
+function dispCrearFicha(nombre, cuit) {
+  const c = convs.find(x => x.id === currentConvId);
+  openAddPerson();
+  document.getElementById('pNombre').value = nombre || ''; document.getElementById('pCuit').value = cuit || '';
+  document.getElementById('pArea').value = c && normArea(c.area) === 'espana' ? 'espana' : c && /^movistar/.test(normArea(c.area)) ? 'movistar_arena' : 'externos';
+  setTimeout(() => document.getElementById('pEmail').focus(), 80);
+}
 function dispVerPersona(id) {
   const p = people.find(x => x.id === id); if (!p) return;
   if (p.cv || solicitudDe(p) || cuantosFb(id)) viewCv(id); else openEditPerson(id);
