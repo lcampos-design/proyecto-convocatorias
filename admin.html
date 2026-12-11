@@ -5024,6 +5024,22 @@ async function sbInsert(table, data) {
   if (error) { setSaveStatus('error'); await avisarError('Error al guardar: ', error); console.error(table, error); throw error; }
   setSaveStatus('ok');
 }
+// Las postulaciones nuevas, de a tandas y TODAS con las mismas columnas. 11-dic (Mercedes: «sumo gente a un puesto desde
+// Disponibilidad, queda bien guardado y se ve en la tarjeta… al recargar desaparecieron y los back-ups volvieron a 0»):
+// cuando una parte entraba en el cupo y otra quedaba de back-up, sólo las de back-up llevaban la columna «backup»; con
+// filas de columnas distintas la base rechaza la tanda entera (las que no la traían iban como vacío, y esa columna no
+// acepta vacío), y no se guardaba nadie. Lo mismo con «dias» cuando sólo algunas tenían sus días.
+async function sbInsertPosts(newPosts) {
+  const filas = newPosts.map(x => Object.assign({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null },
+    postsConDias ? { dias: x.dias || null } : {}, conBackups ? { backup: !!x.backup } : {}));
+  for (let i = 0; i < filas.length; i += 200) await sbInsert('postulaciones', filas.slice(i, i + 200));
+}
+// No se guardó: se sacan de la pantalla y se avisa bien fuerte (un cartel, no el aviso de abajo que se va solo).
+function postsDeshacer(newPosts, err) {
+  const ids = new Set(newPosts.map(x => x.id)); posts = posts.filter(x => !ids.has(x.id));
+  [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
+  alert('No se pudo guardar: las ' + newPosts.length + ' personas NO quedaron sumadas.\n\n' + ((err && (err.message || err.details)) || 'La base no aceptó el pedido.') + '\n\nProbá de nuevo; si vuelve a pasar, avisá con una captura de este cartel.');
+}
 async function sbUpdate(table, id, data) {
   setSaveStatus('saving');
   const { error } = await sb.from(table).update(data).eq('id', id);
@@ -16831,10 +16847,10 @@ async function confirmPicker(estado) {
   const newPosts = []; pickerSel.forEach(pid => { const pers = people.find(x => x.id === pid); if (pers) { const np = { id: uid(), convId: currentConvId, puestoId: currentPuestoId, personaId: pid, nombre: pers.nombre, estado: estado || 'pendiente', notas: '', dias: (diasDe.get(pid) || []).join(','), backup: newPosts.length >= lug.tit }; posts.push(np); newPosts.push(np); } });
   renderGestList(); renderPuestos(); renderDetStats(); closeM('mPicker');
   try {
-    await sbInsert('postulaciones', newPosts.map(x => Object.assign({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null }, x.dias ? { dias: x.dias } : {}, x.backup ? { backup: true } : {})));
+    await sbInsertPosts(newPosts);
     { const nb = newPosts.filter(x => x.backup).length, nd = newPosts.filter(x => x.dias).length; toast(`✓ ${newPosts.length} personas agregadas` + (nb ? ' (' + nb + ' como back-up)' : '') + (nd ? ' (' + nd + ' sólo en sus días libres)' : '')); }
     checkCupoLleno(currentConvId, currentPuestoId);
-  } catch (_) {}
+  } catch (err) { postsDeshacer(newPosts, err); }
 }
 
 // ── MASIVA ──
@@ -16998,11 +17014,11 @@ async function masSumar(match, masivo) {
   [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
   try { if (masivo) closeM('mMasiva'); else updateMasivaPreview(); } catch (_) {}
   try {
-    await sbInsert('postulaciones', newPosts.map(x => Object.assign({ id: x.id, conv_id: x.convId, puesto_id: x.puestoId, persona_id: x.personaId, nombre: x.nombre, estado: x.estado, notas: null }, x.dias ? { dias: x.dias } : {}, x.backup ? { backup: true } : {})));
+    await sbInsertPosts(newPosts);
     const conSusDias = newPosts.filter(x => x.dias).length, comoBk = newPosts.filter(x => x.backup).length;
     toast((masivo ? `✓ ${newPosts.length} personas sumadas a ${p.nombre}` : '✓ ' + (newPosts[0] ? newPosts[0].nombre : '') + ' sumada a ' + p.nombre) + (conSusDias ? (masivo ? ' (' + conSusDias + ' sólo en sus días libres)' : ', sólo en sus días libres') : '') + (comoBk ? (masivo ? ' (' + comoBk + ' como back-up)' : ', como back-up') : ''));
     checkCupoLleno(currentConvId, currentPuestoId);
-  } catch (_) {}
+  } catch (err) { postsDeshacer(newPosts, err); }
 }
 async function masSumarUno(id) {
   const per = people.find(x => x.id === id); if (!per) return;
