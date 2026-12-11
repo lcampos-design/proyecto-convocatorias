@@ -4877,7 +4877,7 @@ async function loadAll() {
   dispoEnvios = (deCfg && deCfg.value && typeof deCfg.value === 'object' && !Array.isArray(deCfg.value)) ? deCfg.value : {};
   const drCfg = (cfgData || []).find(c => c.key === 'dispo_reparto');
   if (drCfg && drCfg.value && typeof drCfg.value === 'object' && !Array.isArray(drCfg.value)) dispoReparto = { roles: drCfg.value.roles && typeof drCfg.value.roles === 'object' ? drCfg.value.roles : {}, nunca: drCfg.value.nunca || 'ambas' };
-  { const bkCfg = (cfgData || []).find(c => c.key === 'backups_horas'); if (bkCfg && bkCfg.value && Number(bkCfg.value.horas) > 0) bkHoras = Number(bkCfg.value.horas); }
+  { const bkCfg = (cfgData || []).find(c => c.key === 'backups_horas'); if (bkCfg && bkCfg.value && Number(bkCfg.value.horas) > 0) bkHoras = Number(bkCfg.value.horas); if (bkCfg && bkCfg.value && bkCfg.value.puestos && typeof bkCfg.value.puestos === 'object') bkPuestos = bkCfg.value.puestos; }
   const waCfg = (cfgData || []).find(c => c.key === 'wa_mensaje');
   waMensaje = (waCfg && waCfg.value && typeof waCfg.value.texto === 'string') ? waCfg.value.texto : '';
   const dfCfg = (cfgData || []).find(c => c.key === 'dispo_fijos');
@@ -13122,7 +13122,8 @@ function gmPasaFiltro(x, f) {
 function gmVer(f) { document.getElementById('gMailFilter').value = f; renderGestList(); }
 // El aviso de arriba de la lista: quién no tiene el mail, quién no respondió y a quién no le llegó.
 function gmAvisoHTML(myPosts) {
-  const sinMail = myPosts.filter(gSinMail), faltan = myPosts.filter(gFaltaResp), mal = myPosts.filter(gMailMal), nose = myPosts.filter(x => x.estado !== 'rechazado' && gmEstadoDe(x).k === 'nose');
+  // 11-dic (Mercedes: «los back-up, si se completó el cupo, que queden pendientes y no les mande nada»).
+  const sinMail = myPosts.filter(x => gSinMail(x) && !x.backup), faltan = myPosts.filter(x => gFaltaResp(x) && !(x.backup && gSinMail(x))), mal = myPosts.filter(gMailMal), nose = myPosts.filter(x => x.estado !== 'rechazado' && gmEstadoDe(x).k === 'nose');
   const fila = (txt, botones) => '<div class="gm-fila"><span class="g-faltan-t">' + txt + '</span>' + botones + '</div>';
   let h = '';
   if (sinMail.length) h += fila('✉ <b>' + sinMail.length + '</b> todavía sin el mail de confirmación',
@@ -13133,9 +13134,12 @@ function gmAvisoHTML(myPosts) {
   // 11-dic (Mercedes: «que no los mande sólo cuando rechazaron, sino también si pasaron X tiempo que no tenemos respuesta»).
   if (conBackups) {
     const venc = gVencidos(myPosts), cand = gBkCandidatos(myPosts);
-    if (venc.length && cand.length) h += fila('⏱ <b>' + venc.length + '</b> del cupo ' + (venc.length === 1 ? 'lleva' : 'llevan') + ' más de <select class="filt" style="font-size:12px;padding:2px 6px" onchange="gBkHoras(this.value)" title="Cuántas horas se espera la respuesta antes de darle el lugar a un back-up (vale para todos los puestos)">'
-      + BK_TIEMPOS.map(n => '<option value="' + n + '"' + (n === bkHoras ? ' selected' : '') + '>' + bkTxt(n) + '</option>').join('') + '</select> sin responder y hay <b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's'),
-      '<button class="btn btn-primary btn-xs" onclick="gBackupsPorTiempo()" title="Los que no respondieron bajan a back-up (siguen en la lista) y suben al cupo los back-ups, primero los que ya confirmaron">Darles el lugar a los back-ups</button>');
+    const hs = bkHorasDe(currentPuestoId), espera = cand.filter(gSinMail).length;
+    const sel = '<select class="filt" style="font-size:12px;padding:2px 6px" onchange="gBkHoras(this.value)" title="Cuánto se espera la respuesta en este puesto antes de darle el lugar a un back-up">'
+      + BK_TIEMPOS.map(n => '<option value="' + n + '"' + (n === hs ? ' selected' : '') + '>' + bkTxt(n) + '</option>').join('') + '</select>';
+    if (venc.length && cand.length) h += fila('⏱ <b>' + venc.length + '</b> del cupo ' + (venc.length === 1 ? 'lleva' : 'llevan') + ' más de ' + sel + ' sin responder y hay <b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's'),
+      '<button class="btn btn-primary btn-xs" onclick="gBackupsPorTiempo()" title="Los que no respondieron bajan a back-up y suben los back-ups (primero los que ya confirmaron); después se abre el mail de confirmación para los que subieron">Darles el lugar a los back-ups</button>');
+    else if (cand.length) h += fila('<b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's') + (espera ? ' (' + espera + ' sin mail: ' + (espera === 1 ? 'espera' : 'esperan') + ' a que se libere un lugar)' : '') + ' · en este puesto se espera la respuesta ' + sel, '');
   }
   if (mal.length) h += fila('✕ <b>' + mal.length + '</b> con el mail rebotado o que no salió', '<button class="btn btn-sec btn-xs" onclick="gmVer(\'mal\')">Verlos</button>');
   if (nose.length && !gm.restringida) h += fila('<b>' + nose.length + '</b> de antes del registro de mails (9-dic): no se sabe si se les mandó',
@@ -13145,7 +13149,11 @@ function gmAvisoHTML(myPosts) {
 // Enviarles el mail a los que todavía no lo tienen: los deja seleccionados y abre el envío.
 function gEnviarSinMail() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  const ids = new Set(gPostsVista().filter(gSinMail).map(x => x.id)); if (!ids.size) return; gCat = '';
+  gEnviarA(gPostsVista().filter(x => gSinMail(x) && !x.backup).map(x => x.id));
+}
+// Deja seleccionados a esos y abre el mail de confirmación (lo revisás y lo mandás vos).
+function gEnviarA(lista) {
+  const ids = new Set(lista); if (!ids.size) return; gCat = '';
   document.getElementById('gSrch').value = ''; document.getElementById('gStFilter').value = ''; document.getElementById('gOutFilter').value = ''; document.getElementById('gMailFilter').value = '';
   renderGestList();
   document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
@@ -13804,19 +13812,24 @@ async function gBackupCambiar(id) {
 let bkHoras = 24;
 const BK_TIEMPOS = [0.25, 0.5, 1, 2, 3, 6, 12, 24, 48, 72];
 const bkTxt = h => h < 1 ? Math.round(h * 60) + ' min' : h + ' h';
+// 11-dic (Mercedes: «turno 1, que entra a las 11, que me confirmen en 15 minutos, y los que entran a la tarde, una hora»):
+// cada puesto con su tiempo (config.backups_horas.puestos); el que no tiene, el general.
+let bkPuestos = {};
+function bkHorasDe(pid) { const v = Number(bkPuestos[pid]); return v > 0 ? v : bkHoras; }
 function gHorasSinResponder(x) {
   const ts = gmDe(x.id).filter(f => gmClave(f.estado) !== 'fallo').map(f => Date.parse(f.fecha)).filter(n => !isNaN(n));
   return ts.length ? (Date.now() - Math.min(...ts)) / 36e5 : null;
 }
-function gVencidos(l) { return l.filter(x => !x.backup && gFaltaResp(x) && (gHorasSinResponder(x) ?? -1) >= bkHoras).sort((a, b) => gHorasSinResponder(b) - gHorasSinResponder(a)); }
+function gVencidos(l) { return l.filter(x => !x.backup && gFaltaResp(x) && (gHorasSinResponder(x) ?? -1) >= bkHorasDe(x.puestoId)).sort((a, b) => gHorasSinResponder(b) - gHorasSinResponder(a)); }
 function gBkCandidatos(l) {
   return l.filter(x => x.backup && x.estado !== 'rechazado' && x.confirmacion !== 'no')
     .sort((a, b) => (b.confirmacion === 'si' ? 1 : 0) - (a.confirmacion === 'si' ? 1 : 0) || String(a.creado || '').localeCompare(String(b.creado || '')));
 }
 async function gBkHoras(v) {
   const n = Number(v); if (!(n > 0)) return;
-  bkHoras = n; renderGestList();
-  try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: { horas: n }, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
+  if (!currentPuestoId) return;
+  bkPuestos[currentPuestoId] = n; renderGestList();
+  try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: { horas: bkHoras, puestos: bkPuestos }, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
   catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); }
 }
 async function gBackupsPorTiempo() {
@@ -13825,7 +13838,7 @@ async function gBackupsPorTiempo() {
   const n = Math.min(gVencidos(my).length, gBkCandidatos(my).length); if (!n) return;
   const bajan = gVencidos(my).slice(0, n), suben = gBkCandidatos(my).slice(0, n);
   const nombres = l => l.slice(0, 8).map(x => nombrePropio(x.nombre || '')).join(', ') + (l.length > 8 ? ' y ' + (l.length - 8) + ' más' : '');
-  if (!confirm('Más de ' + bkTxt(bkHoras) + ' sin responder el mail.\n\nBajan a back-up (siguen en la lista; si confirman, quedan de reserva):\n' + nombres(bajan) + '\n\nSuben al cupo (primero los que ya confirmaron):\n' + nombres(suben) + '\n\n¿Seguir? (Después te pregunto si les avisamos por mail a los que bajan.)')) return;
+  if (!confirm('Más de ' + bkTxt(bkHorasDe(p.id)) + ' sin responder el mail.\n\nBajan a back-up (siguen en la lista; si confirman, quedan de reserva):\n' + nombres(bajan) + '\n\nSuben al cupo (primero los que ya confirmaron):\n' + nombres(suben) + '\n\n¿Seguir? (Después te pregunto si les avisamos por mail a los que bajan.)')) return;
   try {
     await sbUpdateIn('postulaciones', bajan.map(x => x.id), { backup: true });
     bajan.forEach(x => { x.backup = true; });
@@ -13840,8 +13853,9 @@ async function gBackupsPorTiempo() {
     toast((ok ? '✓ Aviso enviado a ' + ok : '') + (ok && mal ? ' · ' : '') + (mal ? mal + ' sin mail o no salió: avisales por teléfono' : ''));
     try { renderGestList(); } catch (_) {}
   }
-  const sinMail = suben.filter(gSinMail).length;
-  toast('✓ ' + n + (n === 1 ? ' back-up subió' : ' back-ups subieron') + ' al cupo' + (sinMail ? '. A ' + sinMail + ' todavía no se le' + (sinMail === 1 ? '' : 's') + ' mandó el mail: está el botón arriba de la lista' : ''));
+  const sinMail = suben.filter(gSinMail);
+  toast('✓ ' + n + (n === 1 ? ' back-up subió' : ' back-ups subieron') + ' al cupo' + (sinMail.length ? ': revisá y mandales el mail de confirmación' : ''));
+  if (sinMail.length) gEnviarA(sinMail.map(x => x.id));
 }
 // Los lugares que se liberaron en el cupo, para los back-ups: primero los que confirmaron, después por orden de llegada.
 async function gBackupsSubir() {
@@ -13853,7 +13867,9 @@ async function gBackupsSubir() {
   if (!confirm('¿Pasar a titular' + (cand.length === 1 ? '' : 'es') + ' a ' + cand.map(x => nombrePropio(x.nombre || '')).join(', ') + '?\n\nVan primero los que ya confirmaron.')) return;
   cand.forEach(x => { x.backup = false; });
   [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
-  try { await sbUpdateIn('postulaciones', cand.map(x => x.id), { backup: false }); toast('✓ ' + cand.length + (cand.length === 1 ? ' pasó a titular' : ' pasaron a titulares')); checkCupoLleno(c.id, p.id); } catch (_) {}
+  try { await sbUpdateIn('postulaciones', cand.map(x => x.id), { backup: false }); toast('✓ ' + cand.length + (cand.length === 1 ? ' pasó a titular' : ' pasaron a titulares')); checkCupoLleno(c.id, p.id); } catch (_) { return; }
+  // Los que subieron y todavía no tenían el mail: se abre para mandárselo.
+  const sinMail = cand.filter(gSinMail); if (sinMail.length) gEnviarA(sinMail.map(x => x.id));
 }
 let asignacionesEnBase = true, tgConvId = null, tgDispo = [], tgDispoGen = [], tgPorDoc = new Map(), tgSolPorDoc = new Map(), tgSlotElegido = null, tgBusca = '';
 let tgVista = 'turnos', tgJornada = '', tgAviso = null, tgReloj = null, tgErrores = {}, tgSaliendo = {}, tgLiqPara = '', tgEnviada = '';
