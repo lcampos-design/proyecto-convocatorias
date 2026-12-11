@@ -12590,11 +12590,13 @@ function openMontos() {
   if (esFijo(c.area)) { const mf = montosFijoDeArea(c) || {};
     h += '<div class="mt-sec">Por horas · ' + e(areaLargo(c.area)) + ' (todos los meses)</div>'
       + fila('f', 'h6', '6 hs.', 'Lunes a sábado', montoTexto(mf.h6 || '')) + fila('f', 'h8', '8 hs.', 'Domingos', montoTexto(mf.h8 || '')); }
-  if (ps.length) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
+  // En un servicio fijo quedan sólo los dos de arriba (11-dic, Thomas: «habría que sacar estos entonces»).
+  const soloHoras = esFijo(c.area);
+  if (ps.length && !soloHoras) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
     const n = gente(p.id), tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id), cubierto = tp.length && tp.every(x => tgMonto(x.monto) > 0);
     return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : '') + (esPagoPeriodo(p.id) ? ' · por el total del período' : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
   }).join('');
-  if (ts.length) h += '<div class="mt-sec">Turnos de la grilla</div>' + ts.map(r => fila('t', r.clave, r.nombre, r.turnos.length + (r.turnos.length === 1 ? ' día' : ' días') + (r.horario ? ' · ' + r.horario : '') + (r.turnos.some(x => x.pago === 'periodo') ? ' · por el total del período' : ''), r.monto,
+  if (ts.length && !soloHoras) h += '<div class="mt-sec">Turnos de la grilla</div>' + ts.map(r => fila('t', r.clave, r.nombre, r.turnos.length + (r.turnos.length === 1 ? ' día' : ' días') + (r.horario ? ' · ' + r.horario : '') + (r.turnos.some(x => x.pago === 'periodo') ? ' · por el total del período' : ''), r.monto,
     ' data-puesto="' + e(r.puestoId || '') + '"' + (r.distinto ? ' data-distinto="1"' : ''))).join('');
   document.getElementById('mtCuerpo').innerHTML = h || '<span class="cv-ayuda">' + (parte ? 'No hay puestos de ' + PARTES[parte] + ' todavía.' : 'No hay puestos todavía.') + '</span>';
   mtAvisos();
@@ -12615,7 +12617,7 @@ function mtAvisos() {
     let txt = '', mal = false;
     if (n > 0 && n < MT_BAJO) { txt = '¿' + montoTexto(el.value) + '? Es menos de $1.000: revisá que esté bien escrito (por ejemplo, $75.000).'; mal = true; }
     else if (!String(el.value).trim()) {
-      if (f.dataset.tipo === 'f') txt = valF('h6') > 0 || valF('h8') > 0 ? 'Falta este: cargá los dos.' : 'Con los dos cargados, salen los contratos de cada presente: no hace falta completar lo de abajo.';
+      if (f.dataset.tipo === 'f') { txt = 'Sin monto: el contrato de ' + (f.dataset.id === 'h8' ? 'los domingos' : 'lunes a sábado') + ' no sale.'; mal = true; }
       else if (f.dataset.distinto) txt = 'Cada día tiene el suyo (se ven en Turnos). Si escribís uno, vale para todos los días.';
       else if (respaldo) txt = respaldo + '.';
       else { txt = 'Sin monto: el contrato no sale.'; mal = true; }
