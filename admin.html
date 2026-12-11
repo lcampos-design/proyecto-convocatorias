@@ -2503,7 +2503,7 @@ tr:hover td{background:#f9f9fb}
     </div>
     <div class="cal-fijo" id="calFijoSec" style="display:none"></div>
     <div class="puestos-sec">
-      <div id="detPartes"></div><div class="puestos-sec-title"><span id="puestosSecTit">Puestos y cupos</span><span class="base-btns"><button class="btn btn-sec btn-sm" id="btnBaseVer" style="display:none" onclick="baseAlternar()" title="La base del show: cada sector con su gente y, por fecha, quién está convocado, quién confirmó y quién dijo que no">Ver la base</button><button class="btn btn-sec btn-sm" id="btnBaseCopiar" style="display:none" onclick="baseCopiarAbrir()" title="Trae los sectores, los cupos y la gente de otro show del Arena, para no armar la base de cero">Copiar la base de otro show</button><button class="btn btn-primary btn-sm" onclick="openAddPuesto()">+ Agregar puesto</button></span></div>
+      <div id="detPartes"></div><div class="puestos-sec-title"><span id="puestosSecTit">Puestos y cupos</span><span class="base-btns"><button class="btn btn-sec btn-sm" id="btnBaseVer" style="display:none" onclick="baseAlternar()" title="La base del show: cada sector con su gente y, por fecha, quién está convocado, quién confirmó y quién dijo que no">Ver la base</button><button class="btn btn-sec btn-sm" id="btnBaseCopiar" style="display:none" onclick="baseCopiarAbrir()" title="Trae los sectores, los cupos y la gente de otro show del Arena, para no armar la base de cero">Copiar la base de otro show</button><button class="btn btn-sec btn-sm" id="btnPedido" style="display:none" onclick="pedAbrir()" title="Lee el PDF del pedido que manda el Arena y arma las posiciones con sus cupos y los back-ups">Importar pedido</button><button class="btn btn-primary btn-sm" onclick="openAddPuesto()">+ Agregar puesto</button></span></div>
       <div id="puestosContainer"></div>
     </div>
   </div>
@@ -3300,6 +3300,16 @@ tr:hover td{background:#f9f9fb}
     <select id="bcOrigen" onchange="baseCopiarPintar()" style="width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13.5px;margin-bottom:12px"></select>
     <div id="bcCuerpo"></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mBaseCopiar')">Cancelar</button><button class="btn btn-primary" id="bcBtn" onclick="baseCopiar()">Copiar</button></div>
+  </div>
+</div>
+<div class="modal-bg" id="mPedido" style="display:none" onclick="bgClose('mPedido',event)">
+  <div class="modal" style="max-width:760px">
+    <div class="modal-title"><span>Importar el pedido del Arena</span><button class="mclose" onclick="closeM('mPedido')">✕</button></div>
+    <div style="font-size:13px;color:#4b5563;margin-bottom:10px;line-height:1.5">Elegí el PDF del pedido: se leen los recursos y las cantidades, y con eso se arman las posiciones del show con su cupo. Antes de crear nada se puede corregir cada fila y poner los back-ups. Los valores del pedido no se copian.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><input type="file" id="pedArchivo" accept="application/pdf,.pdf" onchange="pedElegir(this)" style="font-size:13px"><button class="btn btn-sec btn-sm" onclick="pedPegarVer()">O pegar el texto del pedido</button></div>
+    <div id="pedPegar" style="display:none;margin-bottom:10px"><textarea id="pedTexto" rows="6" placeholder="Pegá acá la tabla del pedido (recurso y cantidad en cada renglón)" style="width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13px"></textarea><div style="margin-top:6px"><button class="btn btn-sec btn-sm" onclick="pedDeTexto()">Leer el texto</button></div></div>
+    <div id="pedCuerpo"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mPedido')">Cancelar</button><button class="btn btn-primary" id="pedBtn" onclick="pedCrear()" disabled>Crear las posiciones</button></div>
   </div>
 </div>
 <div class="modal-bg" id="mDiasPost" style="display:none" onclick="bgClose('mDiasPost',event)">
@@ -12439,10 +12449,134 @@ function puestoCardHTML(p, c) {
 // nada aparte. Tocar una celda es lo que en el Excel es pintar: la convoca ese día, o se lo saca.
 let baseVista = false;
 const baseEsArena = c => !!c && !esGeneral(c) && !esFijo(c.area) && areaDeShow(c.area) === 'movistar_arena';
+// ── IMPORTAR EL PEDIDO DEL ARENA (11-dic) ──
+// Thomas: «el Arena nos manda los pedidos vía mail [en PDF]; en base a eso se habilitarían las posiciones y cupos
+// correspondientes + los back-ups deseados para staff». Del PDF salen los recursos con su cantidad, agrupados por sector
+// (Anillo, Campo, Platea baja…, cada grupo cierra con su Supervisor). Los valores son lo que se le factura al Arena:
+// no se copian a la remuneración del puesto.
+let ped = { filas: [], info: '', aviso: '' }, pedOcupado = false;
+const PED_GRUPOS = [[/^anillo$/, 'Anillo'], [/^campo$/, 'Campo'], [/^p\.? ?baja$|^platea baja$/, 'Platea baja'], [/^p\.? ?alta$|^platea alta$/, 'Platea alta'], [/^mol\.?$|^molinetes$/, 'Molinetes'], [/^calle$/, 'Calle'], [/^premium$/, 'Premium']];
+const pedPlano = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+function pedGrupoDe(s) { const p = pedPlano(s); const g = PED_GRUPOS.find(([re]) => re.test(p)); return g ? g[1] : ''; }
+function pedLector() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = base + 'pdf.min.js';
+    s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; ok(window.pdfjsLib); } catch (err) { no(err); } };
+    s.onerror = () => no(new Error('no se pudo cargar el lector de PDF')); document.head.appendChild(s); });
+}
+// Del PDF: los renglones (texto derecho, de arriba abajo) y los rótulos girados de la primera columna, con su altura.
+async function pedLeerPdf(buf) {
+  const lib = await pedLector(), doc = await lib.getDocument({ data: buf }).promise, lineas = [], rot = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const tc = await (await doc.getPage(n)).getTextContent(), der = [];
+    tc.items.forEach(i => { const s = String(i.str || '').trim(); if (!s) return; const tr = i.transform, x = tr[4], y = tr[5], w = i.width || 0;
+      if (Math.abs(tr[1]) > Math.abs(tr[0])) rot.push({ n, s, y0: tr[1] > 0 ? y : y - w, y1: tr[1] > 0 ? y + w : y, sube: tr[1] > 0 }); else der.push({ s, x, y }); });
+    // Lo que está a la derecha de la tabla (las citaciones, el cierre) no es del pedido.
+    const cit = der.find(i => /^citaciones$/i.test(i.s)), dTab = cit ? der.filter(i => i.x < cit.x - 2) : der; der.length = 0; der.push(...dTab);
+    der.sort((a, b) => b.y - a.y || a.x - b.x);
+    let act = null; der.forEach(i => { if (!act || Math.abs(act.y - i.y) > 3) { act = { n, y: i.y, its: [] }; lineas.push(act); } act.its.push(i); });
+  }
+  lineas.forEach(l => { l.its.sort((a, b) => a.x - b.x); l.txt = l.its.map(i => i.s).join(' '); });
+  // Los rótulos girados que vienen letra por letra o en pedazos: se juntan los que se tocan.
+  rot.sort((a, b) => a.n - b.n || a.y0 - b.y0); const rotulos = [];
+  rot.forEach(r => { const u = rotulos[rotulos.length - 1]; if (u && u.n === r.n && r.y0 - u.y1 < 4) { u.s = r.sube ? u.s + r.s : r.s + u.s; u.y1 = Math.max(u.y1, r.y1); } else rotulos.push(Object.assign({}, r)); });
+  return { lineas, rotulos };
+}
+// De los renglones a las filas del pedido: «recurso · cantidad · $…». Cada grupo termina en su Supervisor o en un subtotal.
+function pedArmar(lineas, rotulos) {
+  const filas = []; let info = [], seg = [], segs = [];
+  const cerrar = () => { if (seg.length) segs.push(seg); seg = []; };
+  lineas.forEach(l => {
+    const txt = String(l.txt || '').replace(/\s+/g, ' ').trim(); if (!txt) return;
+    if (/^(show|fecha)\b/i.test(txt)) { info.push(txt.replace(/\s+citaciones.*$/i, '').replace(/^(show|fecha)\s*:?\s*/i, '')); return; }
+    if (/^(sub ?total|total)\b/i.test(txt)) { cerrar(); return; }
+    const m = txt.match(/^(.*?[a-záéíóúñ].*?)[\s\t]+(\d{1,3})(?:[\s\t]+\$|[\s\t]*$)/i); if (!m || /^recursos?\b/i.test(m[1])) return;
+    let rec = m[1].trim(), g = '';
+    // El rótulo del grupo, si vino en el mismo renglón («ANILLO Post Molinetes 2 …»).
+    const pal = rec.split(' '); for (let k = Math.min(2, pal.length - 1); k >= 1; k--) { const pre = pal.slice(0, k).join(' '), gg = pre === pre.toUpperCase() && pal.slice(k).join(' ') !== pal.slice(k).join(' ').toUpperCase() ? pedGrupoDe(pre) : ''; if (gg) { g = gg; rec = pal.slice(k).join(' '); break; } }
+    const f = { rec, cant: Number(m[2]) || 0, g, n: l.n, y: l.y, bk: 0, on: true }; if (!f.cant) return;
+    filas.push(f); seg.push(f); if (/^superv/i.test(rec)) cerrar();
+  });
+  cerrar();
+  segs.forEach(s => {
+    let g = (s.find(f => f.g) || {}).g || '';
+    if (!g && rotulos && rotulos.length && s[0].y != null) { const alto = Math.max(...s.map(f => f.y)) + 8, bajo = Math.min(...s.map(f => f.y)) - 8;
+      const r = rotulos.find(r => r.n === s[0].n && (r.y0 + r.y1) / 2 <= alto && (r.y0 + r.y1) / 2 >= bajo); if (r) g = pedGrupoDe(r.s) || nombrePropio(r.s); }
+    s.forEach(f => { f.g = g; });
+  });
+  // El nombre de la posición: el recurso; con el grupo, el Supervisor y los que se repiten en más de un grupo.
+  const veces = new Map(); filas.forEach(f => veces.set(pedPlano(f.rec), (veces.get(pedPlano(f.rec)) || 0) + 1));
+  filas.forEach(f => { f.nombre = (/^superv/i.test(f.rec) || veces.get(pedPlano(f.rec)) > 1) && f.g ? f.rec + ' ' + f.g : f.rec; });
+  return { filas, info: info.filter(Boolean).join(' · ') };
+}
+function pedAbrir() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  ped = { filas: [], info: '', aviso: '' }; document.getElementById('pedArchivo').value = ''; document.getElementById('pedTexto').value = ''; document.getElementById('pedPegar').style.display = 'none';
+  pedPintar(); showM('mPedido');
+}
+function pedPegarVer() { const d = document.getElementById('pedPegar'); d.style.display = d.style.display === 'none' ? '' : 'none'; }
+async function pedElegir(inp) {
+  const a = inp.files && inp.files[0]; if (!a) return;
+  document.getElementById('pedCuerpo').innerHTML = '<div class="empty">Leyendo el pedido…</div>';
+  try { const r = await pedLeerPdf(await a.arrayBuffer()), p = pedArmar(r.lineas, r.rotulos);
+    ped = { filas: p.filas, info: p.info, aviso: p.filas.length ? '' : (r.lineas.length ? 'No encontré la tabla de recursos y cantidades en ese PDF.' : 'Ese PDF no trae texto (es una imagen).') + ' Abrilo, copiá la tabla y pegala con «O pegar el texto del pedido».' };
+  } catch (err) { ped = { filas: [], info: '', aviso: 'No se pudo leer el PDF (' + ((err && err.message) || 'error') + '). Probá con «O pegar el texto del pedido».' }; }
+  pedPintar();
+}
+function pedDeTexto() {
+  const p = pedArmar(document.getElementById('pedTexto').value.split(/\r?\n/).map(x => ({ txt: x.replace(/\t/g, ' ') })), []);
+  ped = { filas: p.filas, info: p.info, aviso: p.filas.length ? '' : 'No encontré renglones con un recurso y su cantidad.' }; pedPintar();
+}
+function pedYaEsta(c, f) { const k = baseNorm(f.nombre); return (c.puestos || []).find(p => baseNorm(p.nombre) === k) || null; }
+function pedPintar() {
+  const c = convs.find(x => x.id === currentConvId), el = document.getElementById('pedCuerpo'), btn = document.getElementById('pedBtn'); if (!c || !el) return;
+  const act = ped.filas.filter(f => f.on && String(f.nombre || '').trim() && f.cant > 0); btn.disabled = !act.length || pedOcupado;
+  if (!ped.filas.length) { el.innerHTML = ped.aviso ? '<div style="font-size:13px;color:#b45309;line-height:1.5;padding:6px 0">' + e(ped.aviso) + '</div>' : ''; return; }
+  const inp = 'padding:6px 8px;border:1px solid #d4d4d8;border-radius:6px;font:inherit;font-size:13px';
+  let ult = null;
+  const rows = ped.filas.map((f, i) => { const ya = pedYaEsta(c, f), cab = f.g !== ult ? '<tr><td colspan="5" style="padding:10px 6px 4px;font-size:12px;font-weight:600;color:#52525b">' + e(f.g || 'Sin grupo') + '</td></tr>' : ''; ult = f.g;
+    const est = !f.on ? '' : ya ? (Number(ya.cupos) === f.cant && (Number(ya.backups) || 0) === f.bk ? 'Ya está, igual' : 'Ya está: cupo ' + (Number(ya.cupos) || 0) + ' → ' + f.cant) : 'Nueva';
+    return cab + `<tr style="${f.on ? '' : 'opacity:.45'}"><td style="padding:3px 6px"><input type="checkbox" ${f.on ? 'checked' : ''} onchange="ped.filas[${i}].on=this.checked;pedPintar()"></td><td style="padding:3px 6px"><input type="text" value="${e(f.nombre)}" onchange="ped.filas[${i}].nombre=this.value.trim();pedPintar()" style="${inp};width:230px"></td><td style="padding:3px 6px"><input type="number" min="1" value="${f.cant}" onchange="ped.filas[${i}].cant=Math.max(0,parseInt(this.value)||0);pedPintar()" style="${inp};width:70px"></td><td style="padding:3px 6px"><input type="number" min="0" value="${f.bk}" onchange="ped.filas[${i}].bk=Math.max(0,parseInt(this.value)||0);pedPintar()" style="${inp};width:70px"></td><td style="padding:3px 6px;font-size:12px;color:#6b7280">${e(est)}</td></tr>`; }).join('');
+  const tot = act.reduce((s, f) => s + f.cant, 0), tbk = act.reduce((s, f) => s + f.bk, 0);
+  el.innerHTML = (ped.info ? '<div style="font-size:13px;color:#27272a;margin-bottom:8px">' + e(ped.info) + '</div>' : '')
+    + (conBackups ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:#4b5563;margin-bottom:8px">Back-ups para el staff: <input type="number" min="0" id="pedBkTodos" value="1" style="${inp};width:64px"> por posición <button class="btn btn-sec btn-sm" onclick="pedBkTodos()">Poner a todas</button><span style="font-size:12px;color:#6b7280">(los supervisores quedan sin back-up; cada fila se puede cambiar)</span></div>` : '')
+    + '<div style="max-height:46vh;overflow:auto;border:1px solid #e4e4e7;border-radius:8px;padding:4px 6px"><table style="border-collapse:collapse;width:100%"><thead><tr style="font-size:12px;color:#6b7280;text-align:left"><th></th><th style="padding:6px">Posición</th><th style="padding:6px">Cupo</th><th style="padding:6px">Back-ups</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    + '<div style="font-size:13px;color:#27272a;margin-top:8px">' + act.length + ' posicion' + (act.length === 1 ? '' : 'es') + ' · ' + tot + ' persona' + (tot === 1 ? '' : 's') + (tbk ? ' · ' + tbk + ' back-up' + (tbk === 1 ? '' : 's') : '') + '. Compará el total con el del pedido antes de crear.</div>';
+}
+function pedBkTodos() { const n = Math.max(0, parseInt(document.getElementById('pedBkTodos').value) || 0); ped.filas.forEach(f => { f.bk = /^superv/i.test(f.rec) ? 0 : n; }); pedPintar(); const i = document.getElementById('pedBkTodos'); if (i) i.value = n; }
+async function pedCrear() {
+  const c = convs.find(x => x.id === currentConvId); if (!c || pedOcupado) return;
+  const act = ped.filas.filter(f => f.on && String(f.nombre || '').trim() && f.cant > 0); if (!act.length) return;
+  pedOcupado = true; document.getElementById('pedBtn').disabled = true; let nuevas = 0, cambiadas = 0;
+  try {
+    if (!c.puestos) c.puestos = [];
+    for (const f of act) {
+      const ya = pedYaEsta(c, f);
+      if (ya) {
+        if (Number(ya.cupos) === f.cant && (Number(ya.backups) || 0) === f.bk) continue;
+        const d = { cupos: f.cant }; if (conBackups) d.backups = f.bk;
+        await sbUpdate('puestos', ya.id, d); ya.cupos = f.cant; if (conBackups) ya.backups = f.bk; cambiadas++;
+      } else {
+        const d = { id: uid(), conv_id: c.id, nombre: f.nombre.trim(), cupos: f.cant, area: null, descripcion: null, remuneracion: null };
+        if (conBackups) d.backups = f.bk;
+        if (puestosConOculto) d.oculto = false;
+        if (puestosConAlConfirmar) d.contrato_al_confirmar = false;
+        if (puestosConHorario) d.horario = null;
+        await sbUpsert('puestos', d);
+        c.puestos.push({ id: d.id, nombre: d.nombre, cupos: f.cant, backups: conBackups ? f.bk : 0, oculto: false, area: '', desc: '', remuneracion: '', horario: '', alConfirmar: false }); nuevas++;
+      }
+    }
+    closeM('mPedido'); toast('✓ Pedido importado: ' + nuevas + ' posicion' + (nuevas === 1 ? '' : 'es') + ' nueva' + (nuevas === 1 ? '' : 's') + (cambiadas ? ' · ' + cambiadas + ' con el cupo actualizado' : ''));
+  } catch (_) { pedPintar(); }
+  pedOcupado = false;
+  [renderPuestos, renderDetStats].forEach(fn => { try { fn(); } catch (_) {} });
+}
 function baseSync(c) {
   const si = baseEsArena(c), bv = document.getElementById('btnBaseVer'), bc = document.getElementById('btnBaseCopiar'), t = document.getElementById('puestosSecTit');
   if (bv) { bv.style.display = si && (c.puestos || []).length ? '' : 'none'; bv.textContent = baseVista ? 'Ver los puestos' : 'Ver la base'; }
   if (bc) bc.style.display = si ? '' : 'none';
+  { const bp = document.getElementById('btnPedido'); if (bp) bp.style.display = si ? '' : 'none'; }
   if (t) t.textContent = si && baseVista && (c.puestos || []).length ? 'La base del show' : 'Puestos y cupos';
 }
 function baseAlternar() {
