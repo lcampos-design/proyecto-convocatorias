@@ -98,6 +98,10 @@ export async function pasadaBackups({ servicio, resend, simular }) {
   const rc = await sbJson(servicio, 'config?select=key,value&key=in.(backups_horas,archivadas)');
   const cfg = Object.fromEntries(((rc.ok && rc.data) || []).map(x => [x.key, x.value]));
   const horasGen = Number((cfg.backups_horas || {}).horas) > 0 ? Number(cfg.backups_horas.horas) : 24, horasPu = (cfg.backups_horas || {}).puestos || {};
+  // 11-dic (Thomas: «que cuando alguien rechaza, se mande automático, para evitar tener que hacerlo manual»): un puesto puede
+  // estar prendido sólo para los rechazos (config.backups_horas.solo_rechazo): sube un back-up cuando se libera un lugar,
+  // y a los que no responden no los toca (eso sigue a mano).
+  const soloRechazo = (cfg.backups_horas || {}).solo_rechazo || {};
   const archivadas = new Set(Array.isArray(cfg.archivadas) ? cfg.archivadas.map(String) : []);
   const [rv, rp] = await Promise.all([
     sbJson(servicio, `convocatorias?select=id,nombre,area,fecha&id=in.(${ids([...new Set(autos.map(a => a.conv_id))])})`),
@@ -123,7 +127,7 @@ export async function pasadaBackups({ servicio, resend, simular }) {
     ]);
     if (!rm.ok || !rq.ok) { total.problemas++; continue; }
     const deEstePuesto = new Set(posts.map(p => p.id));
-    const plan = planPuesto({ cupos: puesto.cupos, posts, mails: (rm.data || []).filter(m => deEstePuesto.has(m.postulacion_id)), cola: rq.data || [], horas: Number(horasPu[puesto.id]) > 0 ? Number(horasPu[puesto.id]) : horasGen, ahora: ahora.getTime(), tope: quedan });
+    const plan = planPuesto({ cupos: puesto.cupos, posts, mails: (rm.data || []).filter(m => deEstePuesto.has(m.postulacion_id)), cola: rq.data || [], horas: soloRechazo[puesto.id] ? 0 : Number(horasPu[puesto.id]) > 0 ? Number(horasPu[puesto.id]) : horasGen, ahora: ahora.getTime(), tope: quedan });
     const fila = { evento: conv.nombre, puesto: puesto.nombre, libres: plan.libres, vencidos: plan.vencidos.length, subirian: plan.suben.length, sin_mail_preparado: plan.sinPreparar, faltan: plan.faltan, subieron: 0, bajaron: 0 };
     total.detalle.push(fila);
     if (simular) continue;

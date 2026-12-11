@@ -4883,7 +4883,7 @@ async function loadAll() {
   dispoEnvios = (deCfg && deCfg.value && typeof deCfg.value === 'object' && !Array.isArray(deCfg.value)) ? deCfg.value : {};
   const drCfg = (cfgData || []).find(c => c.key === 'dispo_reparto');
   if (drCfg && drCfg.value && typeof drCfg.value === 'object' && !Array.isArray(drCfg.value)) dispoReparto = { roles: drCfg.value.roles && typeof drCfg.value.roles === 'object' ? drCfg.value.roles : {}, nunca: drCfg.value.nunca || 'ambas' };
-  { const bkCfg = (cfgData || []).find(c => c.key === 'backups_horas'); if (bkCfg && bkCfg.value && Number(bkCfg.value.horas) > 0) bkHoras = Number(bkCfg.value.horas); if (bkCfg && bkCfg.value && bkCfg.value.puestos && typeof bkCfg.value.puestos === 'object') bkPuestos = bkCfg.value.puestos; }
+  { const bkCfg = (cfgData || []).find(c => c.key === 'backups_horas'); if (bkCfg && bkCfg.value && Number(bkCfg.value.horas) > 0) bkHoras = Number(bkCfg.value.horas); if (bkCfg && bkCfg.value && bkCfg.value.puestos && typeof bkCfg.value.puestos === 'object') bkPuestos = bkCfg.value.puestos; if (bkCfg && bkCfg.value && bkCfg.value.solo_rechazo && typeof bkCfg.value.solo_rechazo === 'object') bkSoloRechazo = bkCfg.value.solo_rechazo; }
   const waCfg = (cfgData || []).find(c => c.key === 'wa_mensaje');
   waMensaje = (waCfg && waCfg.value && typeof waCfg.value.texto === 'string') ? waCfg.value.texto : '';
   const dfCfg = (cfgData || []).find(c => c.key === 'dispo_fijos');
@@ -13833,6 +13833,11 @@ const bkTxt = h => h < 1 ? Math.round(h * 60) + ' min' : h + ' h';
 // 11-dic (Mercedes: «turno 1, que entra a las 11, que me confirmen en 15 minutos, y los que entran a la tarde, una hora»):
 // cada puesto con su tiempo (config.backups_horas.puestos); el que no tiene, el general.
 let bkPuestos = {};
+// 11-dic (Thomas: «que cuando alguien rechaza, se mande automático, para evitar tener que hacerlo manual»): el automático
+// de un puesto puede estar prendido sólo para los rechazos (sube un back-up cuando alguien dice que no o se lo saca; a los
+// que no responden no los toca) o también por tiempo. Va en config.backups_horas.solo_rechazo { puesto: true }.
+let bkSoloRechazo = {};
+function bkCfgValor() { return { horas: bkHoras, puestos: bkPuestos, solo_rechazo: bkSoloRechazo }; }
 function bkHorasDe(pid) { const v = Number(bkPuestos[pid]); return v > 0 ? v : bkHoras; }
 function gHorasSinResponder(x) {
   const ts = gmDe(x.id).filter(f => gmClave(f.estado) !== 'fallo').map(f => Date.parse(f.fecha)).filter(n => !isNaN(n));
@@ -13853,14 +13858,14 @@ function puBkPintar(pid) {
 }
 async function bkGuardarHoras(pid, n) {
   bkPuestos[pid] = n;
-  try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: { horas: bkHoras, puestos: bkPuestos }, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
+  try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: bkCfgValor(), updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
   catch (err) { toast('No se pudo guardar el tiempo de los back-ups: ' + ((err && err.message) || err)); }
 }
 async function gBkHoras(v) {
   const n = Number(v); if (!(n > 0)) return;
   if (!currentPuestoId) return;
   bkPuestos[currentPuestoId] = n; renderGestList();
-  try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: { horas: bkHoras, puestos: bkPuestos }, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
+  try { const r = await sb.from('config').upsert({ key: 'backups_horas', value: bkCfgValor(), updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; }
   catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); }
 }
 // ── Back-ups en automático (11-dic, Mercedes: «tenemos un pedido de 50, los cargamos y cargamos otros 100 de back para
@@ -13888,24 +13893,32 @@ function bkAutoFila(myPosts, cand, fila, previstos) {
   if (!bkAutoOk || !currentPuestoId) return '';
   const a = bkAuto[currentPuestoId], on = !!(a && a.activo);
   if (!on && !cand.length && !previstos) return '';
-  if (!on) return fila('Back-ups en automático: apagado', '<button class="btn btn-sec btn-xs" onclick="bkAutoPrender(true)" title="El sistema reemplaza solo a los que no responden a tiempo y les manda el mail a los back-ups que suben">Prender</button>');
+  if (!on) return fila('Back-ups en automático: apagado', '<button class="btn btn-primary btn-xs" onclick="bkAutoPrender(true, true)" title="Cuando alguien dice que no (o lo sacás), el sistema sube solo a un back-up y le manda el mail. A los que no responden no los toca">Prender: cuando alguien rechaza</button>'
+    + '<button class="btn btn-sec btn-xs" onclick="bkAutoPrender(true, false)" title="Además de los rechazos, reemplaza solo a los que no responden en el tiempo de este puesto">Prender: rechazos y por tiempo</button>');
+  const solo = !!bkSoloRechazo[currentPuestoId];
   const esperan = bkEsperan(cand), listos = esperan.filter(bkGuardado).length, faltan = esperan.length - listos;
   const u = a.ultimo_resultado, movio = u && (u.subieron || u.bajaron) ? ' · último movimiento: subieron ' + (u.subieron || 0) + (u.bajaron ? ', bajaron ' + u.bajaron : '') : '';
-  const txt = 'Back-ups en automático: <b>prendido</b>'
+  const txt = 'Back-ups en automático: <b>prendido</b> (' + (solo ? 'cuando alguien rechaza' : 'rechazos y por tiempo') + ')'
     + (esperan.length ? ' · mail guardado para <b>' + listos + '</b> de ' + esperan.length + (faltan ? ' (' + (faltan === 1 ? '1 sin el mail guardado: no sube solo' : faltan + ' sin el mail guardado: no suben solos') + ')' : '') : cand.length ? '' : ' · no hay back-ups cargados')
     + (a.ultima_pasada ? ' · revisado ' + e(tgFechaHora(a.ultima_pasada)) : ' · todavía sin revisar') + movio;
   return fila(txt, (faltan ? '<button class="btn btn-primary btn-xs" onclick="bkAutoPreparar(false)" title="Abre el mail de confirmación para revisarlo; en vez de salir ahora, queda guardado para cuando a cada uno le toque subir">Guardar el mail de ' + (faltan === 1 ? 'ese' : 'esos ' + faltan) + '</button>' : '')
     + (listos ? '<button class="btn btn-sec btn-xs" onclick="bkAutoPreparar(true)" title="Si cambió algo del evento (horario, lugar, monto), vuelve a armar el mail guardado de todos">Rehacer el guardado</button>' : '')
+    + '<button class="btn btn-sec btn-xs" onclick="bkAutoPrender(true, ' + (solo ? 'false' : 'true') + ')" title="' + (solo ? 'Que además reemplace solo a los que no responden en el tiempo de este puesto' : 'Que sólo suba back-ups cuando alguien rechaza; a los que no responden no los toca') + '">' + (solo ? 'Sumar el reemplazo por tiempo' : 'Dejar sólo los rechazos') + '</button>'
     + '<button class="btn btn-sec btn-xs" onclick="bkAutoPrender(false)">Apagar</button>');
 }
-async function bkAutoPrender(si) {
+async function bkAutoPrender(si, soloRechazo) {
   const c = convs.find(y => y.id === currentConvId), p = ((c && c.puestos) || []).find(y => y.id === currentPuestoId); if (!p) return;
-  if (si && !confirm('Back-ups en automático para «' + p.nombre + '».\n\nCada 5 minutos, de 8 a 22, el sistema mira este puesto:\n· si se liberó un lugar en el cupo, sube a un back-up;\n· si alguien del cupo lleva más de ' + bkTxt(bkHorasDe(p.id)) + ' sin responder el mail, lo baja a back-up, le avisa por mail que su lugar pasó a otra persona y sube a un back-up.\n\nAl back-up que sube le manda el mail de confirmación que dejes guardado (el paso siguiente). Suben primero los que ya confirmaron.\n\n¿Prender?')) return;
+  if (si && soloRechazo && !confirm('Back-ups en automático para «' + p.nombre + '», cuando alguien rechaza.\n\nCada 5 minutos, de 8 a 22, el sistema mira este puesto: si alguien dijo que no (o lo sacaste) y quedó un lugar libre en el cupo, sube a un back-up y le manda el mail de confirmación que dejes guardado (el paso siguiente). Suben primero los que ya confirmaron.\n\nA los que todavía no respondieron no los toca: eso sigue a mano.\n\n¿Prender?')) return;
+  if (si && !soloRechazo && !confirm('Back-ups en automático para «' + p.nombre + '».\n\nCada 5 minutos, de 8 a 22, el sistema mira este puesto:\n· si se liberó un lugar en el cupo, sube a un back-up;\n· si alguien del cupo lleva más de ' + bkTxt(bkHorasDe(p.id)) + ' sin responder el mail, lo baja a back-up, le avisa por mail que su lugar pasó a otra persona y sube a un back-up.\n\nAl back-up que sube le manda el mail de confirmación que dejes guardado (el paso siguiente). Suben primero los que ya confirmaron.\n\n¿Prender?')) return;
   if (!si && !confirm('¿Apagar los back-ups en automático de «' + p.nombre + '»?\n\nLos mails guardados quedan; no se manda nada más solo.')) return;
   try {
     const r = await sb.from('backups_auto').upsert({ puesto_id: p.id, conv_id: c.id, activo: !!si, avisar_baja: true, activado_por: currentUserName || null, updated_at: new Date().toISOString() });
     if (r && r.error) throw r.error;
     bkAuto[p.id] = Object.assign({}, bkAuto[p.id] || {}, { puesto_id: p.id, activo: !!si, avisar_baja: true });
+    if (si && !!bkSoloRechazo[p.id] !== !!soloRechazo) {
+      if (soloRechazo) bkSoloRechazo[p.id] = true; else delete bkSoloRechazo[p.id];
+      const r2 = await sb.from('config').upsert({ key: 'backups_horas', value: bkCfgValor(), updated_at: new Date().toISOString() }); if (r2 && r2.error) throw r2.error;
+    }
   } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || err)); return; }
   renderGestList();
   if (!si) { toast('Back-ups en automático: apagado'); return; }
