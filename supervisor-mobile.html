@@ -795,7 +795,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
     <input type="search" class="lista-sector" id="listaBuscar" placeholder="Buscar por nombre o apellido" autocomplete="off" oninput="renderLista()" hidden>
     <div class="lista-resumen" id="listaResumen"></div>
-    <div class="ct-pend-aviso lista-aviso lista-sin-turno" id="listaSinTurno" hidden><b>Sin turno asignado</b>: están en Acreditaciones pero todavía no tienen un turno de la grilla. Si vinieron, marcales el presente acá (el contrato sale por la jornada). Para ponerlos en un turno, avisá a RR. HH.: se asignan en el panel, en Turnos.</div>
+    <div class="ct-pend-aviso lista-aviso lista-sin-turno" id="listaSinTurno" hidden><b>Sin turno asignado</b>: tienen una marca de este día pero no están en ningún turno de la grilla. Para ponerlos en un turno, avisá a RR. HH.: se asignan en el panel, en Turnos.</div>
     <div class="ct-pend-aviso lista-aviso" id="listaAviso" hidden>Al tocar <b>Presente</b> le sale al instante el contrato de ese día a su mail. <b>Ausente</b> (o sacarle el presente) anula el que no firmó.</div>
   </div>
     <div id="listaBody" class="persona-lista"></div>
@@ -2275,7 +2275,7 @@ function svCtDeFila(x, sl) {
 function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  svSoloTarde = false; svChFiltro = ''; svMarcaFiltro = ''; svComs = null;
+  svSoloTarde = false; svChFiltro = ''; svMarcaFiltro = ''; svComs = null; listaTodos = true;
   const slots = slotsDe(c);
   if (!slots.length) { toast('Este evento no tiene fechas cargadas'); return; }
   // Arranca en el día de hoy; si no hay, en el próximo; si ya pasaron todos, en el último (o el que se abrió).
@@ -2298,7 +2298,16 @@ async function openLista() {
   if (SV_APP_EXT) { svListaCtErr = {}; await Promise.all([svCargarCtLista(), svCargarComs()]); renderLista(); }
 }
 function cerrarLista() { if (SV_APP_EXT) openExt(currentConvId); else openConv(currentConvId); }
-function elegirTurno(id) { listaSlotId = id; renderLista(); }
+function elegirTurno(id) { listaSlotId = id; listaTodos = false; renderLista(); }
+// 11-dic (Thomas: «primero quiero que esté el unificado, todos los turnos, después la subdivisión»): con más de un turno en
+// el día, la lista arranca en «Todos los turnos»: cada persona con su turno al lado, y el presente va al turno de cada una.
+// listaSlotId sigue siendo el turno sobre el que se actúa: al tocar algo de una fila, pasa a ser el de esa fila.
+let listaTodos = true;
+function elegirTodos() { listaTodos = true; renderLista(); }
+document.addEventListener('click', ev => {
+  const f = ev.target && ev.target.closest && ev.target.closest('#listaBody [data-slot]');
+  if (f) listaSlotId = f.dataset.slot;
+}, true);
 // ── Las dos partes de un evento de Externos (4-dic): Acreditaciones (la grilla de Turnos, los días del evento) y
 // Servicios (cada puesto en sus días: los del show). Todos ven las dos, cada una aparte; arranca en la de la cuenta.
 let svParte = null;
@@ -2353,7 +2362,7 @@ function svLlenarSectores(c) {
 }
 function elegirParte(k) {
   const c = convs.find(x => x.id === currentConvId); if (!c || !SV_PARTES[k]) return;
-  svParte = k; listaSlotId = null; svFijarDia(c); svLlenarSectores(c); renderLista();
+  svParte = k; listaSlotId = null; listaTodos = true; svFijarDia(c); svLlenarSectores(c); renderLista();
 }
 function elegirDia(f) {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
@@ -2376,7 +2385,10 @@ function svSlotsLista(c) {
   if (svParte === 'acreditaciones' && grilla) {
     // Acreditaciones: los turnos de la grilla (y «Sin turno» si alguno de la parte no tiene).
     const g = base.filter(s => s.nombre), dias = [...new Set(g.map(s => s.fecha))];
-    return svDeParte(c).some(svSinTurno) ? g.concat(dias.map(f => ({ id: f, fecha: f, horario: c.horario || '', nombre: '', franja: '', sinTurno: true }))) : g;
+    // 11-dic (Thomas: «los que no tienen turno son los no convocados, no quiero que estén para presentismo»): «Sin turno»
+    // ya no aparece; queda sólo en el día en que a alguno sin turno ya se le había marcado algo, para no perder esa marca.
+    const sinT = svDeParte(c).filter(svSinTurno);
+    return g.concat(dias.filter(f => sinT.some(x => (x.presentes || {})[f])).map(f => ({ id: f, fecha: f, horario: c.horario || '', nombre: '', franja: '', sinTurno: true })));
   }
   if (!grilla || !lista.some(svSinTurno)) return base;
   const dias = [...new Set(base.map(s => s.fecha))];
@@ -2390,11 +2402,11 @@ function svSlotDeLista(c) { return svSlotsLista(c).find(s => s.id === listaSlotI
 // la grilla, quien confirmó ese turno; en un puesto, quien está aprobado o confirmado. Quien ya tiene presente o ausente
 // marcado en ese turno se sigue viendo, para no perder la marca.
 function svConfirmado(x) { return x.estado === 'aprobado' || x.estado === 'confirmado' || Object.values(x.asignaciones || {}).includes('confirmado'); }
-function svEnLista(c) {
-  const sl = svSlotDeLista(c);
+function svEnLista(c, deSlot) {
+  const sl = deSlot || svSlotDeLista(c);
   const deP = svDeParte(c);
   const marcado = x => !!(sl && (x.presentes || {})[sl.id]);
-  if (sl && sl.sinTurno) return deP.filter(svSinTurno);
+  if (sl && sl.sinTurno) return deP.filter(x => svSinTurno(x) && (svParte !== 'acreditaciones' || marcado(x)));
   // Servicios: cada uno en los días de su puesto.
   if (svParte === 'servicios') return deP.filter(x => svFechasDePost(c, x).includes(sl ? sl.fecha : listaDia) && (!SV_APP_EXT || svConfirmado(x) || marcado(x)));
   if (!sl || !sl.nombre) return SV_APP_EXT ? deP.filter(x => svConfirmado(x) || marcado(x)) : deP;
@@ -2460,7 +2472,7 @@ const SV_CHALECO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="
 // El total de chalecos del turno (10-dic, Thomas: «que haya un total de chalecos entregados, que se pueda filtrar»): el
 // botón del resumen va pasando por todos → los que lo tienen → a los que les falta.
 var svChFiltro = '';
-function svTieneChaleco(x) { const e = svElemDe(x, listaSlotId); return !!(e && e.chaleco); }
+function svTieneChaleco(x) { const e = svElemDe(x, x._sl ? x._sl.id : listaSlotId); return !!(e && e.chaleco); }
 function svChFiltrar() { svChFiltro = svChFiltro === '' ? 'con' : svChFiltro === 'con' ? 'sin' : ''; renderLista(); }
 function svChPasa(x) { return !svChFiltro || (svLlevaChaleco(x) && (svChFiltro === 'con') === svTieneChaleco(x)); }
 function svChResumenHTML(base) {
@@ -2586,26 +2598,33 @@ function svExtraHTML(x, m) {
 function renderLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const slots = svSlotsLista(c), dias = [...new Set(slots.map(s => s.fecha))], delDia = slots.filter(s => s.fecha === listaDia);
+  const turnosDia = delDia.filter(s => s.nombre), todos = listaTodos && turnosDia.length > 1;
   const bp = document.getElementById('listaPartes'), dos = svHayDosPartes(c);
   bp.hidden = !dos;
   bp.innerHTML = dos ? Object.entries(SV_PARTES).map(([k, n]) => '<button type="button" class="' + (k === svParte ? 'on' : '') + '" onclick="elegirParte(\'' + k + '\')">' + n + '</button>').join('') : '';
   // Los días arriba (si hay más de uno) y, abajo, los turnos de ese día (si hay más de uno o tienen nombre).
   document.getElementById('listaDias').innerHTML = dias.length > 1 ? dias.map(f => `<button class="turno-chip${f === listaDia ? ' on' : ''}" onclick="elegirDia('${esc(f)}')">${esc(svDiaCorto(f))}</button>`).join('') : '';
   document.getElementById('listaTurnos').innerHTML = delDia.length > 1 || delDia.some(s => s.nombre) || dias.length === 1
-    ? delDia.map(sl => `<button class="turno-chip${sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${esc(sl.id)}')">${sl.sinTurno ? 'Sin turno asignado<small>' + (n => n + (n === 1 ? ' persona' : ' personas'))(svDeParte(c).filter(svSinTurno).length) + '</small>' : sl.nombre ? esc(sl.nombre) + (sl.horario ? '<small>' + esc(sl.horario) + '</small>' : '') : fmtFecha(sl.fecha) + (sl.horario ? ' · ' + esc(sl.horario) : '')}</button>`).join('') : '';
-  const sl = svSlotDeLista(c), base = svEnLista(c);
+    ? (todos || turnosDia.length > 1 ? `<button class="turno-chip${todos ? ' on' : ''}" onclick="elegirTodos()">Todos los turnos</button>` : '')
+      + delDia.map(sl => `<button class="turno-chip${!todos && sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${esc(sl.id)}')">${sl.sinTurno ? 'Sin turno asignado<small>' + (n => n + (n === 1 ? ' persona' : ' personas'))(svEnLista(c, sl).length) + '</small>' : sl.nombre ? esc(sl.nombre) + (sl.horario ? '<small>' + esc(sl.horario) + '</small>' : '') : fmtFecha(sl.fecha) + (sl.horario ? ' · ' + esc(sl.horario) : '')}</button>`).join('') : '';
+  // En «Todos los turnos», una fila por persona y turno (quien tiene dos turnos ese día sale en los dos); cada fila
+  // lleva su turno (_sl) y todo lo suyo (presente, hora, contrato, chaleco, comentarios) se lee con ese turno.
+  const sl = todos ? null : svSlotDeLista(c);
+  const base = todos ? turnosDia.flatMap(s => svEnLista(c, s).map(x => Object.assign(Object.create(x), { _sl: s }))) : svEnLista(c);
+  const idDe = x => x._sl ? x._sl.id : listaSlotId, slDe = x => x._sl || sl;
+  const conSu = fn => x => { if (!x._sl) return fn(x); const a = listaSlotId; listaSlotId = x._sl.id; try { return fn(x); } finally { listaSlotId = a; } };
   document.getElementById('listaSinTurno').hidden = !(sl && sl.sinTurno);
-  const marca = x => (x.presentes || {})[listaSlotId] || '';
+  const marca = x => (x.presentes || {})[idDe(x)] || '';
   const pres = base.filter(x => marca(x) === 'presente').length;
   const aus = base.filter(x => marca(x) === 'ausente').length;
   // Los que llegaron tarde (con presentes-hora-telefono.sql): un botón para ver sólo a ellos.
-  const tardes = SV_APP_EXT && base.some(x => 'presentes_hora' in x) ? new Set(base.filter(x => marca(x) === 'presente' && svMinTarde(x, sl, listaSlotId) > 0)) : null;
+  const tardes = SV_APP_EXT && base.some(x => 'presentes_hora' in x) ? new Set(base.filter(x => marca(x) === 'presente' && svMinTarde(x, slDe(x), idDe(x)) > 0)) : null;
   if (!tardes) svSoloTarde = false;
   document.getElementById('listaResumen').innerHTML =
     `<span class="lr-m${svMarcaFiltro ? '' : ' on'}" role="button" onclick="svFiltrarMarca('')" title="Ver a todos">${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-m lr-p${svMarcaFiltro === 'presente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('presente')" title="Ver sólo los presentes">Presentes <strong>${pres}</strong></span><span class="lr-m lr-a${svMarcaFiltro === 'ausente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('ausente')" title="Ver sólo los ausentes">Ausentes <strong>${aus}</strong></span><span class="lr-m lr-s${svMarcaFiltro === 'sin' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('sin')" title="Ver sólo los que falta marcar">Sin marcar <strong>${base.length - pres - aus}</strong></span>`
     + (tardes ? `<span class="lr-t${svSoloTarde ? ' on' : ''}" onclick="svToggleTarde()" title="Los que tienen el presente más de ${SV_TOLERANCIA} minutos después del inicio de su horario. Tocá para ver sólo a ellos">Tarde <strong>${tardes.size}</strong></span>` : '')
     + (SV_APP_EXT ? svChResumenHTML(base) : '')
-    + (SV_APP_EXT && svComs !== null && sl ? (n => `<span class="lr-c" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">${n ? 'Comentarios <strong>' + n + '</strong>' : '+ Comentario del turno'}</span>`)(svComsDe(listaSlotId).length) : '');
+    + (SV_APP_EXT && svComs !== null && sl && !todos ?(n => `<span class="lr-c" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">${n ? 'Comentarios <strong>' + n + '</strong>' : '+ Comentario del turno'}</span>`)(svComsDe(listaSlotId).length) : '');
   const sector = document.getElementById('listaSector').value;
   // El buscador (5-dic, Mercedes: «un buscador para escribir y buscar a alguien por nombre o apellido»): sólo en Externos;
   // cada palabra tiene que estar en el nombre, sin importar mayúsculas ni tildes.
@@ -2625,15 +2644,16 @@ function renderLista() {
   grupos.sort((a, b) => (mia(b.n) ? 1 : 0) - (mia(a.n) ? 1 : 0) || rango(a.n) - rango(b.n) || a.n.localeCompare(b.n, 'es'));
   // Con las áreas como títulos, debajo del nombre no se repite el puesto (más lugar para el nombre en el celular).
   const agrupado = grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector');
-  const fila = x => {
+  const fila = conSu(x => {
     const m = marca(x);
     const initials = String(x.nombre || '').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
     const extra = SV_APP_EXT ? svExtraHTML(x, m) : '';
-    return `<div class="person-row" style="cursor:default">
+    return `<div class="person-row" style="cursor:default"${x._sl ? ' data-slot="' + esc(x._sl.id) + '"' : ''}>
       <div class="person-avatar">${esc(initials)}</div>
       <div style="flex:1;min-width:0">
         <div class="person-name">${esc(x.nombre)}</div>
-        ${SV_APP_EXT ? svCtDeFila(x, slots.find(s => s.id === listaSlotId)) + svHoraHTML(x, sl, listaSlotId) + '<div class="pl-linea">' + svTelHTML(x.telefono) + extra + '</div>' : ''}
+        ${x._sl ? '<div class="person-meta">' + esc(x._sl.nombre) + (x._sl.horario ? ' · ' + esc(x._sl.horario) : '') + '</div>' : ''}
+        ${SV_APP_EXT ? svCtDeFila(x, slDe(x)) + svHoraHTML(x, slDe(x), idDe(x)) + '<div class="pl-linea">' + svTelHTML(x.telefono) + extra + '</div>' : ''}
         ${agrupado ? (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : '<div class="person-meta">sin aprobar</div>') : '<div class="person-meta">' + esc(x.puesto || 'Sin sector') + (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : ' · sin aprobar') + '</div>'}
       </div>
       <div class="pl-acts">
@@ -2641,11 +2661,11 @@ function renderLista() {
         <button class="pl-btn pl-a${m === 'ausente' ? ' on' : ''}" onclick="marcar('${x.post_id}','ausente')">Ausente</button>
       </div>
     </div>`;
-  };
-  const faltan = SV_APP_EXT ? svFaltanCt().length : 0;
+  });
+  const faltan = SV_APP_EXT && !todos ? svFaltanCt().length : 0;
   const btnFaltan = faltan ? '<button type="button" class="fb-send sv-ct-faltan" id="svCtFaltanBtn" onclick="svMandarFaltan()">Mandar los contratos que faltan (' + faltan + ')</button>' : '';
   body.innerHTML = btnFaltan + (grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector')
-    ? grupos.map(g => { const v = g.l.filter(x => marca(x) === 'presente').length; return `<div class="lista-area"><span>${esc(g.n)}${SV_APP_EXT && g.h && !(sl && sl.nombre) ? ' <small>' + esc(g.h) + '</small>' : ''}</span><span>${v} de ${g.l.length} presentes</span></div>` + g.l.map(fila).join(''); }).join('')
+    ? grupos.map(g => { const v = g.l.filter(x => marca(x) === 'presente').length; return `<div class="lista-area"><span>${esc(g.n)}${SV_APP_EXT && g.h && !todos && !(sl && sl.nombre) ?' <small>' + esc(g.h) + '</small>' : ''}</span><span>${v} de ${g.l.length} presentes</span></div>` + g.l.map(fila).join(''); }).join('')
     : filas.map(fila).join(''));
 }
 
