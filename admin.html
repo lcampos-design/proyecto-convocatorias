@@ -2762,10 +2762,12 @@ tr:hover td{background:#f9f9fb}
       <button id="fbsTabSup" role="tab" onclick="fbsTab('sup')">Por supervisor</button>
     </div>
   </div>
+  <div class="bulk-bar" id="fbsSelBar"></div>
   <div class="ctrlbar" id="fbsBarra">
     <input type="text" class="srch" id="fbsSrch" placeholder="Buscar persona, supervisor, show o comentario..." oninput="fbsPagina=1;renderFeedbacksSec()">
     <select class="filt" id="fbsArea" onchange="fbsPagina=1;renderFeedbacksSec()"><option value="">Todas las áreas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select>
     <select class="filt" id="fbsMes" onchange="fbsPagina=1;renderFeedbacksSec()"><option value="">Todos los meses</option></select>
+    <select class="filt" id="fbsShow" onchange="fbsPagina=1;renderFeedbacksSec()" style="max-width:260px" title="Ver sólo los feedbacks de un show o evento"><option value="">Todos los shows</option></select>
     <select class="filt" id="fbsTipo" onchange="fbsPagina=1;renderFeedbacksSec()">
       <option value="">Evaluaciones y comentarios</option><option value="eval">Sólo evaluaciones</option><option value="obs">Sólo comentarios (sin puntaje)</option><option value="ops">Sólo de Operaciones</option>
       <option value="1">En verde</option><option value="2">En amarillo</option><option value="3">En rojo</option><option value="nuevo">Nuevos o primera vez</option>
@@ -6349,8 +6351,8 @@ function nomEvConvs() {
   return convs.filter(c => !c.archivada && !esGeneral(c) && (c.puestos || []).length && convFechasArr(c).some(f => f >= hoy))
     .sort((a, b) => String(convFechasArr(a).slice().sort()[0] || '').localeCompare(String(convFechasArr(b).slice().sort()[0] || '')) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
 }
-function nomEventoAbrir() {
-  nomEvIds = selIds(); if (!nomEvIds.length) { toast('Tildá primero a las personas'); return; }
+function nomEventoAbrir(ids) {
+  nomEvIds = Array.isArray(ids) ? ids.slice() : selIds(); if (!nomEvIds.length) { toast('Tildá primero a las personas'); return; }
   let m = document.getElementById('mNomEvento');
   if (!m) { m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mNomEvento'; m.addEventListener('click', ev => { if (ev.target === m) closeM('mNomEvento'); }); document.body.appendChild(m); }
   const l = nomEvConvs();
@@ -6394,7 +6396,7 @@ async function nomEvSumar() {
   currentConvId = c.id; currentPuestoId = p.id;
   const btn = document.getElementById('neBtn'); btn.disabled = true;
   try { await masSumar(r.entran, true); } finally { currentConvId = antes[0]; currentPuestoId = antes[1]; btn.disabled = false; }
-  if (posts.length > n0) { closeM('mNomEvento'); document.querySelectorAll('.rcb:checked').forEach(cb => { cb.checked = false; }); const all = document.getElementById('selAll'); if (all) all.checked = false; checkNomBulk(); }
+  if (posts.length > n0) { closeM('mNomEvento'); document.querySelectorAll('.rcb:checked').forEach(cb => { cb.checked = false; }); const all = document.getElementById('selAll'); if (all) all.checked = false; checkNomBulk(); if (fbsSel.size) fbsSelLimpiar(); }
 }
 async function applyBulkSt() {
   const st = document.getElementById('bulkSt').value; if (!st) { toast('Elegí un estado'); return; }
@@ -22844,7 +22846,8 @@ function fbsNuevo(x) {
 function fbsFiltradas(todas, sinTipo) {
   const area = document.getElementById('fbsArea').value, mes = document.getElementById('fbsMes').value, tipo = sinTipo ? '' : document.getElementById('fbsTipo').value;
   const q = hiNorm(document.getElementById('fbsSrch').value);
-  return todas.filter(x => (!area || x.area === area) && (!mes || x.fecha.startsWith(mes))
+  const show = (document.getElementById('fbsShow') || {}).value || '';
+  return todas.filter(x => (!area || x.area === area) && (!mes || x.fecha.startsWith(mes)) && (!show || (x.conv && x.conv.id === show))
     && (!tipo || (tipo === 'eval' ? x.prom != null : tipo === 'ops' ? esFbOps(x.f) : tipo === 'obs' ? x.f.puntaje == null && !esFbOps(x.f) : tipo === 'nuevo' ? !!fbsNuevo(x) : String(x.color) === tipo && x.f.puntaje != null))
     && (!q || [x.p && x.p.nombre, x.sup, x.conv && x.conv.nombre, x.f.comentario].some(t => hiNorm(t).includes(q))));
 }
@@ -22853,13 +22856,49 @@ function fbsMesesSelect(meses) {
   const sel = document.getElementById('fbsMes'), act = fbsMesPedido != null ? fbsMesPedido : sel.value; fbsMesPedido = null;
   sel.innerHTML = '<option value="">Todos los meses</option>' + meses.map(m => `<option value="${m}"${m === act ? ' selected' : ''}>${hiMesNombre(m)}</option>`).join('');
 }
+// ── Sumar a un evento desde los feedbacks (11-dic, Martina: «veo el feedback, memorizo el nombre y después asigno: me
+// vuelvo medio loca… desde la pestaña feedback poder filtrar por show y ahí seleccionar un par y asignar evento, como
+// pusimos desde la nómina»). El filtro por show, un cuadradito por fila y la misma ventana «Sumar a un evento» de la
+// Nómina. Lo tildado se mantiene al filtrar o cambiar de mes. ──
+let fbsSel = new Set();
+function fbsShowsSelect(todas) {
+  const sel = document.getElementById('fbsShow'); if (!sel) return;
+  const area = document.getElementById('fbsArea').value, mes = document.getElementById('fbsMes').value, act = sel.value, vistos = new Map();
+  todas.forEach(x => { if (!x.conv || (area && x.area !== area) || (mes && !x.fecha.startsWith(mes))) return; const v = vistos.get(x.conv.id); if (!v) vistos.set(x.conv.id, { c: x.conv, f: x.fecha, n: 1 }); else { v.n++; if (x.fecha > v.f) v.f = x.fecha; } });
+  const l = [...vistos.values()].sort((a, b) => b.f.localeCompare(a.f) || String(a.c.nombre || '').localeCompare(String(b.c.nombre || ''), 'es'));
+  sel.innerHTML = '<option value="">Todos los shows</option>' + l.map(v => '<option value="' + e(v.c.id) + '"' + (v.c.id === act ? ' selected' : '') + '>' + e(String(v.c.nombre || '').split(' — ')[0] + ' · ' + fechaDMA(v.f).slice(0, 5) + ' · ' + v.n) + '</option>').join('');
+}
+function fbsSelPintar() {
+  const b = document.getElementById('fbsSelBar'); if (!b) return;
+  const n = fbsTabActual === 'sup' || fbsTabActual === 'falta' ? 0 : fbsSel.size;
+  b.classList.toggle('on', n > 0);
+  b.innerHTML = n ? '<span><b>' + n + '</b> ' + (n === 1 ? 'persona seleccionada' : 'personas seleccionadas') + '</span>'
+    + '<button class="btn btn-sm btn-primary" onclick="nomEventoAbrir([...fbsSel])" title="Suma a los seleccionados a un puesto de un evento, sin mandarles nada">+ Sumar a un evento</button>'
+    + '<button class="btn btn-sm btn-sec" onclick="fbsSelLimpiar()">Quitar la selección</button>' : '';
+}
+function fbsMarcar(id, si) {
+  if (si) fbsSel.add(id); else fbsSel.delete(id);
+  // La misma persona puede estar en varias filas (un feedback por show): todas quedan igual.
+  document.querySelectorAll('#fbsContent .fbscb').forEach(cb => { if (cb.dataset.id === id) cb.checked = si; });
+  fbsSelPintar();
+}
+function fbsMarcarTabla(cb) {
+  const t = cb.closest('table'); if (!t) return;
+  t.querySelectorAll('.fbscb').forEach(x => { x.checked = cb.checked; if (cb.checked) fbsSel.add(x.dataset.id); else fbsSel.delete(x.dataset.id); });
+  document.querySelectorAll('#fbsContent .fbscb').forEach(x => { x.checked = fbsSel.has(x.dataset.id); });
+  fbsSelPintar();
+}
+function fbsSelLimpiar() { fbsSel.clear(); document.querySelectorAll('#fbsContent .fbscb, #fbsContent .fbscb-todos').forEach(x => { x.checked = false; }); fbsSelPintar(); }
 function renderFeedbacksSec() {
   const cont = document.getElementById('fbsContent'); if (!cont) return;
+  { const sh = document.getElementById('fbsShow'); if (sh) sh.style.display = fbsTabActual === 'sup' || fbsTabActual === 'falta' ? 'none' : ''; }
+  fbsSelPintar();
   fbsFaltaBadge();
   if (fbsTabActual === 'sup') { renderHiSupervisores(cont); return; }
   if (fbsTabActual === 'falta') { renderFbsFalta(cont); return; }
   const todas = fbsFilas();
   fbsMesesSelect([...new Set(todas.map(x => x.fecha.slice(0, 7)).filter(Boolean))].sort().reverse());
+  fbsShowsSelect(todas);
   const base = fbsFiltradas(todas, true), tipo = document.getElementById('fbsTipo').value, l = tipo ? fbsFiltradas(base) : base;
   const num = x => x.toLocaleString('es-AR'), cuenta = f => base.filter(f).length;
   const col = k => cuenta(x => String(x.color) === k && x.f.puntaje != null);
@@ -22872,10 +22911,10 @@ function renderFeedbacksSec() {
   if (!l.length) { cont.innerHTML = chips + '<div class="empty">' + (todas.length ? 'Nada con ese filtro.' : 'Todavía no hay feedbacks.') + '</div>'; return; }
   // Por mes, plegados (con una búsqueda o un mes elegido, abiertos); cada mes muestra de a ${FBS_POR_PAGINA}.
   const porMes = new Map(); l.forEach(x => { const m = x.fecha.slice(0, 7); if (!porMes.has(m)) porMes.set(m, []); porMes.get(m).push(x); });
-  const todoAbierto = !!(hiNorm(document.getElementById('fbsSrch').value) || document.getElementById('fbsMes').value);
+  const todoAbierto = !!(hiNorm(document.getElementById('fbsSrch').value) || document.getElementById('fbsMes').value || document.getElementById('fbsShow').value);
   const fila = x => {
       const nv = fbsNuevo(x);
-      return `<tr onclick="${x.p ? `openFbHistory('${x.p.id}')` : ''}" title="${x.p ? 'Ver todos sus feedbacks' : ''}"><td class="fbx-fecha">${fechaDMA(x.fecha)}</td>
+      return `<tr onclick="${x.p ? `openFbHistory('${x.p.id}')` : ''}" title="${x.p ? 'Ver todos sus feedbacks' : ''}"><td onclick="event.stopPropagation()" title="${x.p ? 'Elegirla para sumarla a un evento' : ''}" style="cursor:default">${x.p ? `<input type="checkbox" class="cb fbscb" data-id="${x.p.id}"${fbsSel.has(x.p.id) ? ' checked' : ''} onchange="fbsMarcar(this.dataset.id, this.checked)" aria-label="Elegir para sumar a un evento">` : ''}</td><td class="fbx-fecha">${fechaDMA(x.fecha)}</td>
         <td><div class="fbv-nom">${x.p ? eN(x.p.nombre) : 'Persona borrada'}</div>${nv ? `<span class="sv-nuevo-panel fbx-nv">${nv}</span>` : ''}</td>
         <td class="fbx-cuerpo">${fbCuerpoHTML(x.f, x.conv, true)}</td>
         <td class="fbx-cargo">${e(fbCargoTxt(x.f))}</td>
@@ -22885,7 +22924,7 @@ function renderFeedbacksSec() {
     const abierto = todoAbierto || fbsMesesAbiertos.has(m), boton = hiMesBoton('fbs', m, abierto, xs.length.toLocaleString('es-AR') + ' feedback' + (xs.length === 1 ? '' : 's'));
     if (!abierto) return boton;
     const cuantos = (fbsMesPag[m] || 1) * FBS_POR_PAGINA, vista = xs.slice(0, cuantos);
-    return boton + `<div class="fbv-tabla hi-tabla fbx-tabla hi-mes-cuerpo"><table><thead><tr><th style="width:96px">Fecha</th><th style="width:220px">Persona</th><th>Feedback</th><th style="width:160px">Cargó</th><th style="width:120px">Resultado</th></tr></thead><tbody>`
+    return boton + `<div class="fbv-tabla hi-tabla fbx-tabla hi-mes-cuerpo"><table><thead><tr><th style="width:34px"><input type="checkbox" class="cb fbscb-todos" onchange="fbsMarcarTabla(this)" title="Elegir a todos los de esta lista" aria-label="Elegir a todos"></th><th style="width:96px">Fecha</th><th style="width:220px">Persona</th><th>Feedback</th><th style="width:160px">Cargó</th><th style="width:120px">Resultado</th></tr></thead><tbody>`
       + vista.map(fila).join('') + '</tbody></table></div>'
       + (xs.length > vista.length ? `<div style="text-align:center;margin:-4px 0 14px"><button class="btn btn-sec btn-sm" onclick="fbsMesPag['${m}']=(fbsMesPag['${m}']||1)+1;renderFeedbacksSec()">Mostrar ${Math.min(FBS_POR_PAGINA, xs.length - vista.length)} más (quedan ${xs.length - vista.length})</button></div>` : '');
   }).join('');
