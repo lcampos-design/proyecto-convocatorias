@@ -77,7 +77,7 @@ const SB_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS
 const ROLES_PANEL = ['admin', 'admin_movistar', 'admin_externos'];
 // Quien llama: logueado, con su ficha (rol y zona). El panel (admin) siempre; desde el 2-dic también las cuentas de
 // Eventos externos (cuentas-externos.sql), que pasan lista desde la app, pero sólo en un evento que tengan asignado.
-const ZONAS_EXTERNOS = ['servicios', 'acreditaciones', 'asistente_acreditaciones', 'corporativo_externos'];
+const ZONAS_EXTERNOS = ['servicios', 'acreditaciones', 'asistente_acreditaciones', 'supervisores', 'corporativo_externos'];
 async function quienLlama(req) {
   const token = String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return null;
@@ -124,7 +124,7 @@ export function planTurno(presente, contratos) {
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-const ZONA_NOMBRE = { servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones', corporativo_externos: 'Corporativo' };
+const ZONA_NOMBRE = { servicios: 'Encargado de Servicios', acreditaciones: 'Encargado de Acreditaciones', asistente_acreditaciones: 'Asistente de Acreditaciones', supervisores: 'Supervisor', corporativo_externos: 'Corporativo' };
 // Quién marcó el presente, para el historial: "Encargado de Acreditaciones · Ana López" (el nombre lo puso al entrar).
 export function quienMarco(quien, por) {
   const nombre = String(por || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
