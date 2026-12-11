@@ -1902,7 +1902,7 @@ const svPuestoEnEq = p => svEqParte && p.partes ? p.partes[svEqParte] : p.puesto
 function svEqParteInicial(c) {
   const tA = svTurnoDe(c.id), conA = tA && tA.area ? people.find(p => Object.values(p.partes || {}).includes(tA.area)) : null;
   if (conA) { const k = Object.keys(conA.partes).find(k => conA.partes[k] === tA.area); if (k) return k; }
-  if (svZona === 'servicios') return 'servicios';
+  if ((svZona === 'servicios' || svZona === 'supervisores')) return 'servicios';
   if (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') return 'acreditaciones';
   const n = k => people.filter(p => svEnParte(p, k)).length;
   return n('servicios') >= n('acreditaciones') ? 'servicios' : 'acreditaciones';
@@ -2023,7 +2023,7 @@ function svParteTermino(fin) {
   return hoy <= hasta && (hoy > fin || (hoy === fin && new Date().getHours() >= SV_REC_HORA));
 }
 // Las partes que le tocan a esta cuenta: el encargado de servicios, Servicios; los de acreditaciones, Acreditaciones; el resto, las dos.
-function svPartesDeCuenta() { return svZona === 'servicios' ? ['servicios'] : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? ['acreditaciones'] : ['acreditaciones', 'servicios']; }
+function svPartesDeCuenta() { return (svZona === 'servicios' || svZona === 'supervisores') ? ['servicios'] : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? ['acreditaciones'] : ['acreditaciones', 'servicios']; }
 async function svChequearFin(c) {
   if (!SV_APP_EXT || !c) return false;
   const fs = svFechasDe(c); if (!fs.length || fs[0] > svHoyISO()) return false;
@@ -2332,7 +2332,7 @@ function svParteInicial(c) {
   if (!hay('servicios')) return 'acreditaciones';
   const t0 = svTurnoDe(currentConvId), deArea = t0 && t0.area ? lista.find(x => x.puesto_id === t0.area) : null;
   if (deArea) return svParteDe(c, deArea);
-  if (svZona === 'servicios') return 'servicios';
+  if ((svZona === 'servicios' || svZona === 'supervisores')) return 'servicios';
   if (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') return 'acreditaciones';
   return lista.filter(x => svParteDe(c, x) === 'servicios').length >= lista.filter(x => svParteDe(c, x) === 'acreditaciones').length ? 'servicios' : 'acreditaciones';
 }
@@ -2616,7 +2616,7 @@ function renderLista() {
   if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svMarcaFiltro && base.length ? ({ presente: 'Ningún presente todavía', ausente: 'Ningún ausente', sin: 'No falta marcar a nadie' })[svMarcaFiltro] + (sector ? ' en esta área' : '') : svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
   // (acreditaciones para las de acreditaciones; los demás servicios para la de servicios).
-  const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => svZona === 'servicios' ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;
+  const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => (svZona === 'servicios' || svZona === 'supervisores') ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;
   const grupos = [];
   filas.forEach(x => { const n = x.puesto || 'Sin sector'; let g = grupos.find(y => y.n === n); if (!g) grupos.push(g = { n, l: [], h: x.puesto_horario || '' }); g.l.push(x); });
   // 10-dic (Thomas: «con todas las áreas queda todo mezclado; primero supervisores, después validadores»): arriba los que

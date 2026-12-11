@@ -13134,7 +13134,7 @@ function gmAvisoHTML(myPosts) {
   if (conBackups) {
     const venc = gVencidos(myPosts), cand = gBkCandidatos(myPosts);
     if (venc.length && cand.length) h += fila('⏱ <b>' + venc.length + '</b> del cupo ' + (venc.length === 1 ? 'lleva' : 'llevan') + ' más de <select class="filt" style="font-size:12px;padding:2px 6px" onchange="gBkHoras(this.value)" title="Cuántas horas se espera la respuesta antes de darle el lugar a un back-up (vale para todos los puestos)">'
-      + [6, 12, 24, 48, 72].map(n => '<option value="' + n + '"' + (n === bkHoras ? ' selected' : '') + '>' + n + ' h</option>').join('') + '</select> sin responder y hay <b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's'),
+      + BK_TIEMPOS.map(n => '<option value="' + n + '"' + (n === bkHoras ? ' selected' : '') + '>' + bkTxt(n) + '</option>').join('') + '</select> sin responder y hay <b>' + cand.length + '</b> back-up' + (cand.length === 1 ? '' : 's'),
       '<button class="btn btn-primary btn-xs" onclick="gBackupsPorTiempo()" title="Los que no respondieron bajan a back-up (siguen en la lista) y suben al cupo los back-ups, primero los que ya confirmaron">Darles el lugar a los back-ups</button>');
   }
   if (mal.length) h += fila('✕ <b>' + mal.length + '</b> con el mail rebotado o que no salió', '<button class="btn btn-sec btn-xs" onclick="gmVer(\'mal\')">Verlos</button>');
@@ -13800,7 +13800,10 @@ async function gBackupCambiar(id) {
 }
 // Back-ups por tiempo (11-dic): quien está en el cupo, recibió el mail hace más de bkHoras y no respondió, le deja el
 // lugar a un back-up. No se la saca: baja a back-up, y si después confirma queda de reserva. Las horas van en config.backups_horas.
+// 11-dic (Mercedes: «24 h sirve si es convocatoria con tiempo; si es de hoy mismo se necesita con 15 minutos capaz… que se pueda editar»).
 let bkHoras = 24;
+const BK_TIEMPOS = [0.25, 0.5, 1, 2, 3, 6, 12, 24, 48, 72];
+const bkTxt = h => h < 1 ? Math.round(h * 60) + ' min' : h + ' h';
 function gHorasSinResponder(x) {
   const ts = gmDe(x.id).filter(f => gmClave(f.estado) !== 'fallo').map(f => Date.parse(f.fecha)).filter(n => !isNaN(n));
   return ts.length ? (Date.now() - Math.min(...ts)) / 36e5 : null;
@@ -13822,7 +13825,7 @@ async function gBackupsPorTiempo() {
   const n = Math.min(gVencidos(my).length, gBkCandidatos(my).length); if (!n) return;
   const bajan = gVencidos(my).slice(0, n), suben = gBkCandidatos(my).slice(0, n);
   const nombres = l => l.slice(0, 8).map(x => nombrePropio(x.nombre || '')).join(', ') + (l.length > 8 ? ' y ' + (l.length - 8) + ' más' : '');
-  if (!confirm('Más de ' + bkHoras + ' h sin responder el mail.\n\nBajan a back-up (siguen en la lista; si confirman, quedan de reserva):\n' + nombres(bajan) + '\n\nSuben al cupo (primero los que ya confirmaron):\n' + nombres(suben) + '\n\nPor este cambio no se le manda ningún mail a nadie. ¿Seguir?')) return;
+  if (!confirm('Más de ' + bkTxt(bkHoras) + ' sin responder el mail.\n\nBajan a back-up (siguen en la lista; si confirman, quedan de reserva):\n' + nombres(bajan) + '\n\nSuben al cupo (primero los que ya confirmaron):\n' + nombres(suben) + '\n\n¿Seguir? (Después te pregunto si les avisamos por mail a los que bajan.)')) return;
   try {
     await sbUpdateIn('postulaciones', bajan.map(x => x.id), { backup: true });
     bajan.forEach(x => { x.backup = true; });
@@ -13830,6 +13833,13 @@ async function gBackupsPorTiempo() {
     suben.forEach(x => { x.backup = false; });
   } catch (_) { [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} }); return; }
   [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
+  // 11-dic (Mercedes: «sería bueno avisar, porque gente que no nos confirmó, como tenía los datos de la convocatoria, fue igual»).
+  if (confirm('¿Les mandamos un mail a ' + (n === 1 ? nombres(bajan) : 'los ' + n + ' que bajaron') + ' avisando que su lugar pasó a otra persona y que no se presenten?')) {
+    let ok = 0, mal = 0;
+    for (const x of bajan) { const r = await gMailAviso(x, c, 'Tu lugar fue reasignado', ['No recibimos tu confirmación para ' + gDondeTxt(x, c) + ' y tuvimos que darle tu lugar a otra persona.', 'Por favor, no te presentes. Si todavía podés y querés quedar en lista de espera, respondé este mail y te avisamos si se libera un lugar.']); if (r === 'ok') { ok++; await new Promise(z => setTimeout(z, 600)); } else mal++; }
+    toast((ok ? '✓ Aviso enviado a ' + ok : '') + (ok && mal ? ' · ' : '') + (mal ? mal + ' sin mail o no salió: avisales por teléfono' : ''));
+    try { renderGestList(); } catch (_) {}
+  }
   const sinMail = suben.filter(gSinMail).length;
   toast('✓ ' + n + (n === 1 ? ' back-up subió' : ' back-ups subieron') + ' al cupo' + (sinMail ? '. A ' + sinMail + ' todavía no se le' + (sinMail === 1 ? '' : 's') + ' mandó el mail: está el botón arriba de la lista' : ''));
 }
@@ -16340,6 +16350,33 @@ async function changePostSt(id, sel) { const p = posts.find(x => x.id === id); i
 // La ✕ de Postulaciones (9-dic, Mercedes: «la ✕ borra a la persona del puesto. Debería preguntar si querés quitarla o
 // marcar "no viene" (para que quede registro)»). «No viene» es lo mismo que cuando contesta que no al mail: queda en la
 // lista, sale del cupo y deja de ocupar esos días. «Sacar del puesto» la borra, como antes.
+// Un aviso corto por mail a alguien de la lista del puesto (11-dic): cancelación, o que su lugar pasó a otra persona.
+// Queda en el registro de mails del evento (tipo «cancelado»: no cuenta como mail de confirmación).
+async function gMailAviso(x, c, asunto, parrafos) {
+  const para = String(getPersonaEmail(x) || '').trim();
+  if (!para.includes('@')) return 'sin_mail';
+  const pila = (nombrePropio(x.nombre || '').split(/\s+/)[0] || '').trim();
+  const arena = normArea(c.area) === 'movistar_arena', from = arena ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
+  const texto = 'Hola' + (pila ? ', ' + pila : '') + ':\n\n' + parrafos.join('\n\n') + '\n\nSaludos,\nShow Business Solutions';
+  try {
+    const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ from, to: [para], subject: asunto + ' · ' + c.nombre, html: renderEmailHtml(texto, from, arena ? 'movistar' : 'externos', null), text: texto }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return 'error';
+    try { await gmRegistrar({ postulacionId: x.id, personaId: x.personaId, email: para }, c.id, 'cancelado', data); } catch (_) {}
+  } catch (_) { return 'error'; }
+  return 'ok';
+}
+// Dónde y cuándo era, para esos avisos: «Festival · Turno 1 (Vie 11/12 al Dom 13/12 · 3 días)».
+function gDondeTxt(x, c) {
+  const p = ((c && c.puestos) || []).find(q => q.id === x.puestoId), d = diasRealesDePost(c, x), dias = d.length ? d : (p ? fechasDePuesto(c, p) : []);
+  return c.nombre + (p && p.nombre ? ' · ' + p.nombre : '') + (dias.length ? ' (' + diasTexto(dias) + ')' : '');
+}
+// ¿Ya le llegó (o pudo llegarle) la convocatoria? Respondió, o el mail salió.
+function gYaAvisada(x) { return !!x && x.estado !== 'rechazado' && (!!x.confirmacion || ['env', 'entr', 'abr', 'dem'].includes(gmEstadoDe(x).k)); }
+async function gAvisarCancelacion(x, c) {
+  const r = await gMailAviso(x, c, 'Convocatoria cancelada', ['Te avisamos que se canceló tu convocatoria para ' + gDondeTxt(x, c) + '.', 'No tenés que presentarte. Cualquier duda, respondé este mail.']);
+  toast(r === 'ok' ? '✓ Aviso de cancelación enviado a ' + nombrePropio(x.nombre || '') : r === 'sin_mail' ? nombrePropio(x.nombre || '') + ' no tiene mail: avisale por teléfono' : 'El aviso de cancelación no salió: avisale por teléfono');
+}
 function delPost(id) {
   const x = posts.find(y => y.id === id); if (!x) return;
   const yaNo = x.estado === 'rechazado';
@@ -16349,6 +16386,10 @@ function delPost(id) {
     + (yaNo ? 'Ya figura como «' + (x.confirmacion === 'no' ? 'No viene' : 'Rechazado') + '». ¿La sacás del puesto? Se borra y no queda registro de que estuvo convocada.'
       : 'Podés marcar que no viene o sacarla del puesto:<ul style="margin:8px 0 0 18px;padding:0"><li style="margin-bottom:4px">«No viene»: queda en la lista con ese estado (el registro de que se la convocó), sale del cupo y deja de ocupar esos días.</li><li>«Sacar del puesto»: se borra, como si nunca hubiera estado.</li></ul>')
     + (pres ? '<div class="tg-aviso" style="margin-top:10px">Tiene ' + pres + (pres === 1 ? ' presente cargado' : ' presentes cargados') + ': si la sacás del puesto, se pierden.</div>' : '')
+    // 11-dic (Mercedes: «en turnos de acreditaciones lo vi, en servicios la verdad no y por eso hice el pedido»).
+    + (gYaAvisada(x) ? (getPersonaEmail(x)
+      ? '<label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;cursor:pointer"><input type="checkbox" class="cb" id="qpAvisar" style="margin-top:2px"> <span>Ya tenía la convocatoria. Mandarle un mail avisando que se canceló y que no se presente.</span></label>'
+      : '<div class="tg-aviso" style="margin-top:10px">Ya tenía la convocatoria y no tiene mail cargado: avisale por teléfono.</div>') : '')
     + '</div>';
   document.getElementById('qpBotones').innerHTML = '<button class="btn btn-sec" onclick="closeM(\'mQuitarPost\')">Cancelar</button>'
     + '<button class="btn btn-danger" onclick="qpSacar(\'' + x.id + '\')">Sacar del puesto</button>'
@@ -16358,16 +16399,22 @@ function delPost(id) {
 async function qpNoViene(id) {
   const x = posts.find(y => y.id === id); if (!x) return;
   const cambios = { estado: 'rechazado', confirmacion: 'no', confirmacion_at: new Date().toISOString() };
+  const avisar = !!(document.getElementById('qpAvisar') || {}).checked, cv = convs.find(k => k.id === x.convId), copia = Object.assign({}, x);
   closeM('mQuitarPost');
   try { await sbUpdate('postulaciones', id, cambios); } catch (_) { return; }
+  if (avisar && cv) gAvisarCancelacion(copia, cv);
   Object.assign(x, cambios); tgIdx = null;
   renderGestList(); renderPuestos(); renderDetStats();
   toast('✓ ' + nombrePropio(x.nombre || '') + ': «No viene»');
 }
 async function qpSacar(id) {
+  const x0 = posts.find(y => y.id === id), cv = x0 && convs.find(k => k.id === x0.convId), avisar = !!(document.getElementById('qpAvisar') || {}).checked;
+  // El aviso sale antes de borrarla (después ya no hay a quién anotárselo).
+  const txtDonde = x0 && cv ? gDondeTxt(x0, cv) : '';
   closeM('mQuitarPost');
+  if (avisar && x0 && cv) await gAvisarCancelacion(x0, cv);
   posts = posts.filter(x => x.id !== id); renderGestList(); renderPuestos(); renderDetStats();
-  try { await sbDelete('postulaciones', id); toast('Sacada del puesto'); } catch (_) {}
+  try { await sbDelete('postulaciones', id); if (!avisar) toast('Sacada del puesto'); } catch (_) {}
 }
 
 function toggleGestAll() { const v = document.getElementById('gSelAll').checked; document.querySelectorAll('.gcb').forEach(c => c.checked = v); checkGestBulk(); }
