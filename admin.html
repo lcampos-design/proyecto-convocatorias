@@ -12485,18 +12485,23 @@ async function pedLeerPdf(buf) {
 }
 // De los renglones a las filas del pedido: «recurso · cantidad · $…». Cada grupo termina en su Supervisor o en un subtotal.
 function pedArmar(lineas, rotulos) {
-  const filas = []; let info = [], seg = [], segs = [];
+  const filas = []; let info = [], seg = [], segs = [], suelto = '', gSig = '';
   const cerrar = () => { if (seg.length) segs.push(seg); seg = []; };
   lineas.forEach(l => {
     const txt = String(l.txt || '').replace(/\s+/g, ' ').trim(); if (!txt) return;
     if (/^(show|fecha)\b/i.test(txt)) { info.push(txt.replace(/\s+citaciones.*$/i, '').replace(/^(show|fecha)\s*:?\s*/i, '')); return; }
-    if (/^(sub ?total|total)\b/i.test(txt)) { cerrar(); return; }
-    const m = txt.match(/^(.*?[a-záéíóúñ].*?)[\s\t]+(\d{1,3})(?:[\s\t]+\$|[\s\t]*$)/i); if (!m || /^recursos?\b/i.test(m[1])) return;
+    if (/^(sub ?total|total)\b/i.test(txt)) { cerrar(); suelto = ''; gSig = ''; return; }
+    // Un renglón con sólo el rótulo del grupo, o con sólo el nombre del recurso (la cantidad viene en el siguiente).
+    if (!/\d/.test(txt)) { const gg = pedGrupoDe(txt); if (gg) { cerrar(); gSig = gg; suelto = ''; } else suelto = /^(recursos?|cantidad|detalles)\b/i.test(txt) ? '' : txt; return; }
+    let m = txt.match(/^(.*?[a-záéíóúñ].*?)\s*(\d{1,3})(?:\s+\$|\s*$)/i);
+    if (!m && suelto) { const m2 = txt.match(/^(\d{1,3})(?:\s+\$|\s*$)/); if (m2) m = [txt, suelto, m2[1]]; }
+    suelto = ''; if (!m || /^recursos?\b/i.test(m[1])) return;
     let rec = m[1].trim(), g = '';
     // El rótulo del grupo, si vino en el mismo renglón («ANILLO Post Molinetes 2 …»).
     const pal = rec.split(' '); for (let k = Math.min(2, pal.length - 1); k >= 1; k--) { const pre = pal.slice(0, k).join(' '), gg = pre === pre.toUpperCase() && pal.slice(k).join(' ') !== pal.slice(k).join(' ').toUpperCase() ? pedGrupoDe(pre) : ''; if (gg) { g = gg; rec = pal.slice(k).join(' '); break; } }
-    const f = { rec, cant: Number(m[2]) || 0, g, n: l.n, y: l.y, bk: 0, on: true }; if (!f.cant) return;
-    filas.push(f); seg.push(f); if (/^superv/i.test(rec)) cerrar();
+    const f = { rec, cant: Number(m[2]) || 0, g: g || gSig, n: l.n, y: l.y, bk: 0, on: true }; if (!f.cant) return;
+    // El Supervisor cierra el grupo, salvo que sea el primero (en Premium va arriba).
+    filas.push(f); seg.push(f); if (/^superv/i.test(rec) && seg.length > 1) cerrar();
   });
   cerrar();
   segs.forEach(s => {
