@@ -1648,6 +1648,7 @@ tr.fila-dijo-no .disp-nom{color:#71717A}
 .tg-grid{display:grid;gap:8px;align-items:stretch;min-width:min-content}
 .tg-dh{font-size:13px;font-weight:600;color:var(--tg-gris);padding:0 2px 4px}
 .tg-rh{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:0 8px 0 0;border:none;background:none;text-align:left;font-family:inherit;cursor:pointer}
+.tg-rh[draggable]{cursor:grab}.tg-rh.sobre{box-shadow:inset 0 3px 0 #1B3A6B,0 -8px 0 #fff,0 8px 0 #fff,-8px 0 0 #fff,8px 0 0 #fff}
 .tg-rh b{font-size:14px;font-weight:650;color:var(--tg-tinta)}
 .tg-rh span{font-size:12.5px;color:var(--tg-gris)}
 .tg-rh .tg-rh-h{color:var(--tg-tinta);font-weight:500;white-space:nowrap}
@@ -14549,6 +14550,34 @@ async function tgTurnosAlDia(c) {
   try { const { data, error } = await sb.from('convocatorias').select('turnos').eq('id', c.id).maybeSingle(); if (!error && data && Array.isArray(data.turnos)) c.turnos = data.turnos; } catch (_) {}
 }
 
+// ── El orden de las filas, a mano (13-dic, Mercedes: «que en la grilla de turnos de Acreditaciones podamos ordenar las
+// filas manualmente, arrastrándolas, y que quede guardado ese orden… Coordinadora, Asistente, Operadores TM, TT, TN…
+// que se respete tanto en la grilla como en la planilla y las exportaciones de Excel y PDF») ── Se arrastra el nombre de
+// la fila. Va en config.turnos_orden: { evento: [claves en orden] }; sin orden guardado, el de siempre (por horario).
+let tgOrden = {}, tgArrastra = null;
+async function tgOrdenAlDia(convId) {
+  try { const { data, error } = await sb.from('config').select('value').eq('key', 'turnos_orden').maybeSingle(); if (error) return;
+    const v = data && data.value; if (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v[convId])) tgOrden[convId] = v[convId].map(String); else delete tgOrden[convId]; } catch (_) {}
+}
+async function tgOrdenGuardar(convId) {
+  try {
+    const { data, error } = await sb.from('config').select('value').eq('key', 'turnos_orden').maybeSingle(); if (error) throw error;
+    const base = data && data.value && typeof data.value === 'object' && !Array.isArray(data.value) ? Object.assign({}, data.value) : {};
+    if (tgOrden[convId] && tgOrden[convId].length) base[convId] = tgOrden[convId]; else delete base[convId];
+    const r = await sb.from('config').upsert({ key: 'turnos_orden', value: base, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
+  } catch (_) { toast('No se pudo guardar el orden de las filas: reintentá'); }
+}
+function tgArrastrar(ev, clave) { tgArrastra = clave; try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', clave); } catch (_) {} }
+function tgSobre(ev, el) { if (!tgArrastra) return; ev.preventDefault(); document.querySelectorAll('.tg-rh.sobre').forEach(x => { if (x !== el) x.classList.remove('sobre'); }); el.classList.add('sobre'); }
+// Soltar una fila sobre otra: pasa a ese lugar (la otra y las de abajo corren uno).
+async function tgSoltar(ev, clave) {
+  ev.preventDefault(); const de = tgArrastra; tgArrastra = null; const c = convs.find(x => x.id === tgConvId); if (!c || !de || de === clave) { document.querySelectorAll('.tg-rh.sobre').forEach(x => x.classList.remove('sobre')); return; }
+  const claves = tgGrilla(c).filas.map(f => f.clave), i = claves.indexOf(de), j = claves.indexOf(clave); if (i < 0 || j < 0) return;
+  claves.splice(i, 1); claves.splice(j, 0, de);
+  tgOrden[c.id] = claves; renderTurnosAcr(); await tgOrdenGuardar(c.id); toast('✓ Orden de las filas guardado');
+}
+async function tgOrdenSacar() { const c = convs.find(x => x.id === tgConvId); if (!c) return; delete tgOrden[c.id]; renderTurnosAcr(); await tgOrdenGuardar(c.id); toast('Las filas vuelven a ordenarse por horario'); }
+
 function asignacionesDe(post) { return post && post.asignaciones && typeof post.asignaciones === 'object' ? post.asignaciones : {}; }
 function tgTurnos(c) { return (Array.isArray(c && c.turnos) ? c.turnos : []).filter(t => t && t.id && t.fecha); }
 function tgEsGrilla(c) { return tgTurnos(c).some(t => t.nombre); }
@@ -14576,6 +14605,8 @@ function tgGrilla(c) {
     filas.push({ clave: k, nombre: t.nombre, franja: t.franja || '', horario: t.horario || '', horarioUnico: hs.length === 1, cupo: t.cupo || '', monto: t.monto == null ? '' : t.monto, puestoId: t.puestoId || '', pago: t.pago === 'periodo' ? 'periodo' : '' }); });
   tgFilasExtra.filter(f => f.convId === c.id).forEach(f => { const k = 'n:' + hiNorm(f.nombre); if (vistas.has(k)) return; vistas.add(k); filas.push(Object.assign({}, f, { clave: k, virtual: true, horarioUnico: true })); });
   filas.sort((a, b) => tgRango(a) - tgRango(b) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
+  // Con un orden puesto a mano (13-dic), ése; las filas nuevas, al final, como venían.
+  { const o = tgOrden[c.id]; if (Array.isArray(o) && o.length) { const pos = f => { const i = o.indexOf(f.clave); return i < 0 ? 1e6 : i; }, base = new Map(filas.map((f, i) => [f, i])); filas.sort((a, b) => pos(a) - pos(b) || base.get(a) - base.get(b)); } }
   return { dias, filas, celda: (dia, clave) => ts.find(t => t.fecha === dia && t.nombre && tgClave(t) === clave) || null };
 }
 function tgEnTurno(convId, slotId) { return posts.filter(x => x.convId === convId && asignacionesDe(x)[slotId]); }
@@ -14625,7 +14656,7 @@ async function openTurnosAcr() {
   document.getElementById('tgCuerpo').innerHTML = '<div class="empty">Cargando…</div>';
   showM('mTurnosAcr');
   // Lo último de la base: los turnos y las filas que todavía no tienen días.
-  await Promise.all([tgTurnosAlDia(c), tgFilasAlDia(c.id)]);
+  await Promise.all([tgTurnosAlDia(c), tgFilasAlDia(c.id), tgOrdenAlDia(c.id)]);
   // Un evento sin la grilla arranca con las tres filas del video, vacías: se cargan tocando las celdas. Se guardan ya,
   // así no se pierden cuando una de ellas tiene días y las otras todavía no.
   if (!tgEsGrilla(c) && !tgFilasExtra.some(f => f.convId === c.id)) {
@@ -14790,7 +14821,7 @@ function tgGrillaHTML(c) {
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
   const cab = '<div></div>' + g.dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEtapaHTML(c, d) + '<span class="tg-sd-mas">+ showday</span>'}</button>`).join('');
-  const filas = g.filas.map(f => `<button type="button" class="tg-rh" onclick="tgFila(event,'${e(f.clave)}')" title="Cambiar ${e(f.nombre)}: nombre, horario, cupo, monto y puesto"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span>${f.pago === 'periodo' && tgMonto(f.monto) ? '<span class="tg-rh-h" title="Un solo contrato por el total, con el primer presente">' + e(tgPlata(tgMonto(f.monto))) + ' por el período</span>' : ''}<span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
+  const filas = g.filas.map(f => `<button type="button" class="tg-rh" draggable="true" ondragstart="tgArrastrar(event,'${e(f.clave)}')" ondragover="tgSobre(event,this)" ondragleave="this.classList.remove('sobre')" ondrop="tgSoltar(event,'${e(f.clave)}')" ondragend="tgArrastra=null" onclick="tgFila(event,'${e(f.clave)}')" title="Tocá para cambiar ${e(f.nombre)} (nombre, horario, cupo, monto y puesto). Arrastrala para cambiarla de lugar"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span>${f.pago === 'periodo' && tgMonto(f.monto) ? '<span class="tg-rh-h" title="Un solo contrato por el total, con el primer presente">' + e(tgPlata(tgMonto(f.monto))) + ' por el período</span>' : ''}<span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
     const ORD = { confirmado: 0, avisado: 1, propuesto: 2 };
@@ -14811,7 +14842,8 @@ function tgGrillaHTML(c) {
     return `<div class="tg-celda">${cards}${lib}${al}${x}</div>`;
   }).join('')).join('');
   const mas = `<button type="button" class="tg-mas" onclick="tgFila(event,'')" title="Sumar otro turno a la grilla (por ejemplo, uno de 12 horas)">+ Turno</button>`;
-  return `<div class="tg-scroll"><div class="tg-grid" style="grid-template-columns:150px repeat(${nd},minmax(150px,1fr))">${cab}${filas}${mas}</div></div>
+  const ordenNota = g.filas.length > 1 ? '<div class="tg-nota" style="margin:8px 0 0">Para ordenar las filas, arrastrá el nombre de una y soltala sobre otra: el orden queda guardado y es el de la planilla, el Excel y el PDF.' + (tgOrden[c.id] ? ' <button type="button" class="btn btn-sec btn-xs" onclick="tgOrdenSacar()">Volver al orden por horario</button>' : '') + '</div>' : '';
+  return `<div class="tg-scroll"><div class="tg-grid" style="grid-template-columns:150px repeat(${nd},minmax(150px,1fr))">${cab}${filas}${mas}</div></div>${ordenNota}
     <div class="tg-pie">${tgLeyendaHTML(c)}
       ${tgAviso && !avisoPuesto ? pastilla(tgAviso) : ''}
       ${tgMailBotonesHTML(c)}</div>`;
@@ -14824,9 +14856,15 @@ function tgMatriz(c) {
   g.filas.filter(f => !f.virtual).forEach(f => {
     const porDia = g.dias.map(d => { const t = g.celda(d, f.clave); if (!t) return null; const en = delConv.filter(x => asignacionesDe(x)[t.id] && asignacionesDe(x)[t.id] !== 'rechazado').sort((a, b) => (asignacionesDe(a)[t.id] === 'confirmado' ? 0 : 1) - (asignacionesDe(b)[t.id] === 'confirmado' ? 0 : 1)); return { t, en, cupo: Math.max(1, Number(t.cupo) || 1) }; });
     const alto = Math.max(1, ...porDia.map(x => x ? Math.max(x.cupo, x.en.length) : 0));
+    // Cada persona queda en la misma fila todos sus días (13-dic, Mercedes: «que quede en la misma fila del operador, como
+    // en el Drive»): conserva el lugar que tuvo el día anterior; si está ocupado o es nueva, el primero libre.
+    { const lugarDe = new Map(); porDia.forEach(x => { if (!x) return; const fila = new Array(alto).fill(null), sueltos = [];
+        x.en.forEach(p => { const k = p.personaId || p.id, l = lugarDe.get(k); if (l != null && l < alto && !fila[l]) fila[l] = p; else sueltos.push(p); });
+        sueltos.forEach(p => { const l = fila.findIndex(z => !z); if (l >= 0) { fila[l] = p; lugarDe.set(p.personaId || p.id, l); } });
+        x.fila = fila; }); }
     for (let i = 0; i < alto; i++) filas.push({ nombre: f.nombre, horario: f.horarioUnico ? f.horario : '', i, celdas: porDia.map(x => {
-      if (!x || (i >= x.cupo && i >= x.en.length)) return null;
-      const p = x.en[i]; if (!p) return { libre: true, texto: x.t.horario || '' };
+      if (!x || (i >= x.cupo && i >= x.en.length && !x.fila[i])) return null;
+      const p = x.fila[i]; if (!p) return { libre: true, texto: x.t.horario || '' };
       return { x: p, estado: asignacionesDe(p)[x.t.id], conf: asignacionesDe(p)[x.t.id] === 'confirmado', presente: presentesDe(p)[x.t.id] === 'presente', texto: tgNombreCorto(p), hor: x.t.horario || '' };
     }) });
   });
@@ -14850,7 +14888,7 @@ function tgPlanillaHTML(c) {
     + todo.dias.map(d => '<button type="button" class="turno-chip chico' + (tgPlDias.has(d) ? ' on' : '') + '" onclick="tgPlToggleDia(\'' + e(d) + '\')">' + e(tgDia(d)) + '</button>').join('') + '</div>';
   const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th' + (tgEsShowday(c, d) ? ' class="sd"' : '') + '>' + e(tgDia(d)) + tgEtapaHTML(c, d) + '</th>').join('');
   const filas = m.filas.map(f => '<tr><td class="tg-pl-c"><b>' + e(f.nombre) + '</b>' + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>'
-    + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : x.estado === 'avisado' ? 'tg-pl-falta' : 'tg-pl-prop') + '" data-pid="' + e(x.x.personaId || '') + '" title="' + (TG_ESTADOS[x.estado] || '') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + '</td>').join('') + '</tr>').join('');
+    + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : x.estado === 'avisado' ? 'tg-pl-falta' : 'tg-pl-prop') + '" data-pid="' + e(x.x.personaId || '') + '" title="' + (TG_ESTADOS[x.estado] || '') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + (!f.horario && x.hor ? '<span style="display:block;font-size:10.5px;font-weight:400;opacity:.8">' + e(x.hor) + '</span>' : '') + '</td>').join('') + '</tr>').join('');
   return `<div class="tg-pl-acc">${chips}<span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()" title="Baja en Excel los días elegidos, con los colores">↓ Excel</button> <button type="button" class="btn btn-sec btn-sm" onclick="tgPdfGrilla()" title="Abre la planilla de los días elegidos para guardarla en PDF o imprimirla">↓ PDF</button></span></div>
     <div class="tg-nota" style="margin:0 0 10px">Una fila por lugar; en cada día, quien va (blanco sin mail, naranja mail enviado, azul confirmó) o el horario si está libre.${tgPlDias.size ? ' Se ven ' + m.dias.length + ' de ' + todo.dias.length + ' días.' : ''}</div>
     <div class="tg-scroll"><table class="tg-pl"><thead><tr>${cab}</tr></thead><tbody>${filas}</tbody></table></div>`;
@@ -14861,7 +14899,7 @@ function tgPlFilas(c) {
   const dia = d => { const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('es-AR', { weekday: 'long' }).toUpperCase() + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
   const filas = [['CARGO', 'HORARIO'].concat(m.dias.map(d => dia(d) + (tgEtapa(c, d) ? ' · ' + tgEtapa(c, d).toUpperCase() : '')))], celdas = {};
   m.filas.forEach((f, i) => {
-    filas.push([f.nombre, f.horario].concat(f.celdas.map(x => !x ? '' : x.libre ? x.texto : x.texto + (x.conf ? '' : x.estado === 'avisado' ? ' (falta confirmar)' : ' (sin mail)'))));
+    filas.push([f.nombre, f.horario].concat(f.celdas.map(x => !x ? '' : x.libre ? x.texto : x.texto + (!f.horario && x.hor ? ' · ' + x.hor : '') + (x.conf ? '' : x.estado === 'avisado' ? ' (falta confirmar)' : ' (sin mail)'))));
     f.celdas.forEach((x, j) => { if (x) celdas[(i + 1) + ',' + (j + 2)] = TG_PL_COLOR[tgPlEstado(x)]; });
   });
   return { m, filas, celdas };
@@ -14904,7 +14942,7 @@ function tgPdfGrilla() {
     @media print{body{padding:0}}
   </style></head><body><h1>Grilla de turnos · ${e(nombre)}</h1><div class="sub">${c.venue ? e(c.venue) + ' · ' : ''}${m.dias.length} día${m.dias.length === 1 ? '' : 's'} · Show Business Solutions · ${new Date().toLocaleDateString('es-AR')}</div>
   <table><thead><tr><th>Cargo</th>${m.dias.map(d => '<th>' + e(tgDia(d)) + (tgEtapa(c, d) ? ' · ' + tgEtapa(c, d) : '') + '</th>').join('')}</tr></thead><tbody>
-  ${m.filas.map(f => '<tr><td class="c">' + e(f.nombre) + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>' + f.celdas.map(x => !x ? '<td class="v"></td>' : '<td style="' + col[tgPlEstado(x)] + '">' + e(x.libre ? x.texto : tgApellido(x.x) + (x.presente ? ' · P' : '')) + '</td>').join('') + '</tr>').join('')}
+  ${m.filas.map(f => '<tr><td class="c">' + e(f.nombre) + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>' + f.celdas.map(x => !x ? '<td class="v"></td>' : '<td style="' + col[tgPlEstado(x)] + '">' + e(x.libre ? x.texto : tgApellido(x.x) + (!f.horario && x.hor ? ' · ' + x.hor : '') + (x.presente ? ' · P' : '')) + '</td>').join('') + '</tr>').join('')}
   </tbody></table>
   <div class="ley"><span><i style="background:#1B3A6B"></i>Confirmó</span><span><i style="background:#FBE6C9"></i>Mail enviado</span><span><i style="background:#fff"></i>Sin mail</span><span><i style="background:#F7F7F8"></i>Libre (horario)</span></div>
   <script>setTimeout(function(){ window.print(); }, 300);<\/script></body></html>`;
