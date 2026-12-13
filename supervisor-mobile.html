@@ -1240,7 +1240,12 @@ async function loadData() {
     const todas = misConvs || [], suya = svAreaDe(SV_APP_EXT ? 'externos' : 'movistar_arena');
     // 10-dic (Thomas: «10 y 11 de Diciembre no tiene que estar, está todo en Maná y Airbag»): en Externos, un evento sin
     // nadie aprobado ni confirmado no se muestra (aparece solo cuando tenga gente).
-    convs = todas.filter(c => svAreaDe(c.area) === suya && !(SV_APP_EXT && 'personas' in c && !Number(c.personas)));
+    // 13-dic (Mercedes: «termina el evento y no los pueden ver más; dar 24 hs por las dudas para cargar el feedback y nada
+    // más»): en Externos, las cuentas compartidas (encargados, asistentes, corporativo) dejan de ver el evento al día
+    // siguiente del día después de su última fecha. Los usuarios personales (RR. HH., gerencia) lo siguen viendo.
+    const ayer = (() => { const d = new Date(Date.now() - 30 * 3600e3); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+    const vencido = c => { const fs = svFechasDe(c); return SV_APP_EXT && !!svZona && fs.length > 0 && fs[fs.length - 1] < ayer; };
+    convs = todas.filter(c => svAreaDe(c.area) === suya && !(SV_APP_EXT && 'personas' in c && !Number(c.personas)) && !vencido(c));
     svDeLaOtra = todas.filter(c => svAreaDe(c.area) === svAreaDe(SV_APP_EXT ? 'movistar_arena' : 'externos')).length;
     // Cuáles están en el Centro de Control (sólo en esos se cargan incidencias).
     controlIds = null;
@@ -2145,7 +2150,10 @@ function openFbSheet(personaId, convId) {
   const myFbs = p ? (deTodos ? p.feedbacks_evento : svVeHistorialFb() ? (p.mis_feedbacks || []) : svFbDelDia(p)) : [];
   const prev = document.getElementById('fbPrevSection');
   prev.querySelector('.fb-prev-title').textContent = deTodos ? 'Los feedbacks de este evento' : 'Mis feedbacks anteriores para esta persona';
-  if (myFbs.length) {
+  if (myFbs.length && SV_APP_EXT) {
+    prev.style.display = 'block'; prev.querySelector('.fb-prev-title').textContent = 'Feedback de este evento';
+    document.getElementById('fbPrevList').innerHTML = '<div class="fb-prev-item"><div style="font-size:12px;color:var(--tinta)">Ya tiene ' + myFbs.length + (myFbs.length === 1 ? ' feedback cargado' : ' feedbacks cargados') + '. Los ve RR. HH. en el panel.</div></div>';
+  } else if (myFbs.length) {
     prev.style.display = 'block';
     const cuando = f => (f.fecha ? fmtFecha(f.fecha) : f.created_at ? new Date(f.created_at).toLocaleDateString('es-AR') : '') + (svEqPartes && f.parte && SV_PARTES[f.parte] ? ' · ' + SV_PARTES[f.parte] : '');
     document.getElementById('fbPrevList').innerHTML = myFbs.map(f => `<div class="fb-prev-item">${f.puntaje ? `<span class="sem sem-${f.puntaje}">${f.puntaje}</span>` : '<span class="sem" style="background:var(--fondo);color:var(--tinta)">✎</span>'}<div><div style="font-size:12px;color:var(--tinta)">${f.promedio != null ? '<strong>' + f.promedio + ' de 5</strong> · ' : f.puntaje ? '' : '<strong>Comentario</strong> · '}${esc(f.comentario||'Sin comentario')}</div><div style="font-size:11px;color:var(--gris)">${esc(cuando(f))}${f.supervisor ? ' · ' + esc(f.supervisor) : ''}</div></div></div>`).join('');
@@ -2234,8 +2242,16 @@ async function sendFeedback() {
     if (svFbLibre) ({ data, error } = await sb.rpc('sup_feedback_libre', { p_persona_id: fbPersonId, p_conv_id: fbConvId, p_actitud: fbValores.actitud, p_consignas: fbValores.consignas, p_presencia: fbValores.presencia, p_iniciativa: fbValores.iniciativa, p_comentario: comentario || null }));
     else {
       // Con la parte (pedidos-mercedes-7dic.sql); sin ese SQL, como antes.
-      if (fbParte) ({ data, error } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null, p_parte: fbParte }, args)));
-      if (!fbParte || error) ({ data, error } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null }, args)));
+      // 13-dic (Mercedes: «los feedbacks se están mandando con otro nombre… me aparece uno supuestamente escrito por mí» y lo
+      // había cargado otra persona): con una cuenta compartida, el servidor ponía el nombre del último que entró con ella.
+      // Ahora viaja el nombre que puso quien lo carga, en su celular (p_quien, feedback-quien.sql); sin el SQL, como antes.
+      const tq = svZona ? svTurnoDe(fbConvId) : null, quien = tq ? { p_quien: tq.nombre + ' ' + tq.apellido } : null;
+      const intento = async extra => { let d, er;
+        if (fbParte) ({ data: d, error: er } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null, p_parte: fbParte }, args, extra)));
+        if (!fbParte || er) ({ data: d, error: er } = await sb.rpc('sup_feedback', Object.assign({ p_fecha: svEqDia || null }, args, extra)));
+        return { data: d, error: er }; };
+      if (quien) ({ data, error } = await intento(quien));
+      if (!quien || error) ({ data, error } = await intento({}));
       // Sin historial-feedback.sql, la de antes (sin fecha y siempre con los cuatro).
       if (error && !soloComentario) ({ data, error } = await sb.rpc('sup_feedback', args));
     }
@@ -2492,7 +2508,9 @@ function svFiltrarMarca(m) { svMarcaFiltro = svMarcaFiltro === m ? '' : m; rende
 // 8-dic (Mercedes: «entré desde el usuario corporativo externos y no veía los feedbacks… que accedan [el Corporativo] y
 // los nuestros de RR. HH.»): también los usuarios de la gerencia (los de la lista de Eventos externos del panel), y los
 // dos ven los de todos los supervisores del evento (feedbacks-evento.sql), no sólo los propios.
-const svVeHistorialFb = () => !SV_APP_EXT || svZona === 'corporativo_externos' || svFbLibreOk;
+// 13-dic (Mercedes, por el pedido de Luchito): «que quede sólo Panel de RR. HH.». En Externos nadie ve feedbacks en la app,
+// ni los de otros ni los cargados con la misma cuenta: sólo cuántos tiene cargados la persona. El Arena, como siempre.
+const svVeHistorialFb = () => !SV_APP_EXT;
 // ── Elementos entregados en el presente (6-dic, Mercedes: «entrega elementos y seleccionar cuál: chaleco nº, gorro,
 // otro y que se pueda escribir») ── Por turno: { chaleco: "12" (o true sin número), gorra: true, otro: "Handy" }.
 // Se guarda con sup_elementos (pedidos-mercedes-6dic.sql); sin el SQL, no aparece.
