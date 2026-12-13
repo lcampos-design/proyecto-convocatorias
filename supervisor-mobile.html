@@ -258,6 +258,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}body>
 .pl-chip{font:600 11.5px var(--inc-fuente);color:var(--gris);background:transparent;border:1px dashed var(--linea);border-radius:999px;padding:4px 10px;cursor:pointer;min-height:28px;-webkit-tap-highlight-color:transparent}
 .pl-chip.on{color:var(--tinta);background:var(--tarjeta);border-style:solid}
 .lista-resumen .lr-c{cursor:pointer;border:1px dashed var(--linea);background:transparent;color:var(--tinta)}
+.tm-area{font:600 12px var(--inc-fuente);color:var(--gris,#8a8a8a);padding:12px 0 2px}.tm-fila{min-height:46px}.tm-fila span{display:flex;flex-direction:column}.tm-fila small{font:500 12px var(--inc-fuente);opacity:.65}
 .el-fila{display:flex;align-items:center;gap:12px;min-height:58px;padding:6px 0;border-bottom:1px solid var(--linea);font:600 15px var(--inc-fuente);color:var(--tinta);cursor:pointer}
 .el-fila input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--tinta);margin:0}
 .el-fila > span{flex:none;min-width:64px}
@@ -801,6 +802,7 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <div class="lista-turnos" id="listaDias"></div>
     <div class="lista-turnos" id="listaTurnos"></div>
     <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
+    <select class="lista-sector" id="listaEquipo" onchange="svTmFiltro=this.value;renderLista()" hidden></select>
     <input type="search" class="lista-sector" id="listaBuscar" placeholder="Buscar por nombre o apellido" autocomplete="off" oninput="renderLista()" hidden>
     <div class="lista-resumen" id="listaResumen"></div>
     <div class="ct-pend-aviso lista-aviso lista-sin-turno" id="listaSinTurno" hidden><b>Sin turno asignado</b>: tienen una marca de este día pero no están en ningún turno de la grilla. Para ponerlos en un turno, avisá a RR. HH.: se asignan en el panel, en Turnos.</div>
@@ -822,6 +824,19 @@ body[data-pantalla="screenIncid"] .app-bar,body[data-pantalla="screenIncid"] .sv
     <div class="el-fila el-otro"><span>Otro</span><input type="text" class="el-in" id="elOtro" placeholder="Escribilo: handy, credencial…" maxlength="120" aria-label="Otro elemento"></div>
     <button class="fb-send" id="elGuardar" onclick="svGuardarElementos(false)">Guardar</button>
     <button type="button" class="com-borrar el-sacar" id="elSacar" onclick="svGuardarElementos(true)" hidden>Sacar todo</button>
+  </div>
+</div>
+
+<!-- Equipos (12-dic): el supervisor tilda a su gente -->
+<div class="fb-sheet hidden" id="tmSheet">
+  <div class="fb-overlay" onclick="svTmCerrar()"></div>
+  <div class="fb-card">
+    <div class="fb-handle"></div>
+    <div class="fb-title" id="tmNombre">Equipo</div>
+    <div class="fb-sub" id="tmSub"></div>
+    <input type="search" class="lista-sector" id="tmBuscar" placeholder="Buscar por nombre o apellido" autocomplete="off" oninput="svTmPintar()" style="width:100%;margin:8px 0">
+    <div id="tmLista" style="max-height:46vh;overflow:auto"></div>
+    <button class="fb-send" id="tmGuardar" onclick="svTmGuardar()">Guardar el equipo</button>
   </div>
 </div>
 
@@ -2500,9 +2515,11 @@ function svChResumenHTML(base) {
   const llevan = base.filter(svLlevaChaleco); if (!llevan.length) { svChFiltro = ''; return ''; }
   const con = llevan.filter(svTieneChaleco).length;
   const txt = svChFiltro === 'con' ? 'Con chaleco <strong>' + con + '</strong>' : svChFiltro === 'sin' ? 'Sin chaleco <strong>' + (llevan.length - con) + '</strong>' : 'Chalecos <strong>' + con + ' de ' + llevan.length + '</strong>';
-  return '<span class="lr-ch' + (svChFiltro ? ' on' : '') + '" onclick="svChFiltrar()" title="Chalecos entregados a supervisores y validadores en este turno. Tocá para ver a los que lo tienen, a los que les falta, o a todos">' + SV_CHALECO_SVG + txt + '</span>';
+  return '<span class="lr-ch' + (svChFiltro ? ' on' : '') + '" onclick="svChFiltrar()" title="Chalecos entregados en este turno. Tocá para ver a los que lo tienen, a los que les falta, o a todos">' + SV_CHALECO_SVG + txt + '</span>';
 }
-function svLlevaChaleco(x) { return svConElementos() && /validador|supervisor/i.test(String((x && x.puesto) || '')); }
+// 12-dic (Mercedes: «en la parte de orientadores no le aparecen los chalecos, sólo a los supervisores… en los demás eventos lo
+// mismo»): el botón y el contador valen para todos los convocados del evento, no sólo validadores y supervisores.
+function svLlevaChaleco(x) { return svConElementos() && !!x; }
 function svChalecoBtn(x) {
   if (!svLlevaChaleco(x) || !listaSlotId) return '';
   const e = svElemDe(x, listaSlotId), si = !!(e && e.chaleco), t = si ? 'Chaleco entregado' + (e.chaleco === true ? '' : ' (nº ' + e.chaleco + ')') + ': tocá para sacarlo' : 'Marcar que se le dio el chaleco';
@@ -2520,6 +2537,15 @@ async function svChaleco(postId) {
   renderLista();
   toast(nuevo.chaleco ? 'Chaleco entregado' : 'Sin chaleco');
 }
+async function svGorra(postId) {
+  const x = lista.find(p => p.post_id === postId), slot = listaSlotId; if (!x || !slot || svChalecoEnCurso) return;
+  const e = svElemDe(x, slot) || {}, nuevo = { chaleco: e.chaleco || false, gorra: !e.gorra, otro: e.otro || '' };
+  svChalecoEnCurso = true;
+  let r = null; try { r = await sb.rpc('sup_elementos', { p_post_id: x.post_id, p_conv_id: currentConvId, p_slot_id: slot, p_elementos: nuevo }); } catch (_) {}
+  svChalecoEnCurso = false;
+  if (!r || r.error || !r.data || !r.data.ok) { toast((r && r.data && r.data.error) || 'No se pudo guardar'); return; }
+  x.elementos = r.data.elementos || {}; renderLista(); toast(nuevo.gorra ? 'Gorra entregada' : 'Sin gorra');
+}
 let svElemPost = null;
 function svAbrirElementos(postId) {
   const x = lista.find(p => p.post_id === postId); if (!x || !listaSlotId) return;
@@ -2533,6 +2559,7 @@ function svAbrirElementos(postId) {
   document.getElementById('elOtro').value = e.otro || '';
   document.getElementById('elSacar').hidden = !svElemTexto(e);
   document.getElementById('elSheet').classList.remove('hidden');
+  if (e.chaleco === true) { try { document.getElementById('elChalecoNum').focus(); } catch (_) {} }
 }
 function svCerrarElementos() { document.getElementById('elSheet').classList.add('hidden'); svElemPost = null; }
 // Escribir el número tilda «Chaleco» solo.
@@ -2548,6 +2575,72 @@ async function svGuardarElementos(sacar) {
   x.elementos = data.elementos || {};
   svCerrarElementos(); renderLista();
   toast(svElemTexto(svElemDe(x, slot)) ? 'Guardado: ' + svElemTexto(svElemDe(x, slot)) : 'Sin elementos');
+}
+
+// ── EQUIPOS (12-dic, Luchito: «dividir la nómina de convocados en diferentes equipos, asignarle cada empleado a un
+// supervisor específico») ── Cada supervisor (o coordinador, encargado) arma el suyo tildando a su gente; después la lista
+// se filtra por equipo. Se guarda en postulaciones.equipo con sup_equipo_armar (equipos-externos.sql); sin el SQL, no aparece.
+var svTmFiltro = '', svTmJefe = null, svTmSel = null;
+const svTmHay = () => SV_APP_EXT && lista.some(x => 'equipo' in x);
+const svTmEsJefe = x => /coordin|supervis|encargad|responsable|jef[ea]/i.test(String((x && x.puesto) || ''));
+const svTmDe = jefeId => lista.filter(x => x.equipo === jefeId);
+function svTmNombre(id) { const j = lista.find(x => x.post_id === id); return j ? j.nombre : ''; }
+function svTmPasa(x) { return !svTmFiltro || !svTmHay() || (svTmFiltro === 'sin' ? !x.equipo && !svTmEsJefe(x) : x.equipo === svTmFiltro || x.post_id === svTmFiltro); }
+function svTmSelect() {
+  const s = document.getElementById('listaEquipo'); if (!s) return;
+  const jefes = svTmHay() ? lista.filter(x => svTmEsJefe(x) && svTmDe(x.post_id).length) : [];
+  if (!jefes.length) { s.hidden = true; svTmFiltro = ''; return; }
+  if (svTmFiltro && svTmFiltro !== 'sin' && !jefes.some(j => j.post_id === svTmFiltro)) svTmFiltro = '';
+  s.hidden = false;
+  s.innerHTML = '<option value="">Todos los equipos</option>' + jefes.map(j => '<option value="' + esc(j.post_id) + '"' + (j.post_id === svTmFiltro ? ' selected' : '') + '>Equipo de ' + esc(j.nombre) + ' (' + svTmDe(j.post_id).length + ')</option>').join('') + '<option value="sin"' + (svTmFiltro === 'sin' ? ' selected' : '') + '>Sin equipo</option>';
+}
+function svTmAbrir(jefeId) {
+  const j = lista.find(x => x.post_id === jefeId); if (!j) return;
+  svTmJefe = jefeId; svTmSel = new Set(svTmDe(jefeId).map(x => x.post_id));
+  document.getElementById('tmNombre').textContent = 'Equipo de ' + j.nombre;
+  document.getElementById('tmBuscar').value = ''; svTmPintar();
+  document.getElementById('tmSheet').classList.remove('hidden');
+}
+function svTmCerrar() { document.getElementById('tmSheet').classList.add('hidden'); svTmJefe = null; svTmSel = null; }
+function svTmPintar() {
+  if (!svTmSel) return; const q = incSinTildes(document.getElementById('tmBuscar').value.trim());
+  const gente = lista.filter(x => !svTmEsJefe(x) && x.post_id !== svTmJefe && (!q || incSinTildes(x.nombre).includes(q)))
+    .sort((a, b) => String(a.puesto || '').localeCompare(String(b.puesto || ''), 'es') || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
+  document.getElementById('tmSub').textContent = svTmSel.size + (svTmSel.size === 1 ? ' persona' : ' personas') + ' en el equipo · tildá a los suyos';
+  let ult = null;
+  document.getElementById('tmLista').innerHTML = gente.length ? gente.map(x => { const cab = x.puesto !== ult ? '<div class="tm-area">' + esc(x.puesto || 'Sin sector') + '</div>' : ''; ult = x.puesto;
+    const otro = x.equipo && x.equipo !== svTmJefe ? svTmNombre(x.equipo) : '';
+    return cab + '<label class="el-fila tm-fila"><input type="checkbox"' + (svTmSel.has(x.post_id) ? ' checked' : '') + ' onchange="svTmTocar(\'' + esc(x.post_id) + '\',this.checked)"><span>' + esc(x.nombre) + (otro ? '<small>Hoy con ' + esc(otro) + '</small>' : '') + '</span></label>'; }).join('') : '<div class="fb-sub">Nadie con ese nombre</div>';
+}
+function svTmTocar(id, si) { if (!svTmSel) return; if (si) svTmSel.add(id); else svTmSel.delete(id); document.getElementById('tmSub').textContent = svTmSel.size + (svTmSel.size === 1 ? ' persona' : ' personas') + ' en el equipo · tildá a los suyos'; }
+async function svTmGuardar() {
+  if (!svTmJefe || !svTmSel) return; const b = document.getElementById('tmGuardar'); b.disabled = true;
+  let r = null; try { r = await sb.rpc('sup_equipo_armar', { p_conv_id: currentConvId, p_supervisor: svTmJefe, p_posts: [...svTmSel] }); } catch (_) {}
+  b.disabled = false;
+  if (!r || r.error || !r.data || !r.data.ok) { toast((r && r.data && r.data.error) || (r && r.error && /sup_equipo_armar/.test(r.error.message || '') ? 'Falta correr equipos-externos.sql en Supabase' : 'No se pudo guardar')); return; }
+  const eq = r.data.equipos || {}; lista.forEach(x => { x.equipo = eq[x.post_id] || null; });
+  const n = svTmSel.size; svTmCerrar(); renderLista(); toast('Equipo guardado: ' + n + (n === 1 ? ' persona' : ' personas'));
+}
+// ── REPORTE DEL DÍA (12-dic, Luchito: «que el usuario del coordinador tenga la opción de descargar un reporte que indique
+// los presentes, si se le entregó chaleco y si firmó contrato») ── Un archivo que se abre en Excel, con todos los turnos del
+// día que se está mirando: asistencia, hora, chaleco (con su número), gorra, otro, contrato y equipo.
+function svReporte() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const delDia = svSlotsLista(c).filter(s => s.fecha === listaDia), conNombre = delDia.filter(s => s.nombre), slots = (conNombre.length ? conNombre : delDia).filter(s => !s.sinTurno);
+  const filas = [['Fecha', 'Turno', 'Horario', 'Área', 'Nombre', 'Asistencia', 'Hora del presente', 'Chaleco', 'Nº de chaleco', 'Gorra', 'Otro', 'Contrato', 'Equipo']];
+  const eraSlot = listaSlotId;
+  slots.forEach(s => { let l = []; listaSlotId = s.id; try { l = svEnLista(c, s); } catch (_) {} finally { listaSlotId = eraSlot; }
+    l.slice().sort((a, b) => String(a.puesto || '').localeCompare(String(b.puesto || ''), 'es') || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es')).forEach(x => {
+      const m = (x.presentes || {})[s.id] || '', el = svElemDe(x, s.id) || {}, h = m === 'presente' ? svHoraPres(x, s.id) : null, ct = svListaCt[(s.fecha || '') + '|' + svCtClave(x.nombre)];
+      filas.push([s.fecha.split('-').reverse().join('/'), s.nombre || '', s.horario || x.puesto_horario || '', x.puesto || '', x.nombre || '', m === 'presente' ? 'Presente' : m === 'ausente' ? 'Ausente' : 'Sin marcar',
+        h ? String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') : '', el.chaleco ? 'Sí' : 'No', el.chaleco && el.chaleco !== true ? el.chaleco : '', el.gorra ? 'Sí' : 'No', el.otro || '',
+        !svCtListo ? '' : !ct ? 'Sin contrato' : ct.estado === 'firmado' ? 'Firmado' : 'Enviado, sin firmar', svTmHay() ? (svTmEsJefe(x) ? (svTmDe(x.post_id).length ? 'Supervisor del equipo' : '') : svTmNombre(x.equipo)) : '']); }); });
+  if (filas.length < 2) { toast('No hay nadie en la lista de ese día'); return; }
+  const csv = '\ufeff' + filas.map(f => f.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';')).join('\r\n');
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.href = url; a.download = 'Reporte ' + String(c.nombre || 'evento').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) + ' ' + listaDia + '.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Reporte descargado: ' + (filas.length - 1) + ' filas');
 }
 
 // ── Comentarios en los turnos (6-dic, Mercedes: que operaciones y los encargados puedan dejar comentarios en los
@@ -2709,7 +2802,13 @@ async function svUniTodo(que) {
 // La línea de abajo de cada persona: los elementos (con el presente) y sus comentarios del turno.
 function svExtraHTML(x, m) {
   const partes = [];
-  if (svConElementos() && m === 'presente') { const t = svElemTexto(svElemDe(x, listaSlotId)); partes.push('<button type="button" class="pl-chip' + (t ? ' on' : '') + '" onclick="svAbrirElementos(\'' + esc(x.post_id) + '\')">' + (t ? esc(t) : '+ Elementos') + '</button>'); }
+  if (svConElementos()) { const el = svElemDe(x, listaSlotId), t = svElemTexto(el), sinNum = !!(el && el.chaleco === true);
+    // Con el chaleco marcado y sin número, el botón lo pide (12-dic, Luchito: «poder asignarle el número de chaleco que tiene cada trabajador»).
+    if (m === 'presente' || t) partes.push('<button type="button" class="pl-chip' + (t ? ' on' : '') + '" onclick="svAbrirElementos(\'' + esc(x.post_id) + '\')">' + (t ? esc(sinNum ? t.replace(/^Chaleco/, 'Chaleco · poner nº') : t) : '+ Elementos') + '</button>');
+    // La gorra, a un toque (12-dic, Luchito: «agregar si se le entregó gorra»); entregada, se ve en el botón de al lado.
+    if ((m === 'presente' || t) && !(el && el.gorra)) partes.push('<button type="button" class="pl-chip" onclick="svGorra(\'' + esc(x.post_id) + '\')">+ Gorra</button>'); }
+  if (svTmHay()) { const jefe = svTmEsJefe(x), n = jefe ? svTmDe(x.post_id).length : 0;
+    if (jefe) partes.push('<button type="button" class="pl-chip' + (n ? ' on' : '') + '" onclick="svTmAbrir(\'' + esc(x.post_id) + '\')">' + (n ? 'Su equipo ' + n : 'Armar su equipo') + '</button>'); }
   if (svComs !== null) { const n = svComsDe(listaSlotId, x.post_id).length; partes.push('<button type="button" class="pl-chip' + (n ? ' on' : '') + '" onclick="svAbrirComentar(\'' + esc(x.post_id) + '\')">' + (n ? 'Comentarios ' + n : 'Comentar') + '</button>'); }
   return partes.length ? '<div class="pl-extra">' + partes.join('') + '</div>' : '';
 }
@@ -2742,13 +2841,15 @@ function renderLista() {
     `<span class="lr-m${svMarcaFiltro ? '' : ' on'}" role="button" onclick="svFiltrarMarca('')" title="Ver a todos">${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-m lr-p${svMarcaFiltro === 'presente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('presente')" title="Ver sólo los presentes">Presentes <strong>${pres}</strong></span><span class="lr-m lr-a${svMarcaFiltro === 'ausente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('ausente')" title="Ver sólo los ausentes">Ausentes <strong>${aus}</strong></span><span class="lr-m lr-s${svMarcaFiltro === 'sin' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('sin')" title="Ver sólo los que falta marcar">Sin marcar <strong>${base.length - pres - aus}</strong></span>`
     + (tardes ? `<span class="lr-t${svSoloTarde ? ' on' : ''}" onclick="svToggleTarde()" title="Los que tienen el presente más de ${SV_TOLERANCIA} minutos después del inicio de su horario. Tocá para ver sólo a ellos">Tarde <strong>${tardes.size}</strong></span>` : '')
     + (SV_APP_EXT ? svChResumenHTML(base) : svUniResumenHTML(base))
+    + (SV_APP_EXT && base.length ? '<span class="lr-c" onclick="svReporte()" title="Baja un archivo para Excel con todos los turnos del día: presentes, chaleco, gorra, contrato y equipo">↓ Reporte</span>' : '')
     + (SV_APP_EXT && svComs !== null && sl && !todos ?(n => `<span class="lr-c" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">${n ? 'Comentarios <strong>' + n + '</strong>' : '+ Comentario del turno'}</span>`)(svComsDe(listaSlotId).length) : '');
   const sector = document.getElementById('listaSector').value;
+  svTmSelect();
   // El buscador (5-dic, Mercedes: «un buscador para escribir y buscar a alguien por nombre o apellido»): sólo en Externos;
   // cada palabra tiene que estar en el nombre, sin importar mayúsculas ni tildes.
   const bq = document.getElementById('listaBuscar'); bq.hidden = !SV_APP_EXT;
   const q = SV_APP_EXT ? incSinTildes(bq.value.trim()).split(/\s+/).filter(Boolean) : [];
-  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && svUniPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
+  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && svUniPasa(x) && svTmPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
   const body = document.getElementById('listaBody');
   if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svMarcaFiltro && base.length ? ({ presente: 'Ningún presente todavía', ausente: 'Ningún ausente', sin: 'No falta marcar a nadie' })[svMarcaFiltro] + (sector ? ' en esta área' : '') : svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
@@ -2771,6 +2872,7 @@ function renderLista() {
       <div style="flex:1;min-width:0">
         <div class="person-name">${esc(x.nombre)}</div>
         ${x._sl ? '<div class="person-meta">' + esc(x._sl.nombre) + (x._sl.horario ? ' · ' + esc(x._sl.horario) : '') + '</div>' : ''}
+        ${SV_APP_EXT && x.equipo && svTmNombre(x.equipo) ? '<div class="person-meta">Equipo de ' + esc(svTmNombre(x.equipo)) + '</div>' : ''}
         ${SV_APP_EXT ? svCtDeFila(x, slDe(x)) + svHoraHTML(x, slDe(x), idDe(x)) + '<div class="pl-linea">' + svTelHTML(x.telefono) + extra + '</div>' : ''}
         ${agrupado ? (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : '<div class="person-meta">sin aprobar</div>') : '<div class="person-meta">' + esc(x.puesto || 'Sin sector') + (x.estado === 'aprobado' || x.estado === 'confirmado' ? '' : ' · sin aprobar') + '</div>'}
       </div>
