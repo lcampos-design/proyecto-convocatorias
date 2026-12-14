@@ -248,6 +248,10 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
   const pagoPuestos = cfgDe('pago_periodo').puestos || {}, cfgFijo = cfgDe('montos_fijo');
   let turno = conv && (Array.isArray(conv.turnos) ? conv.turnos : []).find(t => t && String(t.id) === turnoId);
   let periodo = null;
+  // Sin remuneración (13-dic, las PPS): config.pago_periodo.sin { id del puesto: true }. Con la P no sale contrato,
+  // salvo que el turno de la grilla tenga su monto propio.
+  const sinRemu = cfgDe('pago_periodo').sin || {};
+  if (post.puesto_id && sinRemu[post.puesto_id] && !(montoANumero(turno && turno.monto) > 0)) return R({ ok: true, sin_remuneracion: true });
   // Sin grilla (sólo Externos): la jornada de ese día, con el monto del puesto o del evento.
   if (conv && !(turno && turno.nombre) && areaDe(conv) === 'externos') {
     const rpj = UUID.test(String(post.puesto_id || '')) ? await sbJson(servicio, `puestos?select=*&id=eq.${post.puesto_id}`) : { ok: true, data: [] };
