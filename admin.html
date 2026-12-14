@@ -2530,8 +2530,8 @@ tr:hover td{background:#f9f9fb}
         <button class="btn btn-sec btn-sm" id="btnMontos" style="display:none" onclick="openMontos()" title="Lo que cobra cada puesto y cada turno: así sale en el mail y en el contrato"><span class="mt-signo">$</span> Montos<span class="mt-dot" id="btnMontosDot" style="display:none"></span></button>
         <button class="btn btn-primary btn-sm" onclick="openDispAdmin()" title="Quiénes dijeron que pueden cada día: ver su ficha, su feedback y su CV, y sumarlos a un puesto"><i class="ic ic-calendario"></i> Disponibilidad</button>
         <button class="btn btn-sec btn-sm" id="btnTurnosAcr" onclick="openTurnosAcr()" title="La grilla de turnos (día × turno): asignar, confirmar, el presente con su contrato y la liquidación"><i class="ic ic-calendario"></i> Turnos</button>
-        <button class="btn btn-sec btn-sm" onclick="exportPresentes()" title="Una hoja unificada (qué días va cada persona, sus presentes y la liquidación provisoria) y una por fecha con quién va a cada sector (sin mail ni CBU)"><i class="ic ic-bajar"></i> Excel de presentismo</button>
-        <div class="nom-mas">
+        <button class="btn btn-sec btn-sm" id="btnExcelPres" onclick="exportPresentes()" title="Una hoja unificada (qué días va cada persona, sus presentes y la liquidación provisoria) y una por fecha con quién va a cada sector (sin mail ni CBU)"><i class="ic ic-bajar"></i> Excel de presentismo</button>
+        <div class="nom-mas" id="detMasCaja">
           <button class="btn btn-sec btn-sm" onclick="toggleDetMas(event)" aria-haspopup="true">Acciones <span style="font-size:10px;margin-left:2px">▾</span></button>
           <div class="nom-mas-menu acc-menu" id="detMasMenu">
         <div class="acc-g">Antes del evento</div>
@@ -12720,6 +12720,8 @@ function baseSync(c) {
   if (si) baseDispoPedir(c);
   // 14-dic (Thomas): en el Arena los presentes son los que cargan el coordinador o el supervisor en la app; no se corrigen acá.
   { const bcp = document.getElementById('btnCorregirPres'); if (bcp) bcp.style.display = si ? 'none' : ''; }
+  // 14-dic (Thomas: «esto no creo que lo usemos para Arena»): lo de esos dos botones quedó en los recuadros del show.
+  ['btnExcelPres', 'detMasCaja'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = si ? 'none' : ''; });
   if (t) t.textContent = si && baseVista && (c.puestos || []).length ? 'La base del show' : 'Puestos y cupos';
 }
 function baseAlternar() {
@@ -17861,6 +17863,7 @@ function detTabsPintar(c, sinPedir) {
         '<a class="db-ver" style="text-decoration:none" href="/supervisor-mobile" target="_blank" rel="noopener">Abrir la app de supervisores ↗</a>')
       + '<div class="db-grid" style="margin-top:0">' + tarjeta('cal', 'Para el día del show',
         ir('sobre', 'Mensaje de WhatsApp', 'El horario de cada posición y el link a la ficha, para pegar en el grupo; la planilla de presentes se adjunta', 'openTurnosWa()')
+        + ir('sobre', 'Respuestas por mail', 'Los que contestaron el mail de confirmación: quién dijo que no y quién confirmó', 'openRespConv()')
         + ir('doc', 'Planilla de presentes', 'El Excel con quién va a cada sector: es el que se adjunta al mensaje', 'exportPresentes()')
         + ir('maleta', 'Uniformes', 'Los cargan los supervisores en su app: tocá para abrirla', "window.open('/supervisor-mobile','_blank')")
         + ir('maleta', 'Detalle de uniformes', 'Quién no devolvió qué, las prendas y lo que lleva cada sector', 'openUniformes()'))
@@ -17869,7 +17872,8 @@ function detTabsPintar(c, sinPedir) {
         + ir('doc', 'Liquidación de la quincena', 'En el Arena se liquida por quincena (1 al 15 y 16 a fin de mes): la de este show, con todos sus shows', 'openLiquidacion()')
         + ir('estrella', 'Planilla de feedback', 'Bajarla con los convocados para puntuar del 1 al 5', 'bajarPlanillaFeedback()')
         + ir('estrella', 'Importar feedback', 'Subir esa planilla completa: puntajes y semáforo', 'openImportFeedback()')
-        + ir('users', 'Importar asistencia', 'Subir la planilla de presentes de un turno', 'openImportAsistencia()')) + '</div>';
+        + ir('users', 'Importar asistencia', 'Subir la planilla de presentes de un turno', 'openImportAsistencia()')) + '</div>'
+      + '<div class="dt-acc"><button class="btn btn-sec btn-sm" onclick="toggleArchivar(currentConvId)">' + (c.archivada ? 'Desarchivar el show' : 'Archivar el show') + '</button><button class="btn btn-danger btn-sm" onclick="deleteCurrentConv()">Eliminar el show</button></div>';
   }
   panel.innerHTML = h;
 }
@@ -22015,6 +22019,14 @@ async function openDispAdmin(fuenteId) {
   // La que se eligió la última vez en «Respuestas de» queda elegida (9-dic, Thomas: «después se borra la que seleccioné»);
   // sin elección, en un servicio fijo la vinculada a su carpeta, y si no, la primera con anotados.
   const rec = dispFuenteRecordada(c.id), fijas = esFijo(c.area) ? fijoDisposDelMes(c).concat(fijoDispos(normArea(c.area))) : [];
+  // 14-dic (Thomas: «ya tiene que estar predeterminada para todos los shows del mes la disponibilidad que se cree para ese
+  // mes, que no se pueda cambiar»): en un show del Arena, la general del mes (la de más anotados, si hubiera dos); sin
+  // general, se avisa dónde se crea.
+  if (baseEsArena(c)) {
+    if (!gens.length) { document.getElementById('dispBody').innerHTML = '<div class="empty" style="line-height:1.6">Todavía no hay una disponibilidad del Arena que cubra la fecha de este show.<br>Se crea una sola vez por mes, en Convocatorias › Disponibilidades, y queda para todos los shows de ese mes.</div>'; return; }
+    dispFuenteId = gens.slice().sort((a, b) => (dispConteos.get(b.id) || 0) - (dispConteos.get(a.id) || 0))[0].id;
+    await dispCargarFilas(); renderDispBody(); return;
+  }
   if (fuenteId) dispFuenteId = fuenteId !== c.id ? fuenteId : null;
   else if (rec === c.id) dispFuenteId = null;
   else if (rec === DISP_JUNTAS && dispFuentesJuntas(c).length > 1) dispFuenteId = DISP_JUNTAS;
@@ -22039,6 +22051,9 @@ async function dispVerFuente(id) {
 function dispQueEsHTML(c, f) {
   const ajena = f.id !== c.id, gen = esGeneral(f), gens = dispGeneralesPara(c);
   const nombreGen = g => String(g.nombre || '').replace(/^disponibilidad(\s+general)?\s*[·:—-]?\s*/i, '').replace(/\s*[—-]\s*disponibilidad general/i, '') || g.nombre;
+  if (baseEsArena(c) && ajena) { const k = dispConteos.has(f.id) ? dispConteos.get(f.id) : null;
+    return '<div class="dp-top"><div class="dp-top-fila"><span class="dp-lbl2">Disponibilidad del mes</span><b style="font-size:13.5px">' + e(nombreGen(f)) + '</b>' + (k != null ? '<span class="lr-n">' + k + (k === 1 ? ' respuesta' : ' respuestas') + ' en el mes</span>' : '') + dispLinkHTML(c, f) + '</div>'
+      + '<div class="dp-ayuda">En el Arena la disponibilidad es una por mes y vale para todos sus shows. Acá se ven los que marcaron que pueden el día de este show.</div></div>'; }
   const juntas = dispJuntas(), nJ = dispFuentesJuntas(c).length;
   const manual = ajena && dispVinculadas(c).includes(f.id), sinDias = ajena && !dispSlotsVista().length;
   const que = juntas ? 'Las respuestas de las ' + nJ + ' disponibilidades juntas: una fila por persona, con los días de esta convocatoria que marcó en cualquiera. Debajo del nombre dice en cuál se anotó.'
