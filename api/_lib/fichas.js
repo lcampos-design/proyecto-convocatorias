@@ -85,7 +85,7 @@ export function planFichas(fichas, convs, hoy) {
       if (fechas[0] < hoy) { resumen.sinShow++; continue; }
       const clave = fechas.join(','); if (usadas.has(clave)) continue; usadas.add(clave);
       crear.push({ nombre: nombreDeArtista(f.artista), fecha: fechas.join(','), area: 'movistar_arena', venue: 'Movistar Arena',
-        descripcion: 'Show del Arena para el Centro de Control (creado con la ficha técnica del Arena).',
+        descripcion: null,
         turnos: fechas.map((d, i) => ({ fecha: d, horario: horarioDeFicha(f, i) })), horario: horarioDeFicha(f, 0) || null,
         publicada: false, disp_abierta: false, centro_control: true, armado_campo: res.armado || null, ficha: Object.assign({}, res, { tandas: [res] }) });
       resumen.nuevas++; continue;
