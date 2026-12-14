@@ -171,6 +171,21 @@ tr:hover td{background:#fafaf8}
 .cv-dia input:hover{border-color:var(--r-line)}
 .cv-dia input:focus{outline:none;border-color:#18181B;background:#fff}
 .cv-dia input.cv-dia-l{flex:.9}
+.dt-panel{padding:20px 24px}
+.dt-tit{font-size:15px;font-weight:600;color:var(--r-ink);margin:0 0 4px}
+.dt-sub{font-size:13px;color:var(--r-muted);margin:0 0 14px;line-height:1.5}
+.dt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:18px}
+.dt-card{background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:14px 16px;min-width:0}
+.dt-card small{display:block;font-size:11.5px;color:var(--r-muted);margin-bottom:5px}
+.dt-card b{display:block;font-size:14px;font-weight:600;color:var(--r-ink);line-height:1.4;word-break:break-word}
+.dt-card .dt-n{font-size:28px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.dt-card.nota b{font-weight:500;font-size:13px;color:#9a3412}
+button.dt-card{font:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px}
+button.dt-card:hover{border-color:#18181b}
+button.dt-card span{font-size:12.5px;color:var(--r-muted);line-height:1.45}
+.dt-acc{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dt-acc a.btn{text-decoration:none}
+.dt-grupo{font-size:12px;font-weight:600;color:var(--r-muted);margin:0 0 8px}
 .ar-barra{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--r-ink2);margin-bottom:10px}
 .ar-barra input{width:58px;padding:5px 6px;border:1px solid #d4d4d8;border-radius:7px;font:inherit;font-size:13px;text-align:center;margin-left:6px}
 .ar-resumen{font-size:13px;line-height:1.6;background:#F4F4F5;border-radius:10px;padding:10px 12px;margin-bottom:12px}
@@ -2532,8 +2547,10 @@ tr:hover td{background:#f9f9fb}
         <button class="btn btn-sec btn-sm" id="btnEditConv" onclick="editCurrentConv()" title="Nombre, días, lugar, datos del mail y opciones"><i class="ic ic-lapiz"></i> Editar</button>
       </div>
     </div>
+    <div id="detTabs"></div>
+    <div id="detPanel" class="dt-panel" style="display:none"></div>
     <div class="cal-fijo" id="calFijoSec" style="display:none"></div>
-    <div class="puestos-sec">
+    <div class="puestos-sec" id="detConvSec">
       <div id="detPasos"></div><div id="detPartes"></div><div class="puestos-sec-title"><span id="puestosSecTit">Puestos y cupos</span><span class="base-btns"><button class="btn btn-sec btn-sm" id="btnBaseVer" style="display:none" onclick="baseAlternar()" title="La base del show: cada sector con su gente y, por fecha, quién está convocado, quién confirmó y quién dijo que no">Ver la base</button><button class="btn btn-sec btn-sm" id="btnBaseCopiar" style="display:none" onclick="baseCopiarAbrir()" title="Trae los sectores, los cupos y la gente de otro show del Arena, para no armar la base de cero">Copiar la base de otro show</button><button class="btn btn-sec btn-sm" id="btnPedido" style="display:none" onclick="pedAbrir()" title="Lee el PDF del pedido que manda el Arena y arma las posiciones con sus cupos y los back-ups">Importar pedido</button><button class="btn btn-primary btn-sm" onclick="openAddPuesto()">+ Agregar puesto</button></span></div>
       <div id="puestosContainer"></div>
     </div>
@@ -8155,7 +8172,7 @@ function hoyLocalISO() { const d = new Date(); return d.getFullYear() + '-' + St
 function fmtFecha(f) { if (!f) return ''; try { const d = new Date(f + 'T00:00:00'); return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' }); } catch (e) { return f; } }
 function openDetail(id) {
   // Cada vez que se entra desde la lista (o a otro evento), arranca en Acreditaciones (parteInicial); si sólo se repinta, queda donde estaba.
-  if (currentConvId !== id || document.getElementById('cv-detail').style.display === 'none') detParteConv = null;
+  if (currentConvId !== id || document.getElementById('cv-detail').style.display === 'none') { detParteConv = null; detTab = 'conv'; }
   currentConvId = id; const c = convs.find(x => x.id === id); if (!c) return;
   document.getElementById('cv-list').style.display = 'none';
   document.getElementById('cv-detail').style.display = 'block';
@@ -12684,8 +12701,9 @@ async function pedCrear() {
 function baseSync(c) {
   const si = baseEsArena(c), bv = document.getElementById('btnBaseVer'), bc = document.getElementById('btnBaseCopiar'), t = document.getElementById('puestosSecTit');
   if (bv) { bv.style.display = si && (c.puestos || []).length ? '' : 'none'; bv.textContent = baseVista ? 'Ver los puestos' : 'Ver la base'; }
-  if (bc) bc.style.display = si ? '' : 'none';
-  { const bp = document.getElementById('btnPedido'); if (bp) bp.style.display = si ? '' : 'none'; }
+  if (bc) bc.style.display = 'none';
+  { const bp = document.getElementById('btnPedido'); if (bp) bp.style.display = 'none'; }
+  try { detTabsPintar(c); } catch (_) {}
   pasosPintar(c);
   if (t) t.textContent = si && baseVista && (c.puestos || []).length ? 'La base del show' : 'Puestos y cupos';
 }
@@ -17705,6 +17723,80 @@ document.addEventListener('change', ev => { if (['masOrden', 'masRecF', 'masConD
 
 async function doMasiva() { await masSumar(masUltimos.length ? masUltimos : masivaFiltrados(), true); }
 
+// ── LAS PESTAÑAS DEL SHOW DEL ARENA (14-dic) ──
+// Thomas: «ordenar un poco todo esto, hacerlo ameno, separar las convocatorias, la ficha, el centro de control, acceso
+// directo a contratos… que sea interactivo». Debajo del encabezado, cinco pestañas: la convocatoria (los pasos y los
+// puestos, como estaba), la ficha del Arena en tarjetas, el Centro de Control, los contratos del show y lo del día del
+// show y después (lo que estaba sólo en el menú Acciones). Sólo en los shows del Arena; lo demás, igual.
+let detTab = 'conv';
+function detTabIr(t) { detTab = t; const c = convs.find(x => x.id === currentConvId); if (c) detTabsPintar(c); }
+function detContratosDe(c) { const l = contratos.filter(k => k.conv_id === c.id); return { l, firm: l.filter(k => k.estado === 'firmado').length, sin: l.filter(k => k.estado !== 'firmado' && k.estado !== 'anulado').length, anul: l.filter(k => k.estado === 'anulado').length }; }
+function detTabsPintar(c) {
+  const tabs = document.getElementById('detTabs'), panel = document.getElementById('detPanel'), conv = document.getElementById('detConvSec'); if (!tabs || !panel || !conv) return;
+  if (!c || !baseEsArena(c)) { tabs.innerHTML = ''; panel.style.display = 'none'; conv.style.display = ''; return; }
+  const ps = c.puestos || [], cupo = ps.reduce((a, p) => a + (Number(p.cupos) || 0), 0), cub = ps.reduce((a, p) => a + Math.min(Number(p.cupos) || 0, titularesDe(c.id, p.id)), 0);
+  const ct = detContratosDe(c), activos = ct.firm + ct.sin, enCC = c.centro_control === true, hayFicha = !!(c.ficha && c.ficha.id);
+  const tab = (k, t, n) => '<div class="atab' + (detTab === k ? ' active' : '') + '" onclick="detTabIr(\'' + k + '\')">' + t + (n ? ' <span class="tc">' + n + '</span>' : '') + '</div>';
+  tabs.innerHTML = '<div class="atabs">' + tab('conv', 'Convocatoria', cupo ? cub + '/' + cupo : '') + tab('ficha', 'Ficha del Arena', hayFicha ? '✓' : '') + tab('cc', 'Centro de Control', enCC ? '✓' : '') + tab('ct', 'Contratos', activos ? ct.firm + '/' + activos : '') + tab('dia', 'Día del show y después', '') + '</div>';
+  conv.style.display = detTab === 'conv' ? '' : 'none'; panel.style.display = detTab === 'conv' ? 'none' : '';
+  if (detTab === 'conv') return;
+  const card = (rot, val, cl) => val ? '<div class="dt-card' + (cl ? ' ' + cl : '') + '"><small>' + e(rot) + '</small><b>' + e(val) + '</b></div>' : '';
+  const acc = (tit, desc, fn) => '<button type="button" class="dt-card" onclick="' + fn + '"><b>' + e(tit) + '</b><span>' + e(desc) + '</span></button>';
+  let h = '';
+  if (detTab === 'ficha') {
+    const f = c.ficha, tandas = hayFicha ? (Array.isArray(f.tandas) && f.tandas.length ? f.tandas : [f]) : [];
+    h = '<div class="dt-tit">Ficha del Arena</div><div class="dt-sub">' + (hayFicha ? 'Lo que manda el Arena antes del show. Se lee sola una vez por día.' : 'Todavía no hay ficha de este show. Llega unos días antes y se lee sola; también se puede buscar ahora.') + '</div>'
+      + tandas.map(t => (tandas.length > 1 ? '<div class="dt-grupo">' + e((t.fechas || []).map(d => fechaDMA(d).slice(0, 5)).join(', ')) + '</div>' : '') + '<div class="dt-grid">'
+        + card('Configuración', [t.configuracion, t.armado && ARMADO_TXT[t.armado]].filter(Boolean).join(' · '))
+        + (t.horarios || []).map(x => x.texto).filter(Boolean).map((x, i) => card(i ? 'Horarios (otra fecha)' : 'Horarios', x)).join('')
+        + card('Orientadores', t.orientadores ? t.orientadores + (t.orientadores_premium ? ' + ' + t.orientadores_premium + ' premium' : '') : '')
+        + card('Cargas', t.cargas) + card('Acta de apertura', t.acta_apertura)
+        + card('Accesos', t.notas && t.notas.accesos, 'nota') + card('Staff', t.notas && t.notas.staff, 'nota') + '</div>'
+        + ((t.url || f.url) ? '<div class="dt-acc" style="margin-bottom:16px"><a class="btn btn-primary btn-sm" href="' + e(t.url || f.url) + '" target="_blank" rel="noopener">Ver la ficha completa ↗</a></div>' : '')).join('')
+      + '<div class="dt-acc"><button class="btn btn-sec btn-sm" onclick="fichasArena(true)">↻ Leer las fichas ahora</button></div>';
+  } else if (detTab === 'cc') {
+    h = '<div class="dt-tit">Centro de Control</div><div class="dt-sub">' + (enCC ? 'Este show está en el Centro de Control: ahí se ven las incidencias en vivo, el plano y el informe.' : 'Este show todavía no está en el Centro de Control. Al sumarlo aparece en el tablero, en la vista de gerencia y en la app de los supervisores.') + '</div>'
+      + '<div class="dt-grid">' + card('Estado', enCC ? 'Sumado' : 'Sin sumar') + card('Fecha', resumenFechasTexto(c.fecha)) + card('Armado del campo', hayFicha ? ((Array.isArray(c.ficha.tandas) && c.ficha.tandas[0] ? c.ficha.tandas[0] : c.ficha).armado ? ARMADO_TXT[(Array.isArray(c.ficha.tandas) && c.ficha.tandas[0] ? c.ficha.tandas[0] : c.ficha).armado] : '') : '') + '</div>'
+      + '<div class="dt-acc">' + (enCC ? '<button class="btn btn-primary btn-sm" onclick="detIrCentro(\'' + c.id + '\')">Abrir el tablero de este show</button>' : '<button class="btn btn-primary btn-sm" onclick="detSumarCentro(\'' + c.id + '\')">Sumar al Centro de Control</button>') + '</div>';
+  } else if (detTab === 'ct') {
+    h = '<div class="dt-tit">Contratos</div><div class="dt-sub">' + (ct.l.length ? 'Los contratos de este show. En el Arena salen solos con el presente de cada persona.' : 'Todavía no salió ningún contrato de este show. En el Arena salen solos con el presente de cada persona.') + '</div>'
+      + (ct.l.length ? '<div class="dt-grid"><div class="dt-card"><small>Firmados</small><b class="dt-n">' + ct.firm + '</b></div><div class="dt-card"><small>Sin firmar</small><b class="dt-n">' + ct.sin + '</b></div>' + (ct.anul ? '<div class="dt-card"><small>Anulados</small><b class="dt-n">' + ct.anul + '</b></div>' : '') + '</div>' : '')
+      + '<div class="dt-acc"><button class="btn btn-primary btn-sm" onclick="detIrContratos(\'' + c.id + '\')">' + (ct.l.length ? 'Ver los contratos de este show' : 'Ir a los contratos del Arena') + '</button><button class="btn btn-sec btn-sm" onclick="openLiquidacion()">Liquidación</button></div>';
+  } else {
+    h = '<div class="dt-tit">Día del show y después</div><div class="dt-sub">Lo que se usa el día del show y al cerrarlo.</div>'
+      + '<div class="dt-grupo">Para el día del show</div><div class="dt-grid">'
+      + acc('Turnos para WhatsApp', 'El texto de cada fecha, con el horario y la gente, para pegar en el grupo interno', 'openTurnosWa()')
+      + acc('Excel de presentismo', 'Quién va a cada sector, sus presentes y la liquidación provisoria', 'exportPresentes()')
+      + acc('Corregir presentes', 'La lista la pasan los supervisores desde su app: acá se corrige', 'openPasarLista()')
+      + acc('Uniformes', 'Las prendas de cada sector, lo entregado y lo que falta devolver', 'openUniformes()')
+      + '</div><div class="dt-grupo">Después del show</div><div class="dt-grid">'
+      + acc('Reporte', 'El resumen del show: cupos, confirmaciones y asistencia', 'openReporte()')
+      + acc('Liquidación', 'Lo que cobra cada persona según los contratos que salieron', 'openLiquidacion()')
+      + acc('Planilla de feedback', 'Bajarla con los convocados para puntuar a cada uno del 1 al 5', 'bajarPlanillaFeedback()')
+      + acc('Importar feedback', 'Subir esa planilla completa: se cargan los puntajes y el semáforo', 'openImportFeedback()')
+      + acc('Importar asistencia', 'Subir la planilla de presentes de un turno', 'openImportAsistencia()') + '</div>';
+  }
+  panel.innerHTML = h;
+}
+async function detIrCentro(id) {
+  const c = convs.find(x => x.id === id); if (!c) return;
+  goSec('control'); ccConvId = id; try { ccFechaSel = ccFechaInicial(c); } catch (_) {}
+  ccIr('admin');
+  try { await ccCargarShows(); } catch (_) {}
+  ccAbrirShow(id);
+}
+async function detSumarCentro(id) {
+  const c = convs.find(x => x.id === id); if (!c) return;
+  const { error } = await sb.from('convocatorias').update({ centro_control: true }).eq('id', id);
+  if (error) { toast('No se pudo sumar al Centro de Control: probá de nuevo'); return; }
+  c.centro_control = true; toast('Sumado al Centro de Control'); detTabsPintar(c);
+}
+function detIrContratos(id) {
+  goSec('contratos'); setCtArea('arena'); ctMes = '';
+  const sel = document.getElementById('ctConvFilter'); if (sel) sel.value = id;
+  renderContratos();
+}
+
 // ── PROPONER EL ARMADO (Arena, 14-dic) ──
 // Thomas: «que la convocatoria se arme sola y se corrijan las excepciones»; tope provisorio de 10 shows por persona en el
 // mes («menos de la mitad del mes; podemos ir adaptándolo»), guardado en config.armado_tope. Con los que marcaron
@@ -17808,7 +17900,7 @@ function armadoPintar() {
   const fila = (p, z, bk) => { const x = z.x, n = !x.total ? 'Primer show' : z.exp ? 'Ya la trabajó ' + z.exp + (z.exp === 1 ? ' vez' : ' veces') : 'Nuevo en la posición';
     return '<label class="ar-f"><input type="checkbox" class="cb" data-ar="' + p.id + '|' + x.id + '"' + (armado.no.has(p.id + '|' + x.id) ? '' : ' checked') + ' onchange="armadoTocar(this)"><span class="ar-n"><button type="button" class="disp-nom" onclick="event.preventDefault();dispVerPersona(\'' + x.id + '\')">' + eN(x.nombre) + '</button>' + (bk ? ' <span class="pos-chip">Back-up</span>' : '') + '</span><span class="ar-m">' + n + '</span><span class="ar-m">' + (x.sem ? '<span class="sem sem-' + x.sem + '">' + x.sem + '</span>' : '') + (x.prom != null ? ' ' + x.prom.toFixed(1) + ' de 5' : ' sin feedback') + '</span><span class="ar-m">' + x.mes + ' en el mes</span></label>'; };
   document.getElementById('arCuerpo').innerHTML = puestos.map(p => { const r = rep.get(p.id), f = p.tit - r.tit.length;
-    return '<div class="ar-p"><div class="ar-p-t">' + e(p.nombre) + '<span' + (f > 0 ? ' class="falta"' : '') + '>' + (!p.tit && !p.bk ? 'Completa' : r.tit.length + ' de ' + p.tit + (p.tit === 1 ? ' lugar libre' : ' lugares libres') + (f > 0 ? ' · ' + (f === 1 ? 'falta 1' : 'faltan ' + f) : '')) + '</span></div>'
+    return '<div class="ar-p"><div class="ar-p-t">' + e(p.nombre) + '<span' + (f > 0 ? ' class="falta"' : '') + '>' + (!p.tit && !p.bk ? 'Completa' : 'Propuestos ' + r.tit.length + ' de ' + p.tit + (p.tit === 1 ? ' lugar libre' : ' lugares libres') + (f > 0 ? ' · ' + (f === 1 ? 'falta 1' : 'faltan ' + f) : '')) + '</span></div>'
       + (r.tit.length || r.bk.length ? r.tit.map(z => fila(p, z, false)).join('') + r.bk.map(z => fila(p, z, true)).join('') : '<div class="ar-vacio">' + (!p.tit && !p.bk ? 'Sin lugares libres.' : 'Nadie para proponer acá.') + '</div>') + '</div>'; }).join('');
   armadoBoton();
 }
@@ -21575,7 +21667,7 @@ function renderDetMeta(c) {
   const el = document.getElementById('detMeta'); if (!el || !c) return;
   const parte = detParteAl(c), fechas = parte ? diasDeParte(c, parte).join(',') : c.fecha;
   el.innerHTML = `<span class="a-badge ${areaClase(c.area)}">${areaLargo(c.area)}</span>${parte ? '<span class="a-badge det-parte-tag">' + PARTES[parte] + '</span>' : ''}${resumenFechas(fechas)}${c.venue ? `<span>📍 ${e(c.venue)}</span>` : ''}${c.descripcion ? `<span title="${e(c.descripcion)}">${e(c.descripcion.slice(0, 60))}${c.descripcion.length > 60 ? '…' : ''}</span>` : ''}`;
-  el.insertAdjacentHTML('beforeend', fichaDelShowHTML(c));
+  if (!baseEsArena(c)) el.insertAdjacentHTML('beforeend', fichaDelShowHTML(c));
 }
 // Los datos del mail de un puesto: los suyos y, lo que no tenga, los del evento.
 const MAIL_DEF = { pago: 'Transferencia bancaria, aproximadamente a los 15 días hábiles de finalizado el evento.', vianda: 'Sin vianda, pero pueden traer un snack y algo para hidratarse durante la jornada.', vestimenta: 'Total black (todo negro) · Sin logos de fútbol ni escudos' };
