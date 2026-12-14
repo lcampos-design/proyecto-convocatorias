@@ -1745,6 +1745,15 @@ tr.fila-dijo-no .disp-nom{color:#71717A}
 .tg-pc-nom:hover{text-decoration:underline;text-underline-offset:3px}
 .tg-prom{font-size:11.5px;font-weight:600;color:var(--tg-gris);margin-left:4px}
 .tge-filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.msel{position:relative;display:inline-block}
+.msel-b{padding:5px 8px;border:1px solid #d1d5db;border-radius:9px;font-size:12px;background:#fff;cursor:pointer;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:inherit;color:inherit}
+.msel-b.on{border-color:#111;background:#f1f1ef;font-weight:600}
+.msel-p{position:absolute;z-index:80;top:calc(100% + 4px);left:0;background:#fff;border:1px solid #d1d5db;border-radius:9px;padding:6px;min-width:240px;max-width:360px;max-height:320px;overflow:auto;box-shadow:0 8px 22px rgba(0,0,0,.16)}
+.msel-o{display:flex;gap:7px;align-items:flex-start;padding:5px 6px;font-size:12.5px;border-radius:6px;cursor:pointer}
+.msel-o:hover{background:#f3f4f6}
+.msel-q{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d1d5db;border-radius:7px;font-size:12.5px;margin-bottom:4px}
+.msel-x{margin-top:4px;width:100%;padding:6px;border:0;border-top:1px solid #e5e7eb;background:none;font-size:12px;cursor:pointer;color:#555;font-family:inherit}
+.msel-n{padding:8px;font-size:12.5px;color:#777}
 .tge-nomina{margin-top:-2px}
 .tge-nomina .filt{font-size:12px;padding:5px 8px;max-width:190px}
 .tge-resumen{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--r-muted);margin-bottom:8px}
@@ -3148,6 +3157,7 @@ tr:hover td{background:#f9f9fb}
       <input type="text" class="srch" id="masNomF" placeholder="Buscar por nombre, apellido, CUIL o teléfono…" oninput="masBuscar()" style="flex:1;min-width:180px">
       <select class="filt" id="masAreaF"><option value="">Área: todas</option><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select>
       <select class="filt" id="masStF"><option value="">Estado: todos</option><option value="pendiente">Pendiente</option><option value="contactado">Contactado</option><option value="confirmado">Confirmado</option></select>
+      <select class="filt" id="masDispoF" title="Qué disponibilidad se mira para decir quién marcó"></select>
       <select class="filt" id="masOrden"><option value="dispo">Primero los que marcaron dispo</option><option value="fb">Mejor feedback primero</option><option value="shows">Más shows primero</option><option value="nombre">Por nombre</option></select>
     </div>
     <div class="tge-filtros tge-nomina">
@@ -3157,11 +3167,13 @@ tr:hover td{background:#f9f9fb}
       <select class="filt" id="masSacarF" title="Dejar afuera a los que ya ocuparon ese puesto (por ejemplo, buscando acomodadores, sacar a los supervisores)"></select>
       <select class="filt" id="masZonaF" title="La zona de su localidad"></select>
       <select class="filt" id="masShowsF" title="Cuántos shows hizo (cada fecha trabajada cuenta como un show)"><option value="">Shows: todos</option><option value="0">Ninguno todavía</option><option value="1-4">De 1 a 4</option><option value="5+">5 o más</option><option value="10+">10 o más</option><option value="20+">20 o más</option><option value="50+">50 o más</option></select>
+      <select class="filt" id="masTrabF" title="Los shows y eventos en los que trabajó"></select>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" class="cb" id="masRecF"> Sólo recomendados (★)</label>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" class="cb" id="masConDispoF"> Sólo los que marcaron disponibilidad</label>
     </div>
     <div class="tge-resumen"><span id="masResumen"></span><span>Cupos libres: <strong id="masLibres">0</strong></span><span id="masAviso" style="color:#854F0B"></span></div>
     <div class="post-table-wrap" style="max-height:52vh"><table class="tge-tabla">
-      <thead><tr><th>Persona</th><th id="masFbTh">Feedback</th><th>Dispo para este evento</th><th></th></tr></thead>
+      <thead><tr><th>Persona</th><th id="masFbTh">Feedback</th><th>Disponibilidad</th><th></th></tr></thead>
       <tbody id="masTbody"></tbody>
     </table></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mMasiva')">Cerrar</button><button class="btn btn-primary" id="masTodosBtn" onclick="doMasiva()">Agregar a todos los que se ven</button></div>
@@ -17402,9 +17414,95 @@ function openMasiva() { const c = convs.find(x => x.id === currentConvId); const
   document.getElementById('masOrden').value = 'dispo'; document.getElementById('masTitulo').textContent = 'Agregar personas a ' + (p.nombre || 'el puesto');
   document.getElementById('masRecF').checked = false; document.getElementById('masShowsF').value = '';
   // La dispo de este evento (y de las generales de sus días), para decir quién la marcó; mientras llega, la lista igual.
-  masLimite = 300; masDispoLista = false; updateMasivaPreview(); showM('mMasiva');
-  tgCargarDispo(c, true).then(() => { masDispoLista = true; updateMasivaPreview(); }).catch(() => {});
+  document.getElementById('masConDispoF').checked = false;
+  const atr = x => e(x).replace(/"/g, '&quot;');
+  // Los shows y eventos en los que trabajó cada uno (14-dic, Mercedes: «que nos deje agregar los shows en los que
+  // trabajaron, para elegir en las opciones»): los del historial (contratos, convocatorias pasadas y lo cargado a mano),
+  // un renglón por evento aunque tenga varias fechas; los más nuevos primero.
+  masTrabIdx = new Map();
+  { const grupos = new Map(), AREAS = { movistar_arena: 'Arena', externos: 'Externos', espana: 'España' };
+    hiShowsTodos().forEach(s => { const k = s.area + '|' + hiNorm(s.evento); let g = grupos.get(k); if (!g) grupos.set(k, g = { k, evento: s.evento, area: s.area, ult: '', ids: new Set() });
+      (s.fechas && s.fechas.length ? s.fechas : [s.fecha]).forEach(f => { if (String(f || '') > g.ult) g.ult = String(f); });
+      s.gente.forEach(x => { if (x && x.personaId) g.ids.add(x.personaId); }); });
+    const lista = [...grupos.values()].filter(g => g.ids.size).sort((a, b) => b.ult.localeCompare(a.ult));
+    lista.forEach(g => masTrabIdx.set(g.k, g.ids));
+    document.getElementById('masTrabF').innerHTML = '<option value="">Trabajó en: cualquiera</option>' + lista.map(g => '<option value="' + atr(g.k) + '">' + e(String(g.evento || '').split(' — ')[0]) + ' · ' + (AREAS[g.area] || '') + ' ' + g.ult.slice(5, 7) + '/' + g.ult.slice(0, 4) + '</option>').join(''); }
+  // Qué disponibilidad mirar (14-dic, Mercedes: «que se pueda elegir qué disponibilidad mirar: en servicios fijos la de
+  // servicios fijos, en acreditaciones la de acreditaciones»): arranca con la del evento y las generales que le tocan al
+  // puesto (por su parte); se pueden tildar otras.
+  const porDef = [c.id].concat(dispGeneralesPara(c, masParteFb(c) || undefined).map(g => g.id));
+  { const ult = g => slotsDe(g).map(s => s.fecha).filter(Boolean).sort().pop() || '';
+    const otras = convs.filter(g => g.id !== c.id && esGeneral(g) && (!g.archivada || porDef.includes(g.id))).map(g => ({ g, u: ult(g) })).sort((a, b) => b.u.localeCompare(a.u));
+    document.getElementById('masDispoF').innerHTML = '<option value="">Disponibilidad: ninguna</option><option value="' + atr(c.id) + '">La de este evento</option>' + otras.map(o => '<option value="' + atr(o.g.id) + '">' + e(masDispoNombre(o.g)) + '</option>').join(''); }
+  MSEL_MAS.forEach(id => mselArmar(id, id === 'masDispoF' ? porDef : []));
+  masLimite = 300; masDispoLista = false; masDispoCache = new Map(); showM('mMasiva');
+  masCargarDispo();
 }
+// ── Filtros con varias opciones (14-dic, Mercedes: «que permita elegir más de una opción en las selecciones, no sólo
+// una»). El select de siempre queda escondido y da las opciones; al lado va un botón con la lista para tildar. Dentro
+// de un filtro, basta con cumplir una de las tildadas («Sacar» deja afuera a quien cumpla cualquiera).
+const MSEL_MAS = ['masAreaF', 'masStF', 'masDispoF', 'masSemF', 'masIntF', 'masOcuF', 'masSacarF', 'masZonaF', 'masShowsF', 'masTrabF'];
+let mselSt = {}, masTrabIdx = new Map();
+const mselVals = id => [...(mselSt[id] || [])];
+function mselArmar(id, elegidos) {
+  const s = document.getElementById(id); if (!s) return;
+  s.style.display = 'none';
+  const ops = [...s.options].filter(o => o.value !== ''), valen = new Set(ops.map(o => o.value));
+  mselSt[id] = new Set((elegidos || []).filter(x => valen.has(x)));
+  let w = document.getElementById(id + 'M');
+  if (!w) { w = document.createElement('div'); w.className = 'msel'; w.id = id + 'M'; s.insertAdjacentElement('afterend', w); }
+  const atr = x => e(x).replace(/"/g, '&quot;');
+  w.innerHTML = '<button type="button" class="msel-b" onclick="mselAbrir(\'' + id + '\')"></button><div class="msel-p" style="display:none">'
+    + (ops.length > 10 ? '<input type="text" class="msel-q" placeholder="Buscar…" oninput="mselBuscar(\'' + id + '\', this.value)">' : '')
+    + ops.map(o => '<label class="msel-o"><input type="checkbox" value="' + atr(o.value) + '"' + (mselSt[id].has(o.value) ? ' checked' : '') + ' onchange="mselTocar(\'' + id + '\', this)"><span>' + e(mselTexto(o)) + '</span></label>').join('')
+    + (ops.length ? '<button type="button" class="msel-x" onclick="mselLimpiar(\'' + id + '\')">Sacar la selección</button>' : '<div class="msel-n">No hay opciones</div>') + '</div>';
+  mselRotulo(id);
+}
+const mselTexto = o => String(o.textContent || '').replace(/^Sacar: ?/, '');
+function mselRotulo(id) {
+  const s = document.getElementById(id), w = document.getElementById(id + 'M'); if (!s || !w) return;
+  const base = (s.options[0] && s.options[0].textContent) || '', pre = base.includes(':') ? base.split(':')[0] : base;
+  const el = [...s.options].filter(o => o.value !== '' && mselSt[id].has(o.value)).map(mselTexto);
+  const b = w.querySelector('.msel-b');
+  b.textContent = (!el.length ? base : pre + ': ' + (el.length <= 2 ? el.join(', ') : el.length + ' opciones')) + ' ▾';
+  b.classList.toggle('on', el.length > 0); b.title = el.join(' · ');
+}
+function mselAbrir(id) {
+  document.querySelectorAll('.msel-p').forEach(p => { p.style.display = p.parentNode.id === id + 'M' && p.style.display === 'none' ? '' : 'none'; });
+  const q = document.querySelector('#' + id + 'M .msel-q'); if (q && q.parentNode.style.display !== 'none') q.focus();
+}
+function mselBuscar(id, txt) { const q = hiNorm(txt); document.querySelectorAll('#' + id + 'M .msel-o').forEach(l => { l.style.display = !q || hiNorm(l.textContent).includes(q) ? '' : 'none'; }); }
+function mselTocar(id, cb) { if (cb.checked) mselSt[id].add(cb.value); else mselSt[id].delete(cb.value); mselRotulo(id); mselCambio(id); }
+function mselLimpiar(id) { mselSt[id] = new Set(); document.querySelectorAll('#' + id + 'M input[type=checkbox]').forEach(x => { x.checked = false; }); mselRotulo(id); mselCambio(id); }
+function mselCambio(id) { if (id === 'masDispoF') masCargarDispo(); else if (MSEL_MAS.includes(id)) updateMasivaPreview(); }
+document.addEventListener('click', ev => { if (!(ev.target && ev.target.closest && ev.target.closest('.msel'))) document.querySelectorAll('.msel-p').forEach(p => { p.style.display = 'none'; }); });
+// La disponibilidad de las tildadas: por documento, los días de este evento que marcó; y, de las otras, cuántos días
+// respondió (una que no tiene días en común con el evento igual dice quién la contestó).
+let masDispoCache = new Map(), masDispoIdx = new Map(), masDispoOtras = new Map(), masDispoPedido = 0;
+async function masCargarDispo() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const ids = mselVals('masDispoF'), pedido = ++masDispoPedido;
+  masDispoLista = false; updateMasivaPreview();
+  const traer = async id => { let out = [], desde = 0; for (;;) { const { data, error } = await sb.from('disponibilidad').select('cuit,nombre,fechas').eq('conv_id', id).range(desde, desde + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; desde += 1000; } return out; };
+  await Promise.all(ids.filter(id => !masDispoCache.has(id)).map(async id => { let l = []; try { l = await traer(id); } catch (_) {} masDispoCache.set(id, l); }));
+  if (pedido !== masDispoPedido) return;
+  const fechas = new Set(slotsDe(c).map(s => s.fecha).concat(convFechasArr(c))), idx = new Map(), otras = new Map();
+  ids.forEach(id => {
+    const g = convs.find(x => x.id === id); if (!g) return;
+    const slotDe = new Map(); tgTurnos(g).forEach(s => slotDe.set(s.id, s.fecha)); slotsDe(g).forEach(s => { if (!slotDe.has(s.id)) slotDe.set(s.id, s.fecha); });
+    (masDispoCache.get(id) || []).forEach(r => {
+      const doc = docNucleo(r.cuit); if (!doc) return;
+      const dias = new Set((Array.isArray(r.fechas) ? r.fechas : []).map(k => slotDe.get(k)).filter(Boolean));
+      dias.forEach(f => { if (!fechas.has(f)) return; let s = idx.get(doc); if (!s) idx.set(doc, s = new Set()); s.add(f); });
+      if (id !== c.id && dias.size) { let l = otras.get(doc); if (!l) otras.set(doc, l = []); l.push({ nombre: masDispoNombre(g), n: dias.size }); }
+    });
+  });
+  masDispoIdx = idx; masDispoOtras = otras; masDispoLista = true; updateMasivaPreview();
+}
+const masDispoNombre = g => { const n = String((g && g.nombre) || 'Disponibilidad'); return n.split(' — ').length > 1 && /^disponibilidad general/i.test(n) ? n.split(' — ').slice(1).join(' — ') : n; };
+const masOtrasDe = x => { const d = docNucleo(x.cuit); return (d && masDispoOtras.get(d)) || null; };
+const masDispoPeso = (x, dispoDe) => (dispoDe.get(x.id) || []).length ? 2 : masOtrasDe(x) ? 1 : 0;
+function masOtrasTxt(x) { const l = masOtrasDe(x); return l ? 'Respondió ' + l.map(o => e(o.nombre) + ' (' + o.n + (o.n === 1 ? ' día' : ' días') + ')').join(' · ') + '<div class="lr-n">Ningún día de este evento</div>' : ''; }
 // Los de la nómina que pasan los filtros de la ventana, sin los que ya están en el puesto, ordenados: recomendados,
 // mejor feedback (promedio), después por nombre.
 // El feedback de todos en una pasada (cuántos, cuántos con puntaje, el promedio): con miles de personas, mirar los
@@ -17442,30 +17540,29 @@ function masivaFiltrados() {
   const c = convs.find(x => x.id === currentConvId), puestoNom = (((c || {}).puestos || []).find(x => x.id === currentPuestoId) || {}).nombre || '';
   masParte = masParteFb(c); masFb = masIndiceFb(masParte); fbTituloColumna('masFbTh', masParte);
   const v = id => (document.getElementById(id) || {}).value || '';
-  const shows = showsPorPersona(), showsF = v('masShowsF');
-  const af = v('masAreaF'), sf = v('masStF'), q = v('masNomF').toLowerCase().trim(), semF = v('masSemF'), intF = v('masIntF'), ocuF = v('masOcuF'), sacF = v('masSacarF'), posF = '', zonaF = v('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
+  const shows = showsPorPersona(), showsF = mselVals('masShowsF'), trabF = mselVals('masTrabF');
+  const af = mselVals('masAreaF'), sf = mselVals('masStF'), q = v('masNomF').toLowerCase().trim(), semF = mselVals('masSemF'), intF = mselVals('masIntF'), ocuF = mselVals('masOcuF'), sacF = mselVals('masSacarF'), posF = '', zonaF = mselVals('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
+  const pasaSem = (x, s) => { const r = masFb.get(x.id); return /^[123]$/.test(s) ? String(masParte ? masSemDe(x.id) : semDe(x)) === s : s === 'con' ? !!r : s === 'sin' ? !r : s === 'p4' ? !!(r && r.k && r.s / r.k >= 4) : true; };
   const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
   const probarAca = p => aProbarEnPuesto(p, puestoNom, (c || {}).area).length > 0;
   // El feedback como en la nómina: el semáforo de la ficha, si tiene o no, y el promedio 4 o más.
-  const fbDe = ['con', 'sin', 'p4'].includes(semF) ? masFb : null;
   return people.filter(x => {
     if (alreadyIn.has(x.id) || x.out_flag) return false;
-    if (af && x.area !== af) return false;
-    if (sf && x.estado !== sf) return false;
+    if (af.length && !af.includes(x.area)) return false;
+    if (sf.length && !sf.includes(x.estado)) return false;
     if (q && !nomCoincide(x, q)) return false;   // 9-dic (Thomas): también CUIL, nombre y apellido en cualquier orden, teléfono
-    if (/^[123]$/.test(semF) && String(masParte ? masSemDe(x.id) : semDe(x)) !== semF) return false;
-    if (fbDe) { const r = fbDe.get(x.id); if (semF === 'con' && !r) return false; if (semF === 'sin' && r) return false; if (semF === 'p4' && !(r && r.k && r.s / r.k >= 4)) return false; }
-    if (intF && !puestosDeSol(puestoDePersona(x)).includes(intF)) return false;
-    if (ocuF) { const oc = ocupadosVista(x).map(z => z.nombre); if (ocuF === '_nunca' ? oc.length : !oc.includes(ocuF)) return false; }
-    if (sacF && (ocupadosVista(x).some(z => z.nombre === sacF) || posicionesDe(x).includes(sacF))) return false;
+    if (semF.length && !semF.some(s => pasaSem(x, s))) return false;
+    if (intF.length) { const pi = puestosDeSol(puestoDePersona(x)); if (!intF.some(i => pi.includes(i))) return false; }
+    if (ocuF.length) { const oc = ocupadosVista(x).map(z => z.nombre); if (!ocuF.some(o => o === '_nunca' ? !oc.length : oc.includes(o))) return false; }
+    if (sacF.length) { const oc = ocupadosVista(x).map(z => z.nombre), po = posicionesDe(x); if (sacF.some(s => oc.includes(s) || po.includes(s))) return false; }
     if (posF === '_sin' && posicionesDe(x).length) return false;
     if (posF && posF.startsWith('probar:')) { if (!aProbarDe(x).includes(posF.slice(7))) return false; }
     else if (posF && posF !== '_sin' && !posicionesDe(x).includes(posF)) return false;
-    if (zonaF === '_sin' && zonaDe(x)) return false;
-    if (zonaF && zonaF !== '_sin' && zonaDe(x) !== zonaF) return false;
+    if (zonaF.length) { const z = zonaDe(x); if (!zonaF.some(k => k === '_sin' ? !z : z === k)) return false; }
     if (tagF === '_probar' ? !probarAca(x) : tagF && !(x.etiquetas || []).some(t => String(t).toLowerCase() === tagF.toLowerCase())) return false;
     if (rec && !x.recomendado) return false;
-    if (showsF && !pasaShows(shows.get(x.id) || 0, showsF)) return false;
+    if (showsF.length && !showsF.some(f => pasaShows(shows.get(x.id) || 0, f))) return false;
+    if (trabF.length && !trabF.some(k => { const s = masTrabIdx.get(k); return !!(s && s.has(x.id)); })) return false;
     return true;
   }).sort((a, b) => ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((masPromDe(b.id) ?? -1) - (masPromDe(a.id) ?? -1)) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
 }
@@ -17485,10 +17582,11 @@ function updateMasivaPreview(desdeBusca) {
   const lug = lugaresDe(currentConvId, p), libres = lug.total;
   document.getElementById('masLibres').textContent = libres;
   const orden = (document.getElementById('masOrden') || {}).value || 'dispo';
-  const dispoDe = new Map(), idx = masDispoLista ? masDispoIndice(c) : null;
+  const dispoDe = new Map(), idx = masDispoLista ? masDispoIdx : null;
   let match = masivaFiltrados().map(x => { const d = idx ? masDispoDe(c, x, idx) : []; dispoDe.set(x.id, d); return x; });
+  if (masDispoLista && (document.getElementById('masConDispoF') || {}).checked) match = match.filter(x => masDispoPeso(x, dispoDe) > 0);
   const porNombre = (a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
-  if (orden === 'dispo') match.sort((a, b) => (dispoDe.get(b.id).length ? 1 : 0) - (dispoDe.get(a.id).length ? 1 : 0) || ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((masPromDe(b.id) ?? -1) - (masPromDe(a.id) ?? -1)) || porNombre(a, b));
+  if (orden === 'dispo') match.sort((a, b) => masDispoPeso(b, dispoDe) - masDispoPeso(a, dispoDe) || ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((masPromDe(b.id) ?? -1) - (masPromDe(a.id) ?? -1)) || porNombre(a, b));
   else if (orden === 'nombre') match.sort(porNombre);
   else if (orden === 'shows') { const sh = showsPorPersona(); match.sort((a, b) => (sh.get(b.id) || 0) - (sh.get(a.id) || 0) || porNombre(a, b)); }
   // Quien dijo que no a este evento (en otro puesto) va al final, marcado, y no entra en «Agregar a todos» (3-dic).
@@ -17501,8 +17599,8 @@ function updateMasivaPreview(desdeBusca) {
   if (enOtro.size) match = match.filter(x => !enOtro.has(x.id)).concat(match.filter(x => enOtro.has(x.id)));
   if (dijoNo.size) match = match.filter(x => !dijoNo.has(x.id)).concat(match.filter(x => dijoNo.has(x.id)));
   masUltimos = match.filter(x => !dijoNo.has(x.id) && !enOtro.has(x.id));
-  const sumables = masUltimos.length, conDispo = masUltimos.filter(x => dispoDe.get(x.id).length).length;
-  document.getElementById('masResumen').innerHTML = `<strong>${match.length.toLocaleString('es-AR')}</strong> persona${match.length === 1 ? '' : 's'}${masDispoLista ? ' · ' + conDispo + ' con dispo para este evento' : ' · viendo quién marcó dispo…'}${enOtro.size ? ' · ' + enOtro.size + (enOtro.size === 1 ? ' ya está' : ' ya están') + ' en otro evento esos días (al final)' : ''}${dijoNo.size ? ' · ' + dijoNo.size + (dijoNo.size === 1 ? ' dijo' : ' dijeron') + ' que no a este evento (al final)' : ''}`;
+  const sumables = masUltimos.length, conDispo = masUltimos.filter(x => masDispoPeso(x, dispoDe) > 0).length;
+  document.getElementById('masResumen').innerHTML = `<strong>${match.length.toLocaleString('es-AR')}</strong> persona${match.length === 1 ? '' : 's'}${masDispoLista ? ' · ' + conDispo + ' con dispo' : ' · viendo quién marcó dispo…'}${enOtro.size ? ' · ' + enOtro.size + (enOtro.size === 1 ? ' ya está' : ' ya están') + ' en otro evento esos días (al final)' : ''}${dijoNo.size ? ' · ' + dijoNo.size + (dijoNo.size === 1 ? ' dijo' : ' dijeron') + ' que no a este evento (al final)' : ''}`;
   document.getElementById('masAviso').textContent = libres === 0 ? 'El puesto ya está completo: subí los cupos (o los back-ups) para sumar más.' : (sumables > libres ? 'Con «Agregar a todos» entran los primeros ' + libres + ' (los lugares que quedan). ' : '') + (lug.bk ? (lug.tit ? 'Quedan ' + lug.tit + ' del cupo y ' + lug.bk + ' de back-up: los que pasen el cupo entran como back-up.' : 'El cupo está completo: los que sumes entran como back-up (' + lug.bk + ' lugares).') : '');
   const bt = document.getElementById('masTodosBtn'); if (bt) { bt.textContent = 'Agregar a todos los que se ven (' + Math.min(sumables, libres) + ')'; bt.disabled = !sumables || !libres; }
   const tb = document.getElementById('masTbody'); if (!tb) return;
@@ -17513,7 +17611,7 @@ function updateMasivaPreview(desdeBusca) {
     const chips = (eo ? `<span class="pos-chip en-otro" title="Ya está en otro evento alguno de estos días: no se la suma con «Agregar a todos»">Ya está en: ${e(textoOcupado(eo))}</span>` : '') + (no ? `<span class="pos-chip dijo-no" title="Ya respondió en este evento: no se la suma con «Agregar a todos»">${e(rechazoTxt(no))}</span>` : '') + (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + posicionesDe(x).map(z => `<span class="pos-chip">${e(z)}</span>`).join('');
     return `<tr${no || eo ? ' class="fila-dijo-no"' : ''}><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${e(x.cuit || '')} · <span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span></div></td>
       <td><div class="mas-fb">${fb}${tieneCv(x) ? ` <button class="cv-ojo" onclick="cvRapidaOrigen='disp';cvRapida('${x.id}')" title="Vista rápida del CV" aria-label="Ver el CV"><i class="ic ic-ojo"></i></button>` : ''}</div></td>
-      <td style="font-size:12.5px">${!masDispoLista ? '<span class="lr-n">…</span>' : d.length ? '<b>Marcó dispo</b>: ' + d.map(f => e(tgDia(f))).join(' · ') : '<span class="lr-n">Sin dispo para este evento</span>'}</td>
+      <td style="font-size:12.5px">${!masDispoLista ? '<span class="lr-n">…</span>' : d.length ? '<b>Marcó dispo</b>: ' + d.map(f => e(tgDia(f))).join(' · ') : masOtrasTxt(x) || '<span class="lr-n">Sin dispo para este evento</span>'}</td>
       <td><button type="button" class="tg-asig" onclick="masSumarUno('${x.id}')"${libres ? '' : ' disabled style="opacity:.45;cursor:not-allowed" title="El puesto ya está completo"'}>Agregar</button></td></tr>`;
   }).join('') + (match.length > masLimite ? '<tr><td colspan="4" class="empty">Se ven ' + masLimite + ' de ' + match.length + '. <button type="button" class="btn btn-sec btn-sm" onclick="masLimite += 300; updateMasivaPreview()">Ver 300 más</button> <button type="button" class="btn btn-sec btn-sm" onclick="masLimite = 1e9; updateMasivaPreview()">Ver todos (' + match.length + ')</button></td></tr>' : '') : '<tr><td colspan="4"><div class="empty">Nadie con esos filtros.</div></td></tr>';
   if (desdeBusca) { const i = document.getElementById('masNomF'); if (i && document.activeElement !== i) i.focus(); }
@@ -17566,7 +17664,7 @@ async function masSumarUno(id) {
   if (no && !confirm(per.nombre + ': ' + rechazoTxt(no).replace(/^Rechazado/, 'quedó rechazada').replace(/^Dijo/, 'dijo') + ' en este evento.\n\n¿Sumarla igual?')) return;
   await masSumar([per], false);
 }
-document.addEventListener('change', ev => { if (['masAreaF', 'masStF', 'masOrden', 'masSemF', 'masIntF', 'masOcuF', 'masSacarF', 'masZonaF', 'masShowsF', 'masRecF'].includes(ev.target.id)) updateMasivaPreview(); });
+document.addEventListener('change', ev => { if (['masOrden', 'masRecF', 'masConDispoF'].includes(ev.target.id)) updateMasivaPreview(); });
 
 
 async function doMasiva() { await masSumar(masUltimos.length ? masUltimos : masivaFiltrados(), true); }
