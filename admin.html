@@ -170,6 +170,7 @@ tr:hover td{background:#fafaf8}
 .cv-dia input{flex:1;min-width:56px;border:1px solid transparent;border-radius:7px;padding:6px 8px;font-size:12.5px;font-family:inherit;color:var(--r-ink);background:#FAFAFA}
 .cv-dia input:hover{border-color:var(--r-line)}
 .cv-dia input:focus{outline:none;border-color:#18181B;background:#fff}
+.cv-dia input.cv-dia-l{flex:.9}
 .cv-dia-x{border:none;background:none;color:#A1A1AA;cursor:pointer;font-size:15px;width:28px;height:28px;border-radius:7px;flex-shrink:0}
 .cv-dia-x:hover{background:#FEE2E2;color:#B91C1C}
 .cv-dias-vacio{font-size:13px;color:var(--r-muted);padding:22px 16px;border:1.5px dashed #E4E4E7;border-radius:12px;text-align:center;line-height:1.5}
@@ -12918,12 +12919,23 @@ function renderFechasList() {
   el.innerHTML = sorted.length ? '<div class="cv-dias-t">Días elegidos <span>' + dias + ' día' + (dias === 1 ? '' : 's') + (sorted.length > dias ? ' · ' + sorted.length + ' turnos' : '') + '</span></div><div class="cv-dias">' + sorted.map(t => `
     <div class="cv-dia"><span class="cv-dia-f">${e(corta(t.fecha))}</span>${t.nombre ? '<span class="cv-dia-n">' + e(t.nombre) + '</span>' : ''}
       <input type="text" value="${e(t.horario || '')}" oninput="setTurnoHorario('${t.id}', this.value)" placeholder="Horario (opcional)" aria-label="Horario del ${e(corta(t.fecha))}">
+      ${conCupo ? `<input type="text" class="cv-dia-l" data-lug="${t.id}" list="cvLugares" value="${e(t.lugar || '')}" oninput="setTurnoLugar('${t.id}', this.value)" onchange="turnoLugarDia('${t.id}')" placeholder="Lugar (opcional)" title="El lugar de ese día: sale en la página de disponibilidad" aria-label="Lugar del ${e(corta(t.fecha))}">` : ''}
       ${conCupo && t.nombre ? `<label class="cv-dia-cupo" title="Cuántas personas necesitás en este turno, este día"><input type="number" min="1" value="${Math.max(1, Number(t.cupo) || 1)}" oninput="setTurnoCupo('${t.id}', this.value)" aria-label="Personas del ${e(t.nombre)} el ${e(corta(t.fecha))}"><span>pers.</span></label>` : ''}
       <button type="button" class="cv-dia-x" onclick="removeTurno('${t.id}')" title="Sacar este turno de este día" aria-label="Sacar">✕</button></div>`).join('') + '</div>'
+      + (conCupo ? '<datalist id="cvLugares">' + [...new Set(sorted.map(t => String(t.lugar || '').trim()).concat(String((document.getElementById('cVenue') || {}).value || '').trim()).filter(Boolean))].map(l => '<option value="' + e(l) + '">').join('') + '</datalist>' : '')
     : '<div class="cv-dias-vacio">Todavía no elegiste días.<br>Tocalos en el calendario: acá aparece cada uno, con su horario.</div>';
   cvNotaHorario(); cvMailSeccion();
 }
 function setTurnoHorario(id, val) { const t = convTurnos.find(x => x.id === id); if (t) t.horario = val; }
+// 14-dic (Mercedes, sobre la página de disponibilidad: «que tenga por ahí el venue»): el lugar de cada día o turno
+// (turnos[].lugar), para una disponibilidad que junta días de varios lugares. Al cargarlo en un turno pasa a los demás
+// turnos de ese día que estén sin lugar.
+function setTurnoLugar(id, val) { const t = convTurnos.find(x => x.id === id); if (t) t.lugar = val; }
+function turnoLugarDia(id) {
+  const t = convTurnos.find(x => x.id === id); if (!t) return;
+  t.lugar = String(t.lugar || '').trim(); if (!t.lugar) return;
+  convTurnos.forEach(x => { if (x.fecha === t.fecha && x.id !== id && !String(x.lugar || '').trim()) { x.lugar = t.lugar; const i = document.querySelector('#fechasList input[data-lug="' + x.id + '"]'); if (i) i.value = t.lugar; } });
+}
 function setTurnoCupo(id, val) { const t = convTurnos.find(x => x.id === id); if (t) t.cupo = Math.max(1, parseInt(val, 10) || 1); }
 // ── El calendario: se tocan los días ──
 let calMes = null;   // el primer día del mes que se muestra

@@ -35,6 +35,8 @@ html{background:#E8E7E3}
 .drow .d1{font-weight:600;color:#111827;text-transform:capitalize}
 .dh{font-size:12px;color:#6b7280;font-weight:500;line-height:1.45;word-break:break-word}
 /* Un día con varios turnos (24-nov), como en el video: el día y sus tres botones en un renglón. */
+.dlug{font-size:12px;color:#6b7280;font-weight:500;margin:0 0 5px;word-break:break-word}
+.dlug+.ddia{margin-bottom:14px}
 .dley{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:#6b7280;margin:-2px 0 12px}
 .dley b{color:#111827;font-weight:600;margin-right:3px}
 .ddia{display:flex;align-items:center;gap:10px;margin-bottom:10px}
@@ -134,7 +136,7 @@ function fmtFecha(f){ try { return new Date(f+'T00:00:00').toLocaleDateString('e
 function show(html){ document.getElementById('content').innerHTML = html; }
 // Turnos (fecha + horario, la misma fecha puede repetirse). Fallback a fechas viejas.
 function slotsDe(c){
-  if (Array.isArray(c.turnos) && c.turnos.length) return c.turnos.map(t => ({ id: t.id, fecha: t.fecha, horario: t.horario || c.horario || '', nombre: t.nombre || '', franja: t.franja || '' })).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));
+  if (Array.isArray(c.turnos) && c.turnos.length) return c.turnos.map(t => ({ id: t.id, fecha: t.fecha, horario: t.horario || c.horario || '', nombre: t.nombre || '', franja: t.franja || '', lugar: String(t.lugar || '').trim() })).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));
   const fs = String(c.fecha||'').split(',').map(f=>f.trim()).filter(Boolean).sort();
   const hpf = (c.horarios_por_fecha && typeof c.horarios_por_fecha==='object') ? c.horarios_por_fecha : {};
   return fs.map(f => ({ id: f, fecha: f, horario: hpf[f] || c.horario || '' }));
@@ -162,9 +164,11 @@ function filasSlots(lista, convId, sinLeyenda){
   const leyenda = claves.length && !sinLeyenda ? '<div class="dley">' + claves.map(k => '<span><b>' + esc(k) + '</b>' + (usual[k] ? ' ' + esc(usual[k]) : '') + '</span>').join('') + '</div>' : '';
   return leyenda + dias.map(d => {
     if (!d.slots.some(rot) && GF()) return d.slots.map(s => `<div class="drow gf"${dc} data-f="${esc(s.id)}"><input type="checkbox" hidden><div class="gf-t">${esc(diaForms(s.fecha))}</div>${s.horario ? `<div class="gf-h">${esc(s.horario)}</div>` : ''}<div class="gf-o gf-si" role="radio" tabindex="0" onclick="gfSet(this,true)"><span class="gf-r"></span>SI</div><div class="gf-o gf-no" role="radio" tabindex="0" onclick="gfSet(this,false)"><span class="gf-r"></span>No</div></div>`).join('');
-    if (!d.slots.some(rot)) return d.slots.map(s => `<label class="drow"${dc} data-f="${esc(s.id)}" onclick="toggleRow(this)"><input type="checkbox"><span class="dcol"><span class="d1">${fmtFecha(s.fecha)}</span>${s.horario ? `<span class="dh">🕒 ${esc(s.horario)}</span>` : ''}</span></label>`).join('');
+    if (!d.slots.some(rot)) return d.slots.map(s => `<label class="drow"${dc} data-f="${esc(s.id)}" onclick="toggleRow(this)"><input type="checkbox"><span class="dcol"><span class="d1">${fmtFecha(s.fecha)}</span>${s.horario ? `<span class="dh">🕒 ${esc(s.horario)}</span>` : ''}${s.lugar ? `<span class="dh">📍 ${esc(s.lugar)}</span>` : ''}</span></label>`).join('');
     const orden = d.slots.slice().sort((a, b) => ord(a) - ord(b));
-    return `<div class="ddia"><span class="d1">${diaCorto(d.fecha)}</span><div class="dchips">${orden.map(s => `<label class="drow dchip"${dc} data-f="${esc(s.id)}" onclick="toggleRow(this)"><input type="checkbox"><span class="dt">${esc(rot(s) || 'Turno')}</span>${s.horario && s.horario !== usual[rot(s)] ? `<span class="dh">${esc(horaCorta(s.horario))}</span>` : ''}</label>`).join('')}</div></div>`;
+    const lugs = [...new Set(orden.map(s => s.lugar).filter(Boolean))];
+    const lugTxt = !lugs.length ? '' : lugs.length === 1 ? lugs[0] : orden.filter(s => s.lugar).map(s => (rot(s) || 'Turno') + ': ' + s.lugar).join(' · ');
+    return `${lugTxt ? `<div class="dlug">📍 ${esc(lugTxt)}</div>` : ''}<div class="ddia"><span class="d1">${diaCorto(d.fecha)}</span><div class="dchips">${orden.map(s => `<label class="drow dchip"${dc} data-f="${esc(s.id)}" onclick="toggleRow(this)"><input type="checkbox"><span class="dt">${esc(rot(s) || 'Turno')}</span>${s.horario && s.horario !== usual[rot(s)] ? `<span class="dh">${esc(horaCorta(s.horario))}</span>` : ''}</label>`).join('')}</div></div>`;
   }).join('');
 }
 
