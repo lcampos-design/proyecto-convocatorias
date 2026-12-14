@@ -171,6 +171,20 @@ tr:hover td{background:#fafaf8}
 .cv-dia input:hover{border-color:var(--r-line)}
 .cv-dia input:focus{outline:none;border-color:#18181B;background:#fff}
 .cv-dia input.cv-dia-l{flex:.9}
+.ar-barra{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--r-ink2);margin-bottom:10px}
+.ar-barra input{width:58px;padding:5px 6px;border:1px solid #d4d4d8;border-radius:7px;font:inherit;font-size:13px;text-align:center;margin-left:6px}
+.ar-resumen{font-size:13px;line-height:1.6;background:#F4F4F5;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.ar-resumen ul{margin:4px 0 0 18px;padding:0}
+.ar-cuerpo{max-height:52vh;overflow:auto}
+.ar-p{border:1px solid var(--r-line);border-radius:10px;margin-bottom:10px;background:#fff}
+.ar-p-t{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;font-size:13.5px;font-weight:600;border-bottom:1px solid var(--r-line)}
+.ar-p-t span{font-weight:500;font-size:12.5px;color:var(--r-muted)}
+.ar-p-t span.falta{color:#B91C1C}
+.ar-f{display:flex;align-items:center;gap:10px;padding:6px 12px;font-size:13px;border-bottom:1px solid #F4F4F5}
+.ar-f:last-child{border-bottom:none}
+.ar-f .ar-n{flex:1;min-width:0}
+.ar-f .ar-m{font-size:12px;color:var(--r-muted);white-space:nowrap}
+.ar-vacio{padding:10px 12px;font-size:12.5px;color:var(--r-muted)}
 .cv-dia-x{border:none;background:none;color:#A1A1AA;cursor:pointer;font-size:15px;width:28px;height:28px;border-radius:7px;flex-shrink:0}
 .cv-dia-x:hover{background:#FEE2E2;color:#B91C1C}
 .cv-dias-vacio{font-size:13px;color:var(--r-muted);padding:22px 16px;border:1.5px dashed #E4E4E7;border-radius:12px;text-align:center;line-height:1.5}
@@ -3320,6 +3334,16 @@ tr:hover td{background:#f9f9fb}
     <select id="bcOrigen" onchange="baseCopiarPintar()" style="width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13.5px;margin-bottom:12px"></select>
     <div id="bcCuerpo"></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mBaseCopiar')">Cancelar</button><button class="btn btn-primary" id="bcBtn" onclick="baseCopiar()">Copiar</button></div>
+  </div>
+</div>
+<div class="modal-bg" id="mArmado" style="display:none" onclick="bgClose('mArmado',event)">
+  <div class="modal modal-xl">
+    <div class="modal-title"><span id="arTitulo">Proponer el armado</span><button class="mclose" onclick="closeM('mArmado')">✕</button></div>
+    <div style="font-size:13px;color:#4b5563;margin-bottom:10px;line-height:1.5">Una propuesta de quién va en cada posición, con los que marcaron disponibilidad para este show. Primero quien ya trabajó esa posición, después el mejor feedback y, a igual feedback, quien menos shows lleva en el mes. Es un borrador: se destilda a quien no va y, al sumarlos, quedan en la base sin mail.</div>
+    <div class="ar-barra"><label>Tope de shows por persona en el mes <input type="number" id="arTope" min="1" max="31" value="10" onchange="armadoTopeCambiar(this.value)"></label><span id="arAnio" class="lr-n"></span></div>
+    <div id="arResumen" class="ar-resumen"></div>
+    <div id="arCuerpo" class="ar-cuerpo"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mArmado')">Cerrar</button><button class="btn btn-primary" id="arBtn" onclick="armadoSumar()">Sumar a la base</button></div>
   </div>
 </div>
 <div class="modal-bg" id="mPedido" style="display:none" onclick="bgClose('mPedido',event)">
@@ -12491,7 +12515,7 @@ function pasosDe(c) {
       bs: [b('Importar pedido', 'pedAbrir()', true), b('Armar de cero', 'pedAbrir(true)')] },
     { t: 'Base', ok: cupo > 0 && cub >= cupo,
       d: cupo ? cub + ' de ' + n(cupo, 'lugar cubierto', 'lugares cubiertos') : 'Quién va en cada posición: se copia de otro show o se pinta desde la disponibilidad.',
-      bs: [b('Copiar de otro show', 'baseCopiarAbrir()', true), b('Desde la disponibilidad', 'openDispAdmin()')].concat(ps.length ? [b(baseVista ? 'Ver los puestos' : 'Ver la base', 'baseAlternar()')] : []) },
+      bs: [b('Copiar de otro show', 'baseCopiarAbrir()', true), b('Proponer el armado', 'armadoAbrir()'), b('Desde la disponibilidad', 'openDispAdmin()')].concat(ps.length ? [b(baseVista ? 'Ver los puestos' : 'Ver la base', 'baseAlternar()')] : []) },
     { t: 'Convocar', libre: conv.length > 0, ok: conv.length > 0 && (sinMail === null ? conf + no > 0 : sinMail === 0),
       d: !conv.length ? 'El mail de confirmación a los que quedaron en la base.' : sinMail === null ? n(conv.length, 'convocada', 'convocadas') + '. El mail se manda desde cada posición, en Gestionar.' : sinMail ? n(sinMail, 'persona todavía sin mail', 'personas todavía sin mail') : 'Todos tienen su mail.',
       bs: pSin ? [b('Mandar los que faltan', "openGestionar('" + pSin + "')", true)] : [] },
@@ -17680,6 +17704,137 @@ document.addEventListener('change', ev => { if (['masOrden', 'masRecF', 'masConD
 
 
 async function doMasiva() { await masSumar(masUltimos.length ? masUltimos : masivaFiltrados(), true); }
+
+// ── PROPONER EL ARMADO (Arena, 14-dic) ──
+// Thomas: «que la convocatoria se arme sola y se corrijan las excepciones»; tope provisorio de 10 shows por persona en el
+// mes («menos de la mitad del mes; podemos ir adaptándolo»), guardado en config.armado_tope. Con los que marcaron
+// disponibilidad para el show, propone quién va en cada posición. No manda mails: al sumarlos quedan pendientes, como al
+// agregarlos a mano. Sólo el Arena.
+let armado = null, armadoTope = 10;
+const AR_MANDO = /^(supervisor|coordinador)$/i;
+// El reparto, sin tocar nada (así se puede probar suelto). puestos: [{ id, nombre, rol, tit, bk, dias }];
+// cands: [{ id, nombre, dispo:Set, sem, prom, mes, total, exp:Map(rol → veces) }].
+function armadoCalcular(puestos, cands, tope) {
+  const usados = new Set(), out = new Map(puestos.map(p => [p.id, { tit: [], bk: [] }]));
+  const calidad = (a, b) => ((a.sem === 1 ? 0 : a.sem === 2 ? 2 : 1) - (b.sem === 1 ? 0 : b.sem === 2 ? 2 : 1)) || ((b.prom == null ? -1 : b.prom) - (a.prom == null ? -1 : a.prom)) || (a.mes - b.mes) || (b.total - a.total) || String(a.nombre).localeCompare(String(b.nombre), 'es');
+  const puede = (x, p) => !usados.has(x.id) && p.dias.length > 0 && p.dias.every(f => x.dispo.has(f)) && x.mes + p.dias.length <= tope;
+  const expDe = (x, p) => x.exp.get(p.rol) || 0;
+  const conExp = p => cands.filter(x => puede(x, p) && expDe(x, p) > 0).sort((a, b) => calidad(a, b) || expDe(b, p) - expDe(a, p));
+  const poner = (p, l, donde, n, exp) => l.slice(0, Math.max(0, n)).forEach(x => { usados.add(x.id); out.get(p.id)[donde].push({ x, exp: exp ? expDe(x, p) : 0 }); });
+  // 1. Los que ya trabajaron la posición, empezando por las posiciones con menos gente para elegir.
+  puestos.filter(p => p.tit > 0).map(p => ({ p, r: conExp(p).length / p.tit })).sort((a, b) => a.r - b.r).forEach(({ p }) => poner(p, conExp(p), 'tit', p.tit, true));
+  // 2. Lo que falta, con el resto (las posiciones de mando, sólo con quien ya la ocupó).
+  puestos.forEach(p => { const falta = p.tit - out.get(p.id).tit.length; if (falta > 0 && !AR_MANDO.test(p.rol)) poner(p, cands.filter(x => puede(x, p)).sort(calidad), 'tit', falta, false); });
+  // 3. Los back-ups: primero con experiencia en la posición.
+  puestos.forEach(p => { if (p.bk > 0) { const l = cands.filter(x => puede(x, p) && (!AR_MANDO.test(p.rol) || expDe(x, p) > 0)).sort((a, b) => ((expDe(b, p) > 0) - (expDe(a, p) > 0)) || calidad(a, b)); l.slice(0, p.bk).forEach(x => { usados.add(x.id); out.get(p.id).bk.push({ x, exp: expDe(x, p) }); }); } });
+  return out;
+}
+async function armadoAbrir() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  if (normArea(c.area) !== 'movistar_arena') { toast('La propuesta de armado es para los shows del Arena'); return; }
+  if (!(c.puestos || []).length) { toast('Primero cargá las posiciones del show (el pedido del Arena)'); return; }
+  document.getElementById('arTitulo').textContent = 'Proponer el armado · ' + (c.nombre || '');
+  document.getElementById('arResumen').textContent = 'Viendo quién marcó disponibilidad…'; document.getElementById('arCuerpo').innerHTML = ''; document.getElementById('arBtn').disabled = true;
+  showM('mArmado');
+  try { const { data } = await sb.from('config').select('value').eq('key', 'armado_tope').maybeSingle(); const n = parseInt(data && data.value && data.value.n, 10); if (n > 0) armadoTope = n; } catch (_) {}
+  document.getElementById('arTope').value = armadoTope;
+  // La disponibilidad del show (y las generales que le tocan): por documento, los días que marcó.
+  const ids = [c.id].concat(dispGeneralesPara(c).map(g => g.id)), dispo = new Map();
+  const traer = async id => { let out = [], desde = 0; for (;;) { const { data, error } = await sb.from('disponibilidad').select('cuit,fechas').eq('conv_id', id).range(desde, desde + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; desde += 1000; } return out; };
+  const listas = await Promise.all(ids.map(id => traer(id).catch(() => [])));
+  ids.forEach((id, i) => { const g = convs.find(x => x.id === id); if (!g) return; const slotDe = new Map(slotsDe(g).map(z => [z.id, z.fecha]));
+    listas[i].forEach(r => { const doc = docNucleo(r.cuit); if (!doc) return; (Array.isArray(r.fechas) ? r.fechas : []).forEach(k => { const f = slotDe.get(k); if (!f) return; let st = dispo.get(doc); if (!st) dispo.set(doc, st = new Set()); st.add(f); }); }); });
+  armado = { convId: c.id, dispo, no: new Set() };
+  armadoPintar();
+}
+// Los shows del Arena de cada persona en un mes: lo ya convocado (sin lo rechazado ni este show) y lo trabajado.
+function armadoShowsMes(c, mes) {
+  const m = new Map(), add = (pid, f) => { if (!pid || String(f).slice(0, 7) !== mes) return; let st = m.get(pid); if (!st) m.set(pid, st = new Set()); st.add(f); };
+  const arena = new Map(convs.filter(v => v.id !== c.id && normArea(v.area) === 'movistar_arena' && !esGeneral(v)).map(v => [v.id, v]));
+  posts.forEach(x => { const v = arena.get(x.convId); if (!v || postDijoNo(x)) return; diasRealesDePost(v, x).forEach(f => add(x.personaId, f)); });
+  const fechasShow = new Set(convFechasArr(c));
+  hiTrayectorias().porArea.forEach((fs, k) => { if (k.endsWith('|movistar_arena')) fs.forEach(f => { if (!fechasShow.has(f)) add(k.split('|')[0], f); }); });
+  return m;
+}
+// Cómo viene el año en el Arena (del historial): para ver si el tope aprieta.
+function armadoAnioTxt(tope) {
+  const anio = hoyLocalISO().slice(0, 4), porMes = new Map();
+  hiTrayectorias().porArea.forEach((fs, k) => { if (!k.endsWith('|movistar_arena')) return; const pid = k.split('|')[0]; new Set(fs).forEach(f => { if (String(f).slice(0, 4) !== anio) return; const kk = pid + '|' + String(f).slice(0, 7); porMes.set(kk, (porMes.get(kk) || 0) + 1); }); });
+  const v = [...porMes.values()]; if (!v.length) return '';
+  const pers = new Set([...porMes.keys()].map(k => k.split('|')[0])).size, prom = v.reduce((a, b) => a + b, 0) / v.length, pasan = v.filter(n => n > tope).length;
+  return 'En ' + anio + ': ' + pers.toLocaleString('es-AR') + ' personas trabajaron en el Arena, ' + prom.toFixed(1).replace('.', ',') + ' shows por mes en promedio (el que más, ' + Math.max(...v) + '). ' + (pasan ? pasan + (pasan === 1 ? ' vez alguien pasó' : ' veces alguien pasó') + ' de ' + tope + ' en un mes.' : 'Nadie pasó de ' + tope + ' en un mes.');
+}
+function armadoPreparar() {
+  const c = convs.find(x => x.id === armado.convId), fechas = convFechasArr(c), mes = String(fechas[0] || '').slice(0, 7);
+  const enShow = new Set(posts.filter(x => x.convId === c.id && !postDijoNo(x)).map(x => x.personaId));
+  const rech = rechazadosDeConv(c.id), ocu = ocupadosEnFechas(fechas, x => x.convId === c.id), showsMes = armadoShowsMes(c, mes), total = showsPorPersona(), fb = masIndiceFb(null);
+  const afuera = { rojo: [], ocupados: [], dijoNo: [], tope: [] }, cands = [];
+  let respondieron = 0;
+  people.forEach(x => {
+    const doc = docNucleo(x.cuit), d = doc && armado.dispo.get(doc);
+    if (!d || !fechas.some(f => d.has(f))) return;
+    respondieron++;
+    if (x.out_flag || enShow.has(x.id)) return;
+    if (rech(x)) { afuera.dijoNo.push(x); return; }
+    if (ocu(x).length) { afuera.ocupados.push(x); return; }
+    const sem = semDe(x); if (sem === 3) { afuera.rojo.push(x); return; }
+    const nMes = (showsMes.get(x.id) || new Set()).size; if (nMes + 1 > armadoTope) { afuera.tope.push(x); return; }
+    const exp = new Map(); ocupadosVista(x).forEach(z => exp.set(hiNorm(z.nombre), z.veces)); posicionesDe(x).forEach(z => { const k = hiNorm(rolVista(z)); if (!exp.has(k)) exp.set(k, 1); });
+    const r = fb.get(x.id);
+    cands.push({ id: x.id, nombre: x.nombre, dispo: d, sem, prom: r && r.k ? r.s / r.k : null, mes: nMes, total: total.get(x.id) || 0, exp, p: x });
+  });
+  const puestos = (c.puestos || []).map(p => { const l = lugaresDe(c.id, p); return { id: p.id, nombre: p.nombre, rol: hiNorm(rolVista(p.nombre)), tit: l.tit, bk: l.bk, dias: fechasDePuesto(c, p), cupo: Number(p.cupos) || 0 }; });
+  return { c, puestos, cands, afuera, respondieron };
+}
+function armadoPintar() {
+  if (!armado) return;
+  const { c, puestos, cands, afuera, respondieron } = armadoPreparar(), rep = armadoCalcular(puestos, cands, armadoTope);
+  armado.rep = rep; armado.puestos = puestos;
+  const libres = puestos.reduce((a, p) => a + p.tit, 0), prop = puestos.reduce((a, p) => a + rep.get(p.id).tit.length, 0), bks = puestos.reduce((a, p) => a + rep.get(p.id).bk.length, 0);
+  const faltan = puestos.map(p => ({ p, n: p.tit - rep.get(p.id).tit.length })).filter(z => z.n > 0);
+  const nuevos = puestos.flatMap(p => rep.get(p.id).tit).filter(z => !z.x.total).length;
+  const sinLugar = cands.length - prop - bks;
+  const li = [];
+  if (!libres) li.push('Las posiciones ya están completas: no queda nada por proponer.');
+  faltan.forEach(z => li.push('<b>' + (z.n === 1 ? 'Falta 1' : 'Faltan ' + z.n) + ' en ' + e(z.p.nombre) + '</b>' + (AR_MANDO.test(z.p.rol) ? ' (sólo se propone a quien ya la ocupó)' : '')));
+  if (nuevos) li.push(nuevos + (nuevos === 1 ? ' propuesto todavía no trabajó' : ' propuestos todavía no trabajaron') + ' ningún show');
+  if (afuera.tope.length) li.push(afuera.tope.length + (afuera.tope.length === 1 ? ' quedó afuera' : ' quedaron afuera') + ' por el tope de ' + armadoTope + ' shows en el mes');
+  if (afuera.rojo.length) li.push(afuera.rojo.length + ' con feedback en rojo no ' + (afuera.rojo.length === 1 ? 'entra' : 'entran') + ': ' + afuera.rojo.slice(0, 8).map(x => eN(x.nombre)).join(', ') + (afuera.rojo.length > 8 ? '…' : ''));
+  if (afuera.ocupados.length) li.push(afuera.ocupados.length + (afuera.ocupados.length === 1 ? ' ya está' : ' ya están') + ' en otro evento ese día');
+  if (afuera.dijoNo.length) li.push(afuera.dijoNo.length + (afuera.dijoNo.length === 1 ? ' ya dijo' : ' ya dijeron') + ' que no a este show');
+  if (sinLugar > 0 && libres) li.push(sinLugar + (sinLugar === 1 ? ' con disponibilidad quedó' : ' con disponibilidad quedaron') + ' sin lugar');
+  document.getElementById('arResumen').innerHTML = '<b>' + respondieron + '</b> ' + (respondieron === 1 ? 'persona marcó' : 'personas marcaron') + ' disponibilidad · se proponen <b>' + prop + '</b> de ' + libres + (libres === 1 ? ' lugar libre' : ' lugares libres') + (bks ? ' y ' + bks + (bks === 1 ? ' back-up' : ' back-ups') : '') + (li.length ? '<ul>' + li.map(t => '<li>' + t + '</li>').join('') + '</ul>' : '');
+  document.getElementById('arAnio').textContent = armadoAnioTxt(armadoTope);
+  const fila = (p, z, bk) => { const x = z.x, n = !x.total ? 'Primer show' : z.exp ? 'Ya la trabajó ' + z.exp + (z.exp === 1 ? ' vez' : ' veces') : 'Nuevo en la posición';
+    return '<label class="ar-f"><input type="checkbox" class="cb" data-ar="' + p.id + '|' + x.id + '"' + (armado.no.has(p.id + '|' + x.id) ? '' : ' checked') + ' onchange="armadoTocar(this)"><span class="ar-n"><button type="button" class="disp-nom" onclick="event.preventDefault();dispVerPersona(\'' + x.id + '\')">' + eN(x.nombre) + '</button>' + (bk ? ' <span class="pos-chip">Back-up</span>' : '') + '</span><span class="ar-m">' + n + '</span><span class="ar-m">' + (x.sem ? '<span class="sem sem-' + x.sem + '">' + x.sem + '</span>' : '') + (x.prom != null ? ' ' + x.prom.toFixed(1) + ' de 5' : ' sin feedback') + '</span><span class="ar-m">' + x.mes + ' en el mes</span></label>'; };
+  document.getElementById('arCuerpo').innerHTML = puestos.map(p => { const r = rep.get(p.id), f = p.tit - r.tit.length;
+    return '<div class="ar-p"><div class="ar-p-t">' + e(p.nombre) + '<span' + (f > 0 ? ' class="falta"' : '') + '>' + (!p.tit && !p.bk ? 'Completa' : r.tit.length + ' de ' + p.tit + (p.tit === 1 ? ' lugar libre' : ' lugares libres') + (f > 0 ? ' · ' + (f === 1 ? 'falta 1' : 'faltan ' + f) : '')) + '</span></div>'
+      + (r.tit.length || r.bk.length ? r.tit.map(z => fila(p, z, false)).join('') + r.bk.map(z => fila(p, z, true)).join('') : '<div class="ar-vacio">' + (!p.tit && !p.bk ? 'Sin lugares libres.' : 'Nadie para proponer acá.') + '</div>') + '</div>'; }).join('');
+  armadoBoton();
+}
+function armadoElegidos() { const l = []; (armado.puestos || []).forEach(p => { const r = armado.rep.get(p.id); r.tit.forEach(z => { if (!armado.no.has(p.id + '|' + z.x.id)) l.push({ p, x: z.x, bk: false }); }); r.bk.forEach(z => { if (!armado.no.has(p.id + '|' + z.x.id)) l.push({ p, x: z.x, bk: true }); }); }); return l; }
+function armadoBoton() { const n = armadoElegidos().length, b = document.getElementById('arBtn'); b.textContent = 'Sumar a la base (' + n + ')'; b.disabled = !n; }
+function armadoTocar(cb) { if (cb.checked) armado.no.delete(cb.dataset.ar); else armado.no.add(cb.dataset.ar); armadoBoton(); }
+async function armadoTopeCambiar(v) {
+  const n = Math.max(1, Math.min(31, parseInt(v, 10) || 10)); armadoTope = n; document.getElementById('arTope').value = n;
+  if (armado) { armado.no = new Set(); armadoPintar(); }
+  try { const r = await sb.from('config').upsert({ key: 'armado_tope', value: { n }, updated_at: new Date().toISOString() }); if (r.error) throw r.error; } catch (_) { toast('El tope vale para esta vez, pero no se pudo guardar'); }
+}
+async function armadoSumar() {
+  const el = armadoElegidos(); if (!el.length) return;
+  const c = convs.find(x => x.id === armado.convId); if (!c) return;
+  if (!confirm('¿Sumar a ' + el.length + (el.length === 1 ? ' persona' : ' personas') + ' a la base de ' + c.nombre + '?\n\nNo se manda ningún mail: quedan pendientes, para retocar y convocar después.')) return;
+  // Por las dudas (otra pestaña sumó gente mientras tanto): nunca más que los lugares que quedan.
+  const quedan = new Map((c.puestos || []).map(p => [p.id, lugaresDe(c.id, p)])), newPosts = [];
+  el.forEach(z => { const q = quedan.get(z.p.id); if (!q) return; let bk = z.bk; if (!bk && q.tit > 0) q.tit--; else if (q.bk > 0) { q.bk--; bk = true; } else return;
+    newPosts.push({ id: uid(), convId: c.id, puestoId: z.p.id, personaId: z.x.id, nombre: z.x.nombre, estado: 'pendiente', notas: '', dias: '', backup: bk }); });
+  if (!newPosts.length) { toast('Ya no quedan lugares libres'); return; }
+  posts.push(...newPosts);
+  [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
+  closeM('mArmado');
+  try { await sbInsertPosts(newPosts); toast('✓ ' + newPosts.length + (newPosts.length === 1 ? ' persona sumada' : ' personas sumadas') + ' a la base, sin mail'); }
+  catch (err) { postsDeshacer(newPosts, err); }
+}
 
 // ── CANDIDATOS ──
 function toggleCandView() { candViewMode = candViewMode === 'cards' ? 'list' : 'cards'; document.getElementById('candViewToggle').innerHTML = candViewMode === 'cards' ? '<i class="ic ic-lista"></i> Lista' : '<i class="ic ic-planilla"></i> Cards'; renderCandidatos(); }
