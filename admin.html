@@ -12532,7 +12532,7 @@ function pasosDe(c) {
   const cupo = ps.reduce((s, p) => s + (Number(p.cupos) || 0), 0), bks = ps.reduce((s, p) => s + (Number(p.backups) || 0), 0);
   const cub = ps.reduce((s, p) => s + Math.min(Number(p.cupos) || 0, titularesDe(c.id, p.id)), 0);
   const del = posts.filter(x => x.convId === c.id), conv = del.filter(x => x.estado !== 'rechazado' && esAprobado(x)), conf = conv.filter(esConfirmado).length, no = del.filter(x => x.estado === 'rechazado' && x.confirmacion === 'no').length;
-  let sinMail = null, pSin = ''; try { if (typeof gm === 'object' && gm && gm.convId === c.id) { const l = conv.filter(gSinMail); sinMail = l.length; pSin = l.length ? l[0].puestoId : ''; } } catch (_) {}
+  let sinMail = null, pSin = ''; try { if (typeof gm === 'object' && gm && gm.convId === c.id) { const l = conv.filter(x => gSinMail(x) && !x.backup); sinMail = l.length; pSin = l.length ? l[0].puestoId : ''; } } catch (_) {}
   const pend = conv.length - conf, n = (k, uno, muchos) => k + ' ' + (k === 1 ? uno : muchos);
   const b = (txt, fn, prim) => ({ txt, fn, prim });
   return [
@@ -12546,8 +12546,8 @@ function pasosDe(c) {
       d: cupo ? cub + ' de ' + n(cupo, 'lugar cubierto', 'lugares cubiertos') : 'Quién va en cada posición: se copia de otro show o se pinta desde la disponibilidad.',
       bs: [b('Copiar de otro show', 'baseCopiarAbrir()', true), b('Proponer el armado', 'armadoAbrir()'), b('Desde la disponibilidad', 'openDispAdmin()')].concat(ps.length ? [b(baseVista ? 'Ver los puestos' : 'Ver la base', 'baseAlternar()')] : []) },
     { t: 'Convocar', libre: conv.length > 0, ok: conv.length > 0 && (sinMail === null ? conf + no > 0 : sinMail === 0),
-      d: !conv.length ? 'El mail de confirmación a los que quedaron en la base.' : sinMail === null ? n(conv.length, 'convocada', 'convocadas') + '. El mail se manda desde cada posición, en Gestionar.' : sinMail ? n(sinMail, 'persona todavía sin mail', 'personas todavía sin mail') : 'Todos tienen su mail.',
-      bs: pSin ? [b('Mandar los que faltan', "openGestionar('" + pSin + "')", true)] : [] },
+      d: !conv.length ? 'El mail de confirmación a los que quedaron en la base.' : sinMail === null ? n(conv.length, 'convocada', 'convocadas') + '. El mail de confirmación sale para todas las posiciones en un solo envío.' : sinMail ? n(sinMail, 'persona todavía sin mail', 'personas todavía sin mail') + ': sale para todas las posiciones en un solo envío.' : 'Todos tienen su mail.',
+      bs: conv.length && sinMail !== 0 ? [b('Mandar a todos los que faltan', 'convocarShow()', true)].concat(pSin ? [b('Ver por posición', "openGestionar('" + pSin + "')")] : []) : [] },
     { t: 'Respuestas', libre: conv.length > 0, ok: conv.length > 0 && pend === 0,
       d: conv.length ? n(conf, 'confirmó', 'confirmaron') + ' · ' + pend + ' sin responder' + (no ? ' · ' + n(no, 'dijo que no', 'dijeron que no') : '') : 'Quién confirmó, quién falta y quién dijo que no; los back-ups cubren las bajas.',
       bs: ps.length && !baseVista ? [b('Ver la base', 'baseAlternar()', true)] : [] }
@@ -18897,7 +18897,7 @@ function openBulkMail(recordatorio) {
   bmRecordatorio = recordatorio === true; bmPreparar = false; document.getElementById('bmSendBtn').textContent = 'Enviar a todos →';
   const ids = gSelIds();
   if (!ids.length) { toast('Seleccioná al menos una persona'); return; }
-  bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = false;
+  bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = false; bmModoShow = false;
   ids.forEach(id => {
     const post = posts.find(x => x.id === id); if (!post) return;
     const email = getPersonaEmail(post);
@@ -18971,7 +18971,32 @@ function bmElegirDia(d) {
   try { regenBulkBody(); } catch (_) {}
   bmPintarRecap(); bmDiaPintar();
 }
+// ── CONVOCAR A TODO EL SHOW EN UN ENVÍO (14-dic, Arena) ── El mail de confirmación a todos los que están en la base y
+// todavía no lo tienen, de todas las posiciones juntas: cada uno con su posición y su horario. Los back-ups no (esperan a
+// que se libere un lugar). Abre la ventana del mail ya armada; se revisa y se manda desde ahí.
+let bmModoShow = false;
+async function convocarShow() {
+  const c = convs.find(x => x.id === currentConvId); if (!c || !baseEsArena(c)) return;
+  if (gm.convId !== c.id) { try { await gmCargar(c.id); } catch (_) {} }
+  if (currentConvId !== c.id) return;
+  try { pasosPintar(c); } catch (_) {}
+  const del = posts.filter(x => x.convId === c.id && x.estado !== 'rechazado' && esAprobado(x) && !x.backup);
+  const faltan = del.filter(gSinMail);
+  if (!faltan.length) { toast(del.length ? 'Todos los convocados ya tienen su mail' : 'Todavía no hay nadie en la base'); pasosPintar(c); return; }
+  bmRecordatorio = false; bmPreparar = false;
+  bulkMailRecipients = []; bmSinEmail = 0; bmModoConv = true; bmModoShow = true; currentPuestoId = null; bmTodos = []; bmDia = '';
+  faltan.forEach(post => {
+    const email = getPersonaEmail(post);
+    if (email) bulkMailRecipients.push({ email, nombre: post.nombre, cuit: cuitDePost(post), personaId: post.personaId || null, postulacionId: post.id || null, puestoId: post.puestoId || null });
+    else bmSinEmail++;
+  });
+  if (!bulkMailRecipients.length) { toast('Ninguno de los que faltan tiene email cargado'); bmModoConv = false; bmModoShow = false; return; }
+  avisoSinCuit('bmSinCuit', []);
+  showM('mBulkMail');
+  prepBulkTemplate('movistar');
+}
 function openBulkMailConv() {
+  bmModoShow = false;
   const conv = convs.find(c => c.id === currentConvId); if (!conv) return;
   if (!conv.contratos_habilitados) { toast('Primero habilitá los contratos en esta convocatoria (editar → "Contratos habilitados")'); return; }
   const aprobados = posts.filter(x => x.convId === conv.id && esAprobado(x));
@@ -19027,7 +19052,7 @@ function prepBulkTemplate(area) {
     llenarMontoYAvisos('bmc', conv);
     document.getElementById('bmcFechaFirmaDoc').value = fechaHoyTexto();
     renderDocsTicks('bm');
-    if (bmModoConv) {
+    if (bmModoConv && !bmModoShow) {
       document.getElementById('bmAdjContrato').checked = true;
       document.getElementById('bmContratoFields').style.display = 'block';
       document.getElementById('bmcPuesto').value = '';
@@ -19050,7 +19075,15 @@ function prepBulkTemplate(area) {
     document.getElementById('bmSubject').value = `Confirmación - ${convNombre} - Movistar Arena`;
     bmFechaLimiteCtx = conv?.fecha_limite || '[COMPLETAR FECHA LÍMITE]';
     document.getElementById('bmFHorario').value = (!bmModoConv && puestoObj && puestoObj.horario) || conv?.horario || '13:00 HS a 22hs.';
+    if (bmModoShow) {   // el horario de cada posición, si no es el mismo para todas
+      const hs = [...new Set(bulkMailRecipients.map(r => { const p = (conv?.puestos || []).find(x => x.id === r.puestoId); return (p && p.horario) || conv?.horario || ''; }))];
+      if (hs.length > 1) document.getElementById('bmFHorario').value = '{horario}'; else if (hs[0]) document.getElementById('bmFHorario').value = hs[0];
+    }
     document.getElementById('bmFMonto').value = bmModoConv ? '{monto}' : (remuneracionDe(conv, currentPuestoId) || conv?.remuneracion || '$47.682 por jornada efectivamente realizada.');
+    if (bmModoShow) {   // la misma para todas (o ninguna la tiene): queda a la vista para cambiarla
+      const ms = [...new Set(bulkMailRecipients.map(r => remuneracionDe(conv, r.puestoId) || ''))];
+      if (ms.length === 1) document.getElementById('bmFMonto').value = ms[0] || '$47.682 por jornada efectivamente realizada.';
+    }
     bmExtra.style.display = 'none';
   } else {
     document.getElementById('bmSubject').value = `Confirmación - ${convNombre}`;
@@ -19093,6 +19126,7 @@ function bmCuerpoDe(r, bodyTpl, conv) {
     .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
     .replace(/\{monto\}/g, montoMailDe(conv, r.puestoId) || v('bmFMonto'));
   body = remuArreglar(body);
+  if (bmFromArea === 'movistar') body = body.replace(/\{horario\}/g, (puestoDeR && puestoDeR.horario) || conv?.horario || 'a confirmar');
   if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
     const md = mailDatosPuesto(conv, r.puestoId, r.postulacionId ? posts.find(x => x.id === r.postulacionId) : null);
     body = body.replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
@@ -19111,6 +19145,11 @@ async function sendBulkMail() {
   const docsBm = que === 'conf' ? [] : titulosDe(anexosBm).map(x => '"' + x + '"');
   const queTxt = soloDoc ? (docsBm.length > 1 ? 'los documentos ' : 'el documento ') + listaY(docsBm)
     : (que === 'contrato' ? 'el contrato' : que === 'ambos' ? 'la confirmación y el contrato' : 'la confirmación') + (docsBm.length ? ' (junto con ' + listaY(docsBm) + ')' : '');
+  if (bmModoShow && bodyTpl.includes('{monto}')) {   // nadie recibe un mail con el monto sin poner
+    const cS = convs.find(c => c.id === currentConvId);
+    const sinM = [...new Set(bulkMailRecipients.filter(r => !montoMailDe(cS, r.puestoId)).map(r => ((cS?.puestos || []).find(x => x.id === r.puestoId) || {}).nombre || 'sin posición'))];
+    if (sinM.length) { toast('No se envió: falta la remuneración de ' + sinM.join(', ') + ' (se carga en el lápiz de la posición)'); return; }
+  }
   if (bmPreparar) { await bmGuardarPreparados(subject, bodyTpl, que); return; }
   if (bmModo() === 'cco') { await sendBulkMailCco(subject, bodyTpl); return; }
   if (!confirm(`¿Enviar ${queTxt} a ${bulkMailRecipients.length} persona(s)?`)) return;
@@ -19202,6 +19241,7 @@ async function sendBulkMail() {
   }
   prog.style.display = 'none'; prog.textContent = '';
   toast(`✓ Enviados: ${ok}${fail ? ` · Fallaron: ${fail}` : ''}`); gmPintar();
+  if (bmModoShow) { try { pasosPintar(conv); } catch (_) {} }
   if (!fail) closeM('mBulkMail');
 }
 // Un solo mail con todos en copia oculta (ver bmModo): de a tandas, con la copia y la imagen; si Resend frena, se retoma.
