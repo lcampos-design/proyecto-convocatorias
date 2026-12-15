@@ -82,7 +82,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '11-dic, back-ups en automático: cada 5 minutos se le pide a la plataforma que revise los puestos que lo tienen prendido';
+var VERSION = '14-dic, los pedidos de cuenta en el BBVA van solos a la planilla del banco (propiedad PLANILLA_BBVA), sin repetir CUIL';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -186,6 +186,8 @@ function sincronizar() {
   try { socios_(clave); } catch (e) { Logger.log('Error con el informe para socios: ' + e); }
   // Los contratos firmados, al Drive de RR. HH.: cada 15 minutos.
   try { firmados_(clave, false); } catch (e) { Logger.log('Error con los contratos firmados: ' + e); }
+  // Los pedidos de cuenta en el BBVA, a la planilla del banco (14-dic): cada 30 minutos.
+  try { bbva_(clave, false); } catch (e) { Logger.log('Error con las cuentas del BBVA: ' + e); }
   // Los back-ups en automático (11-dic): en cada vuelta.
   try { backups_(clave); } catch (e) { Logger.log('Error con los back-ups: ' + e); }
 }
@@ -1444,4 +1446,70 @@ function guardar_firmados() {
   var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
   if (!clave) throw new Error('Falta la propiedad CLAVE.');
   firmados_(clave, true);
+}
+
+// ── Los pedidos de cuenta en el BBVA, a la planilla del banco (14-dic) ──
+// Mercedes: «desde BBVA nos avisaron que desde que empezó diciembre no ven solicitudes nuevas… dejar armado el circuito
+// para que las solicitudes lleguen a la misma planilla de BBVA, sin tener que trasladarlas manualmente… recuperar las
+// de diciembre, evitando duplicados por CUIL». La plataforma (api/_lib/bbva.js) da quién pidió que le abran una cuenta
+// y todavía no tiene CBU; acá se agregan al final de la planilla del banco (la de las respuestas del formulario), cada
+// dato en su columna (se buscan por el título). Quien ya está en la planilla con ese CUIL no se repite.
+// Propiedades: PLANILLA_BBVA (el link o el código de la planilla: sin ella, no hace nada) · BBVA_DESDE (AAAA-MM-DD; si
+// no está, 2026-12-01) · BBVA_QUIENES («nomina»: sólo los que ya están en la nómina; «todos»: también los postulantes
+// sin aprobar; si no está, nomina).
+var BBVA_CADA_MIN = 30;
+var BBVA_COLUMNAS = [['pedido', /marca temporal/], ['apellido', /^apellido/], ['nombre', /^nombre/], ['nacimiento', /nacimiento/], ['nacionalidad', /nacionalidad/],
+  ['dni', /^dni|documento/], ['cuil', /^cuil/], ['email', /correo|mail/], ['direccion', /direcci/], ['localidad', /localidad/], ['cp', /postal/], ['celular', /celular|tel/]];
+function soloDigitos_(v) { return String(v == null ? '' : v).replace(/[^0-9]/g, ''); }
+function bbvaHoja_(props) {
+  var cod = (String(props.getProperty('PLANILLA_BBVA') || '').match(/[-\w]{25,}/) || [''])[0];
+  if (!cod) return null;
+  var hojas = SpreadsheetApp.openById(cod).getSheets();
+  for (var i = 0; i < hojas.length; i++) {
+    var h = hojas[i]; if (h.getLastRow() < 1 || h.getLastColumn() < 5) continue;
+    var tit = h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0].map(function (t) { return normal_(t); }), cols = {};
+    BBVA_COLUMNAS.forEach(function (c) { for (var j = 0; j < tit.length; j++) { if (cols[c[0]] === undefined && c[1].test(tit[j])) { var usada = false; for (var k in cols) if (cols[k] === j) usada = true; if (!usada) { cols[c[0]] = j; break; } } } });
+    if (cols.cuil !== undefined && cols.apellido !== undefined) return { hoja: h, cols: cols, ancho: tit.length };
+  }
+  throw new Error('En la planilla del BBVA no se encontró una hoja con las columnas Apellido y CUIL.');
+}
+// simular: no escribe, sólo cuenta. Devuelve un texto para el registro.
+function bbvaPasar_(clave, simular) {
+  var props = PropertiesService.getScriptProperties(), d = bbvaHoja_(props);
+  if (!d) return 'sin la propiedad PLANILLA_BBVA (no se pasa nada)';
+  var quienes = String(props.getProperty('BBVA_QUIENES') || 'nomina').toLowerCase() === 'todos' ? 'todos' : 'nomina';
+  var r = pedirFirmados_(clave, { bbva: true, desde: props.getProperty('BBVA_DESDE') || '2026-12-01', quienes: quienes });
+  if (!r || !r.ok) return 'no se pudieron pedir · ' + JSON.stringify(r);
+  var ultima = d.hoja.getLastRow(), ya = {};
+  if (ultima > 1) d.hoja.getRange(2, d.cols.cuil + 1, ultima - 1, 1).getValues().forEach(function (f) { var c = soloDigitos_(f[0]); if (c) ya[c] = true; });
+  var nuevas = [], repetidos = 0;
+  (r.filas || []).forEach(function (x) {
+    var c = soloDigitos_(x.cuil); if (!c || ya[c]) { repetidos++; return; }
+    ya[c] = true;
+    var fila = []; for (var i = 0; i < d.ancho; i++) fila.push('');
+    for (var k in d.cols) fila[d.cols[k]] = k === 'pedido' ? new Date(x.pedido) : (x[k] == null ? '' : x[k]);
+    nuevas.push(fila);
+  });
+  if (nuevas.length && !simular) d.hoja.getRange(ultima + 1, 1, nuevas.length, d.ancho).setValues(nuevas);
+  return (simular ? 'se agregarían ' : 'agregados ') + nuevas.length + ' · ya estaban en la planilla ' + repetidos + ' · quiénes: ' + quienes + ' · no salen: ' + JSON.stringify(r.fuera || {});
+}
+function bbva_(clave, forzar) {
+  var props = PropertiesService.getScriptProperties(), ahora = Date.now();
+  if (!props.getProperty('PLANILLA_BBVA')) return;
+  if (!forzar && ahora - Number(props.getProperty('bbva_ultima') || 0) < BBVA_CADA_MIN * 60000) return;
+  props.setProperty('bbva_ultima', String(ahora));
+  var txt = bbvaPasar_(clave, false);
+  if (forzar || txt.indexOf('agregados 0') !== 0) Logger.log('Cuentas del BBVA → ' + txt);
+}
+// Para ejecutar a mano. probar_bbva no escribe nada: dice cuántos se agregarían. pasar_bbva los agrega ahora.
+function probar_bbva() {
+  var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  if (!clave) throw new Error('Falta la propiedad CLAVE.');
+  Logger.log('Versión del script: ' + VERSION);
+  Logger.log('Cuentas del BBVA (prueba, no escribe) → ' + bbvaPasar_(clave, true));
+}
+function pasar_bbva() {
+  var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  if (!clave) throw new Error('Falta la propiedad CLAVE.');
+  bbva_(clave, true);
 }
