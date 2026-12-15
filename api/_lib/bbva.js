@@ -15,8 +15,11 @@
 //     → { ok, filas: [{ pedido, apellido, nombre, nacimiento, nacionalidad, dni, cuil, email, direccion, localidad, cp, celular }], fuera: {…} }
 //
 // Quién sale: quien dijo que NO tiene cuenta (en la inscripción o después, en Mis datos), todavía no tiene CBU cargado
-// y lo pidió desde «desde». Con quienes = 'nomina' (lo de siempre en el Excel), sólo los que ya están en la nómina;
-// con 'todos', también los postulantes que todavía no se aprobaron. Las pruebas («PRUEBA», «NO GESTIONAR») no salen.
+// y, según «quienes»:
+//   'convocados' (lo de siempre; 14-dic, Mercedes: «el criterio que sea sólo de los que tienen convocatoria… dejemos sólo
+//     los que quedan convocados»): está elegido (aprobado o confirmado, no back-up) en un evento con alguna fecha desde
+//     «desde». No importa cuándo dijo que no tenía cuenta: si lo convocan ahora, sale.
+//   'nomina': está en la nómina y lo pidió desde «desde» · 'todos': también los postulantes sin aprobar. Las pruebas («PRUEBA», «NO GESTIONAR») no salen.
 
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 
@@ -30,8 +33,10 @@ function partirNombre(n) { const t = String(n || '').trim().split(/\s+/).filter(
 // sols: inscripciones (cualquier orden) · personas: la nómina · cambios: datos_cambios del campo tiene_cuenta.
 export function bbvaFilas(sols, personas, cambios, opc) {
   const desde = /^\d{4}-\d{2}-\d{2}/.test(String((opc && opc.desde) || '')) ? String(opc.desde).slice(0, 10) : '2026-12-01';
-  const todos = !!opc && opc.quienes === 'todos';
-  const fuera = { con_cbu: 0, ahora_tiene_cuenta: 0, anteriores: 0, pruebas: 0, sin_nomina: 0, out: 0, sin_cuil: 0 };
+  const quienes = ['nomina', 'todos'].includes(opc && opc.quienes) ? opc.quienes : 'convocados', todos = quienes === 'todos';
+  const fuera = { con_cbu: 0, ahora_tiene_cuenta: 0, anteriores: 0, pruebas: 0, sin_nomina: 0, sin_convocatoria: 0, out: 0, sin_cuil: 0 };
+  const idsConv = new Set((opc && opc.convocados) || []), docConv = new Set();
+  (personas || []).forEach(p => { const k = nucleoDe(p.cuit); if (k && idsConv.has(p.id)) docConv.add(k); });
   const porDoc = new Map();
   (sols || []).forEach(s => { const k = nucleoDe(s.cuit); if (!k) return; if (!porDoc.has(k)) porDoc.set(k, []); porDoc.get(k).push(s); });
   const nomina = new Map();
@@ -47,10 +52,11 @@ export function bbvaFilas(sols, personas, cambios, opc) {
     if (s.tiene_cuenta !== false) { fuera.ahora_tiene_cuenta++; return; }
     if (lista.some(esPrueba)) { fuera.pruebas++; return; }
     const pedido = [String(s.created_at || ''), cambio.get(k) || ''].sort().pop();
-    if (pedido.slice(0, 10) < desde) { fuera.anteriores++; return; }
     const p = nomina.get(k);
     if (p && p.out_flag) { fuera.out++; return; }
-    if (!todos && (!p || p.estado === 'pendiente')) { fuera.sin_nomina++; return; }
+    if (quienes === 'convocados') { if (!docConv.has(k)) { fuera.sin_convocatoria++; return; } }
+    else if (pedido.slice(0, 10) < desde) { fuera.anteriores++; return; }
+    if (quienes === 'nomina' && (!p || p.estado === 'pendiente')) { fuera.sin_nomina++; return; }
     const cuil = digitos((p && p.cuit) || s.cuit);
     if (cuil.length !== 11) { fuera.sin_cuil++; return; }
     const an = partirNombre(s.nombre || (p && p.nombre));
@@ -59,7 +65,17 @@ export function bbvaFilas(sols, personas, cambios, opc) {
       localidad: String(s.localidad || '').trim(), cp: String(s.codigo_postal || '').trim(), celular: String((p && p.tel) || s.tel || '').trim() });
   });
   filas.sort((a, b) => a.pedido.localeCompare(b.pedido));
-  return { filas, fuera };
+  return { filas, fuera, quienes };
+}
+// Quiénes están elegidos en un evento con alguna fecha desde «desde» (ids de personas).
+export function convocadosDe(convs, posts, desde) {
+  const d = /^\d{4}-\d{2}-\d{2}/.test(String(desde || '')) ? String(desde).slice(0, 10) : '2026-12-01';
+  const vale = new Set((convs || []).filter(c => c.disp_general !== true && !/disponibilidad general/i.test(c.nombre || '')
+    && String(c.fecha || '').split(',').some(f => /^\d{4}-\d{2}-\d{2}$/.test(f.trim()) && f.trim() >= d)).map(c => c.id));
+  const ids = new Set();
+  (posts || []).forEach(x => { if (!x.persona_id || x.backup || x.estado === 'rechazado' || !vale.has(x.conv_id)) return;
+    if (x.estado === 'aprobado' || x.estado === 'confirmado' || x.confirmacion === 'si') ids.add(x.persona_id); });
+  return ids;
 }
 
 async function todo(servicio, ruta) {
@@ -75,13 +91,15 @@ async function todo(servicio, ruta) {
 
 export async function bbvaHandler(cuerpo, servicio, res) {
   try {
-    const [sols, personas, cambios] = await Promise.all([
+    const [sols, personas, cambios, convs, posts] = await Promise.all([
       todo(servicio, 'solicitudes?select=id,cuit,nombre,email,tel,localidad,fecha_nacimiento,apellido,nombres,nacionalidad,domicilio,codigo_postal,cbu,tiene_cuenta,created_at&tiene_cuenta=not.is.null&order=created_at.desc,id'),
       todo(servicio, 'personas?select=id,cuit,nombre,email,tel,estado,out_flag&order=id'),
-      todo(servicio, 'datos_cambios?select=nucleo,despues,cuando&campo=eq.tiene_cuenta&order=cuando.desc,id').catch(() => [])
+      todo(servicio, 'datos_cambios?select=nucleo,despues,cuando&campo=eq.tiene_cuenta&order=cuando.desc,id').catch(() => []),
+      todo(servicio, 'convocatorias?select=id,nombre,fecha,disp_general&order=id'),
+      todo(servicio, 'postulaciones?select=id,persona_id,conv_id,estado,confirmacion,backup&estado=neq.rechazado&order=id')
     ]);
-    const r = bbvaFilas(sols, personas, cambios, cuerpo);
-    return res.status(200).json({ ok: true, filas: r.filas, fuera: r.fuera });
+    const r = bbvaFilas(sols, personas, cambios, { desde: cuerpo.desde, quienes: cuerpo.quienes, convocados: convocadosDe(convs, posts, cuerpo.desde) });
+    return res.status(200).json({ ok: true, filas: r.filas, fuera: r.fuera, quienes: r.quienes });
   } catch (err) {
     return res.status(500).json({ ok: false, error: 'No se pudieron leer los pedidos de cuenta', detalle: String((err && err.message) || err).slice(0, 300) });
   }

@@ -82,7 +82,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '14-dic, los pedidos de cuenta en el BBVA van solos a la planilla del banco (propiedad PLANILLA_BBVA), sin repetir CUIL';
+var VERSION = '15-dic, cuentas del BBVA: a la planilla del banco van sólo los que están convocados a un evento; revisar_bbva dice qué filas quedaron de más';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -1455,8 +1455,9 @@ function guardar_firmados() {
 // y todavía no tiene CBU; acá se agregan al final de la planilla del banco (la de las respuestas del formulario), cada
 // dato en su columna (se buscan por el título). Quien ya está en la planilla con ese CUIL no se repite.
 // Propiedades: PLANILLA_BBVA (el link o el código de la planilla: sin ella, no hace nada) · BBVA_DESDE (AAAA-MM-DD; si
-// no está, 2026-12-01) · BBVA_QUIENES («nomina»: sólo los que ya están en la nómina; «todos»: también los postulantes
-// sin aprobar; si no está, nomina).
+// no está, 2026-12-01) · BBVA_QUIENES (si no está, «convocados»: sólo quien está elegido en un evento con fecha desde
+// BBVA_DESDE, que es lo que pidió Mercedes; «nomina»: los de la nómina que lo pidieron desde esa fecha; «todos»: también
+// los postulantes sin aprobar).
 var BBVA_CADA_MIN = 30;
 var BBVA_COLUMNAS = [['pedido', /marca temporal/], ['apellido', /^apellido/], ['nombre', /^nombre/], ['nacimiento', /nacimiento/], ['nacionalidad', /nacionalidad/],
   ['dni', /^dni|documento/], ['cuil', /^cuil/], ['email', /correo|mail/], ['direccion', /direcci/], ['localidad', /localidad/], ['cp', /postal/], ['celular', /celular|tel/]];
@@ -1477,12 +1478,23 @@ function bbvaHoja_(props) {
 function bbvaPasar_(clave, simular) {
   var props = PropertiesService.getScriptProperties(), d = bbvaHoja_(props);
   if (!d) return 'sin la propiedad PLANILLA_BBVA (no se pasa nada)';
-  var quienes = String(props.getProperty('BBVA_QUIENES') || 'nomina').toLowerCase() === 'todos' ? 'todos' : 'nomina';
+  var q = String(props.getProperty('BBVA_QUIENES') || '').toLowerCase(), quienes = q === 'todos' || q === 'nomina' ? q : 'convocados';
   var r = pedirFirmados_(clave, { bbva: true, desde: props.getProperty('BBVA_DESDE') || '2026-12-01', quienes: quienes });
   if (!r || !r.ok) return 'no se pudieron pedir · ' + JSON.stringify(r);
   var ultima = d.hoja.getLastRow(), ya = {};
   if (ultima > 1) d.hoja.getRange(2, d.cols.cuil + 1, ultima - 1, 1).getValues().forEach(function (f) { var c = soloDigitos_(f[0]); if (c) ya[c] = true; });
-  var nuevas = [], repetidos = 0;
+  var nuevas = [], repetidos = 0, enLista = {};
+  (r.filas || []).forEach(function (x) { enLista[soloDigitos_(x.cuil)] = true; });
+  // revisar: las filas de la planilla desde BBVA_DESDE, sin nada cargado por el banco, que con el criterio de ahora no irían.
+  if (simular === 'revisar') {
+    var sobran = [], desdeD = new Date((props.getProperty('BBVA_DESDE') || '2026-12-01') + 'T00:00:00-03:00');
+    if (ultima > 1) d.hoja.getRange(2, 1, ultima - 1, d.ancho).getValues().forEach(function (f, i) {
+      var c = soloDigitos_(f[d.cols.cuil]), cuando = d.cols.pedido === undefined ? null : f[d.cols.pedido], delBanco = false;
+      for (var j = 0; j < f.length; j++) { var esDato = false; for (var k in d.cols) if (d.cols[k] === j) esDato = true; if (!esDato && String(f[j]).trim()) delBanco = true; }
+      if (c && !enLista[c] && !delBanco && cuando instanceof Date && cuando >= desdeD) sobran.push(i + 2);
+    });
+    return 'filas de la planilla (desde ' + (props.getProperty('BBVA_DESDE') || '2026-12-01') + ', sin nada del banco) que con el criterio «' + quienes + '» no irían: ' + (sobran.length ? sobran.length + ' → filas ' + sobran.join(', ') : 'ninguna');
+  }
   (r.filas || []).forEach(function (x) {
     var c = soloDigitos_(x.cuil); if (!c || ya[c]) { repetidos++; return; }
     ya[c] = true;
@@ -1507,6 +1519,17 @@ function probar_bbva() {
   if (!clave) throw new Error('Falta la propiedad CLAVE.');
   Logger.log('Versión del script: ' + VERSION);
   Logger.log('Cuentas del BBVA (prueba, no escribe) → ' + bbvaPasar_(clave, true));
+}
+// No escribe ni borra: dice qué filas de la planilla quedaron de más con el criterio de ahora (para borrarlas a mano).
+function revisar_bbva() {
+  var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  if (!clave) throw new Error('Falta la propiedad CLAVE.');
+  Logger.log('Cuentas del BBVA → ' + bbvaPasar_(clave, 'revisar'));
+}
+function poner_bbva() {
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty('PLANILLA_BBVA', '17lUa3qLQHbB3dvNLsQTa13nz6uTLgBaMBaNcPBZQsig');
+  Logger.log('PLANILLA_BBVA quedó en: ' + props.getProperty('PLANILLA_BBVA'));
 }
 function pasar_bbva() {
   var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
