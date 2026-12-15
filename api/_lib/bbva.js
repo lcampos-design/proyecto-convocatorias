@@ -34,7 +34,7 @@ function partirNombre(n) { const t = String(n || '').trim().split(/\s+/).filter(
 export function bbvaFilas(sols, personas, cambios, opc) {
   const desde = /^\d{4}-\d{2}-\d{2}/.test(String((opc && opc.desde) || '')) ? String(opc.desde).slice(0, 10) : '2026-12-01';
   const quienes = ['nomina', 'todos'].includes(opc && opc.quienes) ? opc.quienes : 'convocados', todos = quienes === 'todos';
-  const fuera = { con_cbu: 0, ahora_tiene_cuenta: 0, anteriores: 0, pruebas: 0, sin_nomina: 0, sin_convocatoria: 0, out: 0, sin_cuil: 0 };
+  const fuera = { con_cbu: 0, ahora_tiene_cuenta: 0, no_quiere: 0, anteriores: 0, pruebas: 0, sin_nomina: 0, sin_convocatoria: 0, out: 0, sin_cuil: 0 };
   const idsConv = new Set((opc && opc.convocados) || []), docConv = new Set();
   (personas || []).forEach(p => { const k = nucleoDe(p.cuit); if (k && idsConv.has(p.id)) docConv.add(k); });
   const porDoc = new Map();
@@ -50,6 +50,9 @@ export function bbvaFilas(sols, personas, cambios, opc) {
     if (!s || !lista.some(x => x.tiene_cuenta === false)) return;
     if (lista.some(x => digitos(x.cbu).length > 0)) { fuera.con_cbu++; return; }
     if (s.tiene_cuenta !== false) { fuera.ahora_tiene_cuenta++; return; }
+    // 15-dic: se pregunta si quiere que se la gestionemos. Quien dijo que no (la abre por su cuenta) no va al banco;
+    // quien contestó antes de que existiera la pregunta (null) sigue yendo.
+    if (s.gestionar_cuenta === false) { fuera.no_quiere++; return; }
     if (lista.some(esPrueba)) { fuera.pruebas++; return; }
     const pedido = [String(s.created_at || ''), cambio.get(k) || ''].sort().pop();
     const p = nomina.get(k);
@@ -92,7 +95,9 @@ async function todo(servicio, ruta) {
 export async function bbvaHandler(cuerpo, servicio, res) {
   try {
     const [sols, personas, cambios, convs, posts] = await Promise.all([
-      todo(servicio, 'solicitudes?select=id,cuit,nombre,email,tel,localidad,fecha_nacimiento,apellido,nombres,nacionalidad,domicilio,codigo_postal,cbu,tiene_cuenta,created_at&tiene_cuenta=not.is.null&order=created_at.desc,id'),
+      // Con gestionar_cuenta (bbva-gestionar.sql); si la columna todavía no está, sin ella.
+      todo(servicio, 'solicitudes?select=id,cuit,nombre,email,tel,localidad,fecha_nacimiento,apellido,nombres,nacionalidad,domicilio,codigo_postal,cbu,tiene_cuenta,gestionar_cuenta,created_at&tiene_cuenta=not.is.null&order=created_at.desc,id')
+        .catch(() => todo(servicio, 'solicitudes?select=id,cuit,nombre,email,tel,localidad,fecha_nacimiento,apellido,nombres,nacionalidad,domicilio,codigo_postal,cbu,tiene_cuenta,created_at&tiene_cuenta=not.is.null&order=created_at.desc,id')),
       todo(servicio, 'personas?select=id,cuit,nombre,email,tel,estado,out_flag&order=id'),
       todo(servicio, 'datos_cambios?select=nucleo,despues,cuando&campo=eq.tiene_cuenta&order=cuando.desc,id').catch(() => []),
       todo(servicio, 'convocatorias?select=id,nombre,fecha,disp_general&order=id'),

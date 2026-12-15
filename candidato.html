@@ -411,12 +411,26 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
             <input type="radio" name="tieneCuenta" value="si"> <span class="radio-label">Sí</span>
           </label>
           <label class="radio-opt" id="ctaNo" onclick="selectRadio('cta','no')">
-            <input type="radio" name="tieneCuenta" value="no"> <span class="radio-label">No<span class="opt-desc">Te abrimos una en el BBVA para pagarte</span></span>
+            <input type="radio" name="tieneCuenta" value="no"> <span class="radio-label">No</span>
           </label>
         </div>
       </div>
       <!-- Si no tiene cuenta, se le abre una en el BBVA: el banco pide estos datos (el resto ya está arriba). -->
+      <!-- 15-dic: antes de pedir esos datos se pregunta si quiere que se la gestionemos (decir «no tengo» no es pedirla). -->
       <div id="ctaNoCampos" style="display:none">
+        <div class="fg">
+          <label>¿Querés que te gestionemos la apertura de una cuenta en el BBVA? <span class="req">*</span></label>
+          <div class="radio-group">
+            <label class="radio-opt" id="gestSi" onclick="selectRadio('gest','si')">
+              <input type="radio" name="gestionar" value="si"> <span class="radio-label">Sí<span class="opt-desc">Le pasamos tus datos al banco para que te la abran</span></span>
+            </label>
+            <label class="radio-opt" id="gestNo" onclick="selectRadio('gest','no')">
+              <input type="radio" name="gestionar" value="no"> <span class="radio-label">No<span class="opt-desc">La abro por mi cuenta y después cargo el CBU</span></span>
+            </label>
+          </div>
+        </div>
+        <div class="bank-info" id="gestNoInfo" style="display:none">Listo. Para pagarte vamos a necesitar el CBU de una cuenta bancaria a tu nombre: cuando la tengas, cargalo en <strong>convocatorias.show-bs.com/mis-datos</strong>.</div>
+        <div id="gestSiCampos" style="display:none">
         <div class="bank-info">
           Te abrimos una cuenta a tu nombre en el <strong>BBVA</strong> para poder pagarte. Completá estos datos <strong>tal cual figuran en tu DNI</strong>.
         </div>
@@ -449,6 +463,7 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
             <input type="text" class="fi" id="fCp" maxlength="8" placeholder="Ej: 1414" autocapitalize="characters">
           </div>
         </div>
+      </div>
       </div>
       <div id="ctaSiCampos" style="display:none">
       <div class="bank-info">
@@ -813,7 +828,7 @@ function validarIbanInput(input) {
   input.style.borderColor = val.length === 0 ? '' : ok ? '#10b981' : completo ? '#f97316' : '';
 }
 
-let antecedentes = null, beneficioSocial = null, tieneCuenta = null;
+let antecedentes = null, beneficioSocial = null, tieneCuenta = null, gestionar = null;
 
 // La alimentación: en "Otra" aparece para escribir cuál; se guarda "Otra: sin lactosa".
 function syncAlimentacion() {
@@ -865,6 +880,14 @@ function selectRadio(grupo, valor) {
     document.querySelector('input[name="tieneCuenta"][value="' + valor + '"]').checked = true;
     document.getElementById('ctaSiCampos').style.display = valor === 'si' ? '' : 'none';
     document.getElementById('ctaNoCampos').style.display = valor === 'no' ? '' : 'none';
+  } else if (grupo === 'gest') {
+    // Sin cuenta: si quiere que se la gestionemos en el BBVA (los datos para el banco, sólo si dice que sí).
+    gestionar = valor;
+    document.getElementById('gestSi').classList.toggle('selected', valor === 'si');
+    document.getElementById('gestNo').classList.toggle('selected', valor === 'no');
+    document.querySelector('input[name="gestionar"][value="' + valor + '"]').checked = true;
+    document.getElementById('gestSiCampos').style.display = valor === 'si' ? '' : 'none';
+    document.getElementById('gestNoInfo').style.display = valor === 'no' ? '' : 'none';
   } else {
     beneficioSocial = valor;
     document.getElementById('benSi').classList.toggle('selected', valor === 'si');
@@ -898,7 +921,9 @@ async function submitForm() {
     if (!cbuVerifica(cbu)) { showErr(CBU_INVALIDO); return; }
     if (!nroCuenta)   { showErr('El número de cuenta es obligatorio.'); return; }
     if (!banco)       { showErr('El banco es obligatorio.'); return; }
-  } else {
+  } else if (gestionar === null) {
+    showErr('Contanos si querés que te gestionemos una cuenta en el BBVA.'); return;
+  } else if (gestionar === 'si') {
     if (!apellido || !nombres) { showErr('Para abrirte la cuenta, completá tu apellido y tu nombre como figuran en el DNI.'); return; }
     if (!nacionalidad)         { showErr('Indicá tu nacionalidad.'); return; }
     if (!domicilio)            { showErr('Indicá tu domicilio (calle, número, piso y depto.).'); return; }
@@ -981,11 +1006,12 @@ async function submitForm() {
     numero_cuenta:  tieneCuenta === 'si' ? nroCuenta : null,
     banco:          tieneCuenta === 'si' ? banco : null,
     // Para abrirle la cuenta en el BBVA (sólo si no tiene).
-    apellido:       tieneCuenta === 'no' ? apellido : null,
-    nombres:        tieneCuenta === 'no' ? nombres : null,
-    nacionalidad:   tieneCuenta === 'no' ? nacionalidad : null,
-    domicilio:      tieneCuenta === 'no' ? domicilio : null,
-    codigo_postal:  tieneCuenta === 'no' ? cp : null,
+    gestionar_cuenta: tieneCuenta === 'no' ? gestionar === 'si' : null,
+    apellido:       (tieneCuenta === 'no' && gestionar === 'si') ? apellido : null,
+    nombres:        (tieneCuenta === 'no' && gestionar === 'si') ? nombres : null,
+    nacionalidad:   (tieneCuenta === 'no' && gestionar === 'si') ? nacionalidad : null,
+    domicilio:      (tieneCuenta === 'no' && gestionar === 'si') ? domicilio : null,
+    codigo_postal:  (tieneCuenta === 'no' && gestionar === 'si') ? cp : null,
     antecedentes:   antecedentes === 'si',
     beneficio_social: beneficioSocial === 'si',
     estado: 'pendiente'
@@ -993,7 +1019,9 @@ async function submitForm() {
 
   document.getElementById('progressFill').style.width = '70%';
 
-  const { error } = await sb.from('solicitudes').insert([payload]);
+  let { error } = await sb.from('solicitudes').insert([payload]);
+  // Si la base todavía no tiene la columna (falta bbva-gestionar.sql), la inscripción entra igual, sin ese dato.
+  if (error && /gestionar_cuenta/.test(error.message || '')) { delete payload.gestionar_cuenta; ({ error } = await sb.from('solicitudes').insert([payload])); }
 
   document.getElementById('progressFill').style.width = '100%';
 
@@ -1135,7 +1163,10 @@ function resetForm() {
   document.getElementById('cbuOk').style.display = 'none';
   document.getElementById('submitBtn').disabled = false;
   document.getElementById('submitBtn').textContent = 'Enviar solicitud →';
-  antecedentes = null; beneficioSocial = null; tieneCuenta = null;
+  antecedentes = null; beneficioSocial = null; tieneCuenta = null; gestionar = null;
+  document.querySelectorAll('input[name="gestionar"]').forEach(i => { i.checked = false; });
+  ['gestSi', 'gestNo'].forEach(id => document.getElementById(id).classList.remove('selected'));
+  ['gestSiCampos', 'gestNoInfo'].forEach(id => { document.getElementById(id).style.display = 'none'; });
   ['antSi','antNo','benSi','benNo','ctaSi','ctaNo'].forEach(id => document.getElementById(id).classList.remove('selected'));
   document.querySelectorAll('input[name="tieneCuenta"]').forEach(i => { i.checked = false; });
   ['ctaSiCampos','ctaNoCampos','fNacionalidadOtra'].forEach(id => { document.getElementById(id).style.display = 'none'; });

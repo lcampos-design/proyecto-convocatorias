@@ -185,7 +185,7 @@ textarea.fi{height:70px;resize:vertical}
         <label>¿Tenés una cuenta bancaria a tu nombre? <span class="req">*</span></label>
         <div class="radio-group">
           <label class="radio-opt" id="ctaSi" onclick="elegirCuenta(true)"><input type="radio" name="cta"> <span class="radio-label">Sí</span></label>
-          <label class="radio-opt" id="ctaNo" onclick="elegirCuenta(false)"><input type="radio" name="cta"> <span class="radio-label">No<span class="opt-desc">Te abrimos una en el BBVA para pagarte</span></span></label>
+          <label class="radio-opt" id="ctaNo" onclick="elegirCuenta(false)"><input type="radio" name="cta"> <span class="radio-label">No</span></label>
         </div>
       </div>
       <div id="conCuenta" class="oculto">
@@ -201,6 +201,15 @@ textarea.fi{height:70px;resize:vertical}
         </div>
       </div>
       <div id="sinCuenta" class="oculto">
+        <div class="fg" id="gestPregunta">
+          <label>¿Querés que te gestionemos la apertura de una cuenta en el BBVA? <span class="req">*</span></label>
+          <div class="radio-group">
+            <label class="radio-opt" id="gestSi" onclick="elegirGestion(true)"><input type="radio" name="gest"> <span class="radio-label">Sí<span class="opt-desc">Le pasamos tus datos al banco para que te la abran</span></span></label>
+            <label class="radio-opt" id="gestNo" onclick="elegirGestion(false)"><input type="radio" name="gest"> <span class="radio-label">No<span class="opt-desc">La abro por mi cuenta y después cargo el CBU</span></span></label>
+          </div>
+        </div>
+        <div class="bank-info oculto" id="gestNoInfo">Listo. Para pagarte vamos a necesitar el CBU de una cuenta bancaria a tu nombre: cuando la tengas, volvé a esta página y cargalo.</div>
+        <div id="gestSiCampos" class="oculto">
         <div class="bank-info">Te abrimos una cuenta a tu nombre en el <strong>BBVA</strong> para poder pagarte. Completá estos datos <strong>tal cual figuran en tu DNI</strong>.</div>
         <div class="frow">
           <div class="fg"><label for="apellido">Apellido(s) <span class="req">*</span></label><input type="text" class="fi" id="apellido" maxlength="60" placeholder="Como en el DNI"></div>
@@ -216,6 +225,7 @@ textarea.fi{height:70px;resize:vertical}
         <div class="frow">
           <div class="fg" style="flex:2"><label for="domicilio">Domicilio <span class="req">*</span></label><input type="text" class="fi" id="domicilio" maxlength="120" placeholder="Calle, número, piso y depto."></div>
           <div class="fg"><label for="cp">Código postal <span class="req">*</span></label><input type="text" class="fi" id="cp" maxlength="8" placeholder="Ej: 1414"></div>
+        </div>
         </div>
       </div>
     </div>
@@ -258,6 +268,9 @@ const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
 const valor = id => $(id).value.trim();
 let tieneCuenta = null, cvNuevo = null;
+// 15-dic: sin cuenta, si quiere que le gestionemos una en el BBVA (true/false; null: no lo contestó). Si la base
+// todavía no lo conoce (falta bbva-gestionar.sql), la pregunta no se muestra y es como antes: sí.
+let gestionar = null, gestSabe = false;
 
 function mostrarError(m) { const el = $('err'); el.textContent = m; el.style.display = m ? 'block' : 'none'; if (m) window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function paso(n) { ['paso1', 'paso2', 'paso3'].forEach((id, i) => $(id).classList.toggle('oculto', i + 1 !== n)); }
@@ -340,6 +353,12 @@ function elegirCuenta(si) {
   $('ctaSi').querySelector('input').checked = si; $('ctaNo').querySelector('input').checked = !si;
   $('conCuenta').classList.toggle('oculto', !si); $('sinCuenta').classList.toggle('oculto', si);
 }
+function elegirGestion(si) {
+  gestionar = si;
+  $('gestSi').classList.toggle('selected', si === true); $('gestNo').classList.toggle('selected', si === false);
+  $('gestSi').querySelector('input').checked = si === true; $('gestNo').querySelector('input').checked = si === false;
+  $('gestSiCampos').classList.toggle('oculto', si !== true); $('gestNoInfo').classList.toggle('oculto', si !== false);
+}
 const BILLETERAS = [['0000003', 'Mercado Pago'], ['0000086', 'Ualá'], ['0000005', 'Personal Pay'], ['3220001', 'Naranja X'], ['0000007', 'Lemon Cash'], ['0000004', 'Brubank (billetera)']];
 function cbuVerifica(cbu) {
   if (!/^\d{22}$/.test(cbu)) return false;
@@ -403,6 +422,10 @@ async function cargar() {
   ponerAlimentacion(d.alimentacion);
   $('disp').value = d.disponibilidad || '';
   if (d.tiene_cuenta === true || d.tiene_cuenta === false) elegirCuenta(d.tiene_cuenta);
+  gestSabe = 'gestionar_cuenta' in d;
+  $('gestPregunta').classList.toggle('oculto', !gestSabe);
+  if (!gestSabe) elegirGestion(true);
+  else if (d.gestionar_cuenta === true || d.gestionar_cuenta === false) elegirGestion(d.gestionar_cuenta);
   $('cbu').value = d.cbu || ''; $('nroCuenta').value = d.numero_cuenta || ''; $('banco').value = d.banco || ''; avisoCbu();
   $('apellido').value = d.apellido || ''; $('nombres').value = d.nombres || ''; $('domicilio').value = d.domicilio || ''; $('cp').value = d.codigo_postal || '';
   if (d.nacionalidad) {
@@ -516,16 +539,18 @@ async function guardar() {
     : tieneCuenta === null ? 'Contanos si tenés una cuenta bancaria a tu nombre.'
     : tieneCuenta && cbuMotivo(cbu) ? cbuMotivo(cbu)
     : tieneCuenta && (!valor('nroCuenta') || !valor('banco')) ? 'Completá el número de cuenta y el banco.'
-    : !tieneCuenta && (!valor('apellido') || !valor('nombres')) ? 'Completá tu apellido y tu nombre como figuran en el DNI.'
-    : !tieneCuenta && !nac ? 'Indicá tu nacionalidad.'
-    : !tieneCuenta && !valor('domicilio') ? 'Indicá tu domicilio (calle, número, piso y depto.).'
-    : !tieneCuenta && !/^(\d{4}|[A-Z]\d{4}[A-Z]{3})$/.test(cp) ? 'Revisá el código postal: son 4 números (ej. 1414) o el nuevo, con letras (ej. C1414ABC).'
+    : !tieneCuenta && gestionar === null ? 'Contanos si querés que te gestionemos una cuenta en el BBVA.'
+    : !tieneCuenta && gestionar && (!valor('apellido') || !valor('nombres')) ? 'Completá tu apellido y tu nombre como figuran en el DNI.'
+    : !tieneCuenta && gestionar && !nac ? 'Indicá tu nacionalidad.'
+    : !tieneCuenta && gestionar && !valor('domicilio') ? 'Indicá tu domicilio (calle, número, piso y depto.).'
+    : !tieneCuenta && gestionar && !/^(\d{4}|[A-Z]\d{4}[A-Z]{3})$/.test(cp) ? 'Revisá el código postal: son 4 números (ej. 1414) o el nuevo, con letras (ej. C1414ABC).'
     : '';
   if (err) { mostrarError(err); return; }
   const datos = {
     email: valor('email'), tel: valor('tel'), localidad: valor('localidad'),
     fecha_nacimiento: valor('nacimiento'), estudios: valor('estudios'), idiomas: idi.texto || '', alimentacion: ali.texto, disponibilidad: valor('disp'),
     tiene_cuenta: tieneCuenta,
+    ...(gestSabe ? { gestionar_cuenta: tieneCuenta ? null : gestionar } : {}),
     cbu, numero_cuenta: valor('nroCuenta'), banco: valor('banco'),
     apellido: valor('apellido'), nombres: valor('nombres'), nacionalidad: nac, domicilio: valor('domicilio'), codigo_postal: cp,
     ...(cvNuevo ? { cv: cvNuevo } : {}),
