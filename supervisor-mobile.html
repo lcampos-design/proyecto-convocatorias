@@ -1124,7 +1124,14 @@ async function svEmpezar() {
 function svTurnoVolver() { document.getElementById('svTurno').classList.add('hidden'); svTurnoConv = null; goHome(); }
 function svNoSoyYo() { svPedirTurno(currentConvId, true); }
 // "Platea baja · Ana López", para las barras.
-function svQuienHoy(convId) { const t = svZona && svTurnoDe(convId); return t ? SV_ZONAS[svZona] + ' · ' + svNom(t.nombre + ' ' + t.apellido) + (t.areaNombre ? ' · ' + t.areaNombre : '') : ''; }
+// 14-dic (Slayer: con dos personas en la cuenta de Platea alta, lo de una salía firmado por la otra): al abrir el show, la
+// app le avisa al servidor qué nombre usa este celular (quien-por-sesion.sql); sin ese SQL no pasa nada.
+const svSesionAvisada = new Set();
+function svSesionAvisar(convId, t) {
+  if (!t || !convId || svSesionAvisada.has(convId)) return; svSesionAvisada.add(convId);
+  try { sb.rpc('sup_turno_sesion', { p_conv_id: convId, p_nombre: t.nombre, p_apellido: t.apellido }).then(r => { if (!r || r.error || !r.data || !r.data.ok) svSesionAvisada.delete(convId); }, () => svSesionAvisada.delete(convId)); } catch (_) {}
+}
+function svQuienHoy(convId) { const t = svZona && svTurnoDe(convId); if (t) svSesionAvisar(convId, t); return t ? SV_ZONAS[svZona] + ' · ' + svNom(t.nombre + ' ' + t.apellido) + (t.areaNombre ? ' · ' + t.areaNombre : '') : ''; }
 
 // El ojito de la contraseña (Mercedes, 14-nov: "sería bueno que tenga el ojito de ver la contraseña cuando la escribís").
 const OJO_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -1938,6 +1945,12 @@ var svEqArea = '', svEqConArea = false;
 // Las dos partes en Feedback (7-dic): la elegida, de qué evento, y si el evento tiene gente en las dos.
 var svEqParte = null, svEqParteConv = null, svEqPartes = false;
 const svEnParte = (p, k) => !!(p && p.partes) && Object.prototype.hasOwnProperty.call(p.partes, k);
+// 14-dic (Mercedes: «que el feedback del coordinador de servicio a los supervisores no aparezca en el usuario del
+// supervisor»): en el Arena, desde la cuenta de un sector no aparecen en Feedback los supervisores ni los coordinadores
+// (ni su semáforo, ni si ya los evaluaron); los ven la cuenta del Coordinador, la del Corporativo y las personales.
+const SV_MANDO = /supervis|coordin|encargad/i;
+const svSinMandos = () => !SV_APP_EXT && !!svZona && !['coordinador', 'corporativo'].includes(svZona);
+function svEsMando(c, p) { const q = ((c && c.puestos) || []).find(x => x.id === svPuestoEnEq(p)); return !!q && SV_MANDO.test(q.nombre || ''); }
 const svPuestoEnEq = p => svEqParte && p.partes ? p.partes[svEqParte] : p.puesto_id;
 function svEqParteInicial(c) {
   const tA = svTurnoDe(c.id), conA = tA && tA.area ? people.find(p => Object.values(p.partes || {}).includes(tA.area)) : null;
@@ -1970,13 +1983,13 @@ function svQueEs(p) { return !svConTrayectoria() ? '' : p.primera_vez ? 'Primera
 function renderEquipo(c) {
   const cont = document.getElementById('convPersonList');
   const segPartes = svEqPartes ? '<div class="sv-seg sv-partes">' + Object.entries(SV_PARTES).map(([k, n]) => '<button type="button" class="' + (k === svEqParte ? 'on' : '') + '" onclick="svEqElegirParte(\'' + k + '\')">' + n + '</button>').join('') + '</div>' : '';
-  const enParte = people.filter(p => !svEqParte || svEnParte(p, svEqParte));
+  const enParte = people.filter(p => (!svEqParte || svEnParte(p, svEqParte)) && !(svSinMandos() && svEsMando(c, p)));
   const puestosVis = svEqParte ? (c.puestos || []).filter(q => enParte.some(p => svPuestoEnEq(p) === q.id)) : (c.puestos || []);
   const selArea = segPartes + (svEqConArea && puestosVis.length > 1 ? '<select class="lista-sector eq-area" aria-label="Área" onchange="svEqArea = this.value; renderEquipo(convs.find(x => x.id === currentConvId))"><option value="">Todas las áreas</option>'
     + puestosVis.map(p => '<option value="' + esc(p.id) + '"' + (p.id === svEqArea ? ' selected' : '') + '>' + esc(p.nombre) + '</option>').join('') + '</select>' : '');
   const gente = svEqConArea && svEqArea ? enParte.filter(p => svPuestoEnEq(p) === svEqArea) : enParte;
   if (!gente.length && people.length) { cont.innerHTML = selArea + '<div class="persona-lista"><div class="empty-state"><div class="empty-title">' + (svEqConArea && svEqArea ? 'Nadie en esta área' : 'Nadie en esta parte') + '</div></div></div>'; return; }
-  if (!people.length) { cont.innerHTML = `<div class="persona-lista"><div class="empty-state"><div class="empty-title">Sin personas asignadas</div></div></div>`; return; }
+  if (!people.length || !enParte.length) { cont.innerHTML = `<div class="persona-lista"><div class="empty-state"><div class="empty-title">Sin personas asignadas</div></div></div>`; return; }
   const fila = p => {
     const sem = p.semaforo || 0, mios = svFbDelDia(p), otros = svFbOtros(p), que = svQueEs(p);
     const initials = p.nombre.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
@@ -2026,7 +2039,8 @@ async function svFbFaltan(c, parte, filas) {
   if (!rq || rq.error || !Array.isArray(rq.data)) return null;
   const partes = new Map();
   ((rl && !rl.error && rl.data) || []).filter(x => x.persona_id && x.estado !== 'rechazado').forEach(x => { const k = partes.get(x.persona_id) || new Set(); k.add(svParteDe(c, x)); partes.set(x.persona_id, k); });
-  const gente = rq.data.filter(p => !partes.size || (partes.get(p.id) || new Set()).has(parte));
+  const mandos = new Set(svSinMandos() ? ((rl && !rl.error && rl.data) || []).filter(x => x.persona_id && SV_MANDO.test(x.puesto || '')).map(x => x.persona_id) : []);
+  const gente = rq.data.filter(p => (!partes.size || (partes.get(p.id) || new Set()).has(parte)) && !mandos.has(p.id));
   return { total: gente.length, faltan: gente.filter(p => !svFbTiene(p, parte, dia)).map(p => String(p.nombre || '').trim()).filter(Boolean) };
 }
 const svRecClave = (c, parte, extra) => 'svRec:' + c.id + ':' + parte + ':' + svHoyISO() + (extra ? ':' + extra : '');
