@@ -14,6 +14,7 @@
 // dos van como variables de entorno en Vercel, nunca en el código.
 
 import { manejarVacaciones } from './_lib/vacaciones.js';
+import { manejarIngreso } from './_lib/ingreso.js';
 import { armarMail as armarMailSBS } from './_lib/mail-sbs.js';
 
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
@@ -95,6 +96,8 @@ export default async function handler(req, res) {
   // La solicitud de vacaciones del personal corporativo (24-nov): el código para entrar y los avisos de cada paso.
   // Va acá porque Vercel está en el tope de funciones; la lógica está en _lib/vacaciones.js.
   if (cuerpo.vacaciones) return manejarVacaciones(cuerpo, res, { servicio, resend });
+  // El código por mail para entrar al panel desde un aparato nuevo (15-dic): _lib/ingreso.js.
+  if (cuerpo.ingreso) return manejarIngreso(req, cuerpo, res, { servicio, resend, anon: SB_ANON_KEY });
 
   const cuit = String(cuerpo.cuit || '').replace(/\D/g, '');
   if (cuit.length !== 11) return res.status(400).json({ error: 'El CUIL tiene que tener 11 números.' });

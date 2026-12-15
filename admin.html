@@ -4558,8 +4558,63 @@ function pegarAcceso(ev, idMail, idClave) {
   if (ev.target === clave && t.trim()) { ev.preventDefault(); clave.value = t.trim(); }
 }
 
+// ── EL CÓDIGO POR MAIL (15-dic) ──
+// Después de la clave, si este aparato es nuevo para el usuario, hay que escribir un código de 6 números que le llega
+// a su casilla; el aparato queda verificado 30 días (api/_lib/ingreso.js, ingreso-codigo.sql). El «aparato» es un
+// secreto al azar que guarda este navegador. Si el servidor no contesta, o el SQL no está, se entra como siempre.
+function ingresoAparato() {
+  let s = ''; try { s = localStorage.getItem('sbs_aparato') || ''; } catch (_) {}
+  if (s.length < 40) { const b = new Uint8Array(32); crypto.getRandomValues(b); s = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('sbs_aparato', s); } catch (_) {} }
+  return s;
+}
+async function ingresoPedir(accion, codigo) {
+  const r = await fetch('/api/mis-datos', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, signal: AbortSignal.timeout(12000),
+    body: JSON.stringify({ ingreso: accion, aparato: ingresoAparato(), codigo: codigo || undefined, probar: /[?&]probar-codigo\b/.test(location.search) }) });
+  if (r.status >= 500) throw new Error('servidor');
+  return await r.json();
+}
+async function ingresoPasa() {
+  let j;
+  try { j = await ingresoPedir('estado'); } catch (_) { return true; }
+  if (!j || j.ok || !j.falta) return true;
+  ingresoPantalla(j);
+  return false;
+}
+function ingresoPantalla(j) {
+  const w = document.getElementById('loginWrap');
+  w.style.display = 'flex'; document.getElementById('app').style.display = 'none';
+  w.querySelector('.login-card').innerHTML = '<img src="logo-sbs.png" alt="SBS" class="login-logo"><div class="login-title">Código de ingreso</div>'
+    + '<div class="login-sub">Es la primera vez que entrás desde este aparato. Te mandamos un código de 6 números a ' + e(j.mail || 'tu casilla') + '.</div>'
+    + '<label class="lbl">Código</label><input type="text" id="ingCodigo" class="l-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="font-size:22px;letter-spacing:6px;text-align:center" onkeydown="if(event.key===\'Enter\')ingresoVerificar()">'
+    + '<div class="l-err" id="ingErr"></div>'
+    + '<button class="l-btn" id="ingBtn" onclick="ingresoVerificar()">Entrar</button>'
+    + '<div style="text-align:center;margin-top:14px;font-size:12px"><a href="#" onclick="event.preventDefault();ingresoOtro()" style="color:#534AB7;text-decoration:none">Mandar otro código</a> · <a href="#" onclick="event.preventDefault();doLogout()" style="color:#71717a;text-decoration:none">Salir</a></div>'
+    + '<div style="margin-top:14px;font-size:11.5px;line-height:1.5;color:#71717a;text-align:center">Vale 10 minutos. Este aparato no lo vuelve a pedir por 30 días.</div>';
+  ingresoMsj(j.error || '');
+  const i = document.getElementById('ingCodigo'); if (i) i.focus();
+}
+function ingresoMsj(t, bien) { const d = document.getElementById('ingErr'); if (!d) return; d.textContent = t || ''; d.style.display = t ? 'block' : 'none'; d.style.color = bien ? '#15803d' : ''; }
+async function ingresoVerificar() {
+  const cod = (document.getElementById('ingCodigo').value || '').replace(/\D/g, ''), b = document.getElementById('ingBtn');
+  if (cod.length !== 6) { ingresoMsj('El código tiene 6 números.'); return; }
+  b.disabled = true; b.textContent = 'Verificando...';
+  let j = null; try { j = await ingresoPedir('verificar', cod); } catch (_) {}
+  if (j && j.ok) { location.reload(); return; }
+  b.disabled = false; b.textContent = 'Entrar';
+  ingresoMsj((j && j.error) || 'No se pudo verificar. Probá de nuevo.');
+}
+async function ingresoOtro() {
+  ingresoMsj('Mandando...', true);
+  let j = null; try { j = await ingresoPedir('reenviar'); } catch (_) {}
+  if (j && j.ok) { location.reload(); return; }
+  if (j && j.error) ingresoMsj(j.error);
+  else if (j && j.ya) ingresoMsj('Ya te mandamos uno hace un momento. Revisá la casilla y el correo no deseado.', true);
+  else if (j && j.falta) ingresoMsj('Te mandamos otro código a ' + (j.mail || 'tu casilla') + '.', true);
+  else ingresoMsj('No se pudo mandar. Probá de nuevo.');
+}
 async function showApp(user) {
   currentUserId = user.id; currentUserApp = ((user && user.user_metadata) || {}).app || '';
+  if (!(await ingresoPasa())) return;
   document.getElementById('loginWrap').style.display = 'none';
   document.getElementById('app').style.display = 'block';
   document.getElementById('userEmail').textContent = user?.email || '';
