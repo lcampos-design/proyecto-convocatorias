@@ -15118,11 +15118,19 @@ async function tgBorrarTurnos(c, ids, titulo) {
   let msg = '¿Borrar ' + titulo + '?';
   if (afect.length) msg += '\n\nSe saca del turno a ' + (afect.length === 1 ? '1 persona' : afect.length + ' personas') + ': ' + afect.map(x => tgNombreCorto(x) + (confirmo(x) ? ' (confirmado)' : '')).join(' · ') + '.'
     + (avisar.length ? '\n\nLes llega un mail avisando que se canceló a ' + (avisar.length === 1 ? tgNombreCorto(avisar[0].x) : 'los ' + avisar.length + ' que ya tenían el aviso') + '.' : '');
-  if (!confirm(msg)) return false;
+  // 15-dic (a Iván Cuello le llegó la cancelación de dos días porque se borró la fila de su turno, y nadie sabía quién
+  // había sido): borrar de una vez los turnos de más de un día con gente pide escribir BORRAR, y a quién saca cada
+  // borrado queda en el historial (pestaña Mails), con quién lo hizo.
+  if (afect.length && ids.length > 1) {
+    const r = prompt(msg + '\n\nSon varios días con gente asignada. Para borrarlos, escribí BORRAR:');
+    if (String(r || '').trim().toUpperCase() !== 'BORRAR') { if (r !== null) toast('No se borró nada: había que escribir BORRAR'); return false; }
+  } else if (!confirm(msg)) return false;
   for (const x of afect) {
     const a = Object.assign({}, asignacionesDe(x)), pr = Object.assign({}, presentesDe(x));
+    const suyos = borrados.filter(z => a[z.id] || pr[z.id]);
     ids.forEach(k => { delete a[k]; delete pr[k]; });
     try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
+    if (suyos.length) await tgAnotar(x, c, suyos, 'borrado');
   }
   const todos = tgTurnos(c), vivos = new Set(todos.filter(t => !set.has(t.id)).map(t => t.fecha)), dejados = new Set();
   const nuevos = todos.flatMap(t => {
@@ -15627,6 +15635,7 @@ async function tgQuitar(x, slotId) {
   const pr = Object.assign({}, presentesDe(x)), teniaP = pr[slotId] === 'presente'; delete pr[slotId];
   try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
   const cq = convs.find(z => z.id === x.convId);
+  if (cq && tgSlot(cq, slotId)) await tgAnotar(x, cq, [tgSlot(cq, slotId)], 'sacado');
   if (teniaP || tgContratoDe(x, cq && tgSlot(cq, slotId))) await tgContrato(x, slotId);
   if (tgRecien && tgRecien.post === x.id && tgRecien.slot === slotId) tgRecien = null;
   return true;
@@ -16348,10 +16357,16 @@ async function tgRegistrarMail(x, c, para, ts, tipo) {
   try { const { error } = await sb.from('turnos_mails').insert([fila]); if (error) { tgMails.sql = false; return; } } catch (_) { tgMails.sql = false; return; }
   if (tgMails.convId === c.id) { tgMails.filas.unshift(Object.assign({ id: 'nuevo-' + Date.now(), fecha: new Date().toISOString() }, fila)); tgMails.firma = ''; }
 }
+// Lo que no es un mail pero tiene que saberse después (15-dic): a quién sacaron de un turno ('sacado') y a quién sacó
+// el borrado de un turno ('borrado'), con quién lo hizo. Va al mismo historial; no cuenta como mail en ningún lado.
+const TG_NO_MAIL = ['sacado', 'borrado'];
+async function tgAnotar(x, c, ts, tipo) {
+  try { await tgRegistrarMail(x, c, null, ts.map(z => ({ id: tgDia(z.fecha) + ' ' + (z.nombre || 'día') + (tipo === 'borrado' ? ' (turno borrado)' : ' (lo sacaron)') })), tipo); } catch (_) {}
+}
 function tgFechaHora(iso) { const d = new Date(iso); if (isNaN(d)) return ''; return d.getDate() + '/' + (d.getMonth() + 1) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 // Abrió el último mail (o el link, si no hay historial): si lo abrió antes del último envío, no cuenta.
 function tgVistoDe(x, m) { const v = x.turnosVisto; if (!v) return null; return (!m || Date.parse(v) >= Date.parse(m.fecha)) ? v : null; }
-function tgUltimoMail(x) { return tgMails.convId === tgConvId ? tgMails.filas.find(f => f.postulacion_id === x.id && !['cancelado', 'confirmacion', 'recordatorio'].includes(f.tipo)) || null : null; }
+function tgUltimoMail(x) { return tgMails.convId === tgConvId ? tgMails.filas.find(f => f.postulacion_id === x.id && !['cancelado', 'confirmacion', 'recordatorio', 'sacado', 'borrado'].includes(f.tipo)) || null : null; }
 const TG_MAIL_EST = { prop: 'Sin enviar', falta: 'Enviado', conf: 'Confirmó', no: 'No puede' };
 // El estado del mail de una persona en el evento, como los contratos: Sin enviar · Enviado (no lo abrió / lo abrió /
 // falta confirmar) · Confirmó (todos, o n de m) · No puede. Mira sus turnos de este evento.
@@ -16390,12 +16405,12 @@ function tgMailsHTML(c) {
     return `<tr data-pid="${e(f.x.personaId || '')}"><td><b>${e(tgNombreCorto(f.x))}</b><br><span class="tg-gris">${mail ? e(mail) : 'sin mail en la nómina'}</span></td><td>${e(tgTurnosTexto(f.x, c))}</td><td>${u ? e(tgFechaHora(u.fecha)) + '<br><span class="tg-gris">' + (u.tipo === 'reenvio' ? 'reenvío' : 'aviso') + (u.enviado_por ? ' · ' + e(u.enviado_por) : '') + '</span>' : '<span class="tg-gris">' + (tgMails.sql ? '—' : '') + '</span>'}</td><td>${v ? e(tgFechaHora(v)) : '<span class="tg-gris">—</span>'}</td><td>${pill(f.est)}</td></tr>`;
   }).join('')}</tbody></table>` : '<div class="empty">Todavía no hay nadie asignado a un turno.</div>';
   const nom = id => { const t = tgSlot(c, id); return t ? tgDia(t.fecha) + ' ' + (t.nombre || 'turno') : /\s/.test(String(id)) ? String(id) : 'turno borrado'; };
-  const hist = tgMails.filas.length ? `<table class="tg-mails"><thead><tr><th>Cuándo</th><th>A quién</th><th>Qué</th><th>Turnos del mail</th><th>Quién lo mandó</th></tr></thead><tbody>${tgMails.filas.slice(0, 300).map(u => {
+  const hist = tgMails.filas.length ? `<table class="tg-mails"><thead><tr><th>Cuándo</th><th>A quién</th><th>Qué</th><th>Turnos</th><th>Quién lo hizo</th></tr></thead><tbody>${tgMails.filas.slice(0, 300).map(u => {
     const x = posts.find(p => p.id === u.postulacion_id);
-    return `<tr data-pid="${e((x && x.personaId) || u.persona_id || '')}"><td>${e(tgFechaHora(u.fecha))}</td><td><b>${e(x ? tgNombreCorto(x) : 'Ya no está en el evento')}</b><br><span class="tg-gris">${e(u.email || '')}</span></td><td>${({ reenvio: 'Reenvío', cancelado: 'Cancelación', horario: 'Cambio de horario', confirmacion: 'Confirmación del puesto', recordatorio: 'Recordatorio del puesto' })[u.tipo] || 'Aviso'}</td><td>${(Array.isArray(u.turnos) ? u.turnos : []).map(id => e(nom(id))).join(' · ')}</td><td>${e(u.enviado_por || '')}</td></tr>`;
-  }).join('')}</tbody></table>${tgMails.filas.length > 300 ? '<div class="tg-gris">Se ven los últimos 300 envíos.</div>' : ''}`
+    return `<tr data-pid="${e((x && x.personaId) || u.persona_id || '')}"><td>${e(tgFechaHora(u.fecha))}</td><td><b>${e(x ? tgNombreCorto(x) : 'Ya no está en el evento')}</b><br><span class="tg-gris">${e(u.email || '')}</span></td><td>${({ reenvio: 'Reenvío', cancelado: 'Mail de cancelación', horario: 'Cambio de horario', confirmacion: 'Confirmación del puesto', recordatorio: 'Recordatorio del puesto', sacado: 'Lo sacaron del turno (sin mail)', borrado: 'Se borró su turno (sin mail)' })[u.tipo] || 'Aviso'}</td><td>${(Array.isArray(u.turnos) ? u.turnos : []).map(id => e(nom(id))).join(' · ')}</td><td>${e(u.enviado_por || '')}</td></tr>`;
+  }).join('')}</tbody></table>${tgMails.filas.length > 300 ? '<div class="tg-gris">Se ven los últimos 300 movimientos.</div>' : ''}`
     : `<div class="empty">${tgMails.sql ? 'Todavía no hay envíos registrados: el historial arranca con el próximo mail que salga desde acá.' : 'Sin el SQL no se guarda el historial.'}</div>`;
-  return aviso + resumen + '<h4 class="tg-mails-h">Estado por persona</h4>' + tabla + '<h4 class="tg-mails-h">Historial de envíos</h4>' + hist;
+  return aviso + resumen + '<h4 class="tg-mails-h">Estado por persona</h4>' + tabla + '<h4 class="tg-mails-h">Historial de envíos y cambios</h4>' + hist;
 }
 async function exportPresentes() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
