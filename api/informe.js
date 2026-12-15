@@ -10,6 +10,7 @@
 // su propia firma: el link del Arena no abre el de los socios (ni al revés).
 
 import crypto from 'crypto';
+import { sinRepetidas } from './_lib/incidencias-repetidas.js';
 import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias, staffDelShow } from './_lib/informe-pdf.js';
 
 export const config = { maxDuration: 60 };
@@ -201,14 +202,14 @@ export default async function handler(req, res) {
     let incs = [], cts = [];
     if (ids.length) {
       const [ri2, rk2] = await Promise.all([
-        sb(servicio, `incidencias?select=conv_id,created_at,nivel&conv_id=in.(${ids.join(',')})&created_at=gte.${DESDE_PILOTO}T09:00:00Z&limit=20000`),
+        sb(servicio, `incidencias?select=id,conv_id,created_at,nivel,sector,ubicacion,categoria,tipo,nota,acciones,estado,resolucion,resuelta_at&conv_id=in.(${ids.join(',')})&created_at=gte.${DESDE_PILOTO}T09:00:00Z&limit=20000`),
         tipoT === 'socios' ? sb(servicio, `contratos?select=conv_id,fecha_show,estado&conv_id=in.(${ids.join(',')})&estado=neq.anulado&limit=20000`) : Promise.resolve({ ok: true, data: [] })
       ]);
       incs = ri2.ok ? ri2.data || [] : []; cts = rk2.ok ? rk2.data || [] : [];
     }
     const filas = lista.map(x => {
       const desde = new Date(x.fecha + 'T09:00:00Z').getTime(), hasta = desde + 24 * 3600 * 1000;
-      const l = incs.filter(i => i.conv_id === x.conv.id && new Date(i.created_at).getTime() >= desde && new Date(i.created_at).getTime() < hasta);
+      const l = sinRepetidas(incs.filter(i => i.conv_id === x.conv.id && new Date(i.created_at).getTime() >= desde && new Date(i.created_at).getTime() < hasta));
       const k = cts.filter(c => c.conv_id === x.conv.id && c.fecha_show === x.fecha);
       return Object.assign({}, x, { incidencias: l.length, graves: l.filter(i => i.nivel === 3).length, contratos: k.length, firmados: k.filter(c => c.estado === 'firmado').length,
         link: tipoT === 'socios' ? linkSocios(secreto, x.conv.id, x.fecha) : linkInforme(secreto, x.conv.id, x.fecha) });
@@ -231,7 +232,7 @@ export default async function handler(req, res) {
   // Las notas de los supervisores de la fecha (17-nov): en la página, con sus fotos; en el PDF, el texto (las fotos quedan en el link).
   const notas = await notasDelShow(SB_URL, servicio, conv.id, tok.fecha, !quierePdf);
   // Las fotos de cada incidencia (18-nov): en la página, con su link; en el PDF, cuántas son.
-  const lista = await fotosDeIncidencias(SB_URL, servicio, ri.data || [], !quierePdf);
+  const lista = sinRepetidas(await fotosDeIncidencias(SB_URL, servicio, ri.data || [], !quierePdf));
   let html;
   const staff = await staffDelShow(SB_URL, servicio, tok.fecha);
   try { html = await htmlInforme(conv, tok.fecha, lista, null, notas, staff); }

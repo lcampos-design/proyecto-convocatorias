@@ -15,6 +15,7 @@
 // Usa la misma clave que el envío de contratos (PRESENTES_CLAVE, en Vercel y en el script).
 
 import crypto from 'crypto';
+import { sinRepetidas } from './_lib/incidencias-repetidas.js';
 import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias, staffDelShow } from './_lib/informe-pdf.js';
 import { linkInforme, linkSocios, linkTodos } from './informe.js';
 import { mailsDelShow } from './_lib/mails-reporte.js';
@@ -80,7 +81,8 @@ export default async function handler(req, res) {
       + `&conv_id=eq.${c.id}&created_at=gte.${encodeURIComponent(desde)}&created_at=lt.${encodeURIComponent(hasta)}&order=created_at.asc&limit=2000`);
     if (!ri.ok) return res.status(500).json({ error: 'No se pudieron leer las incidencias' });
     // Las que se cerraron solas van sin la hora de cierre: así el reporte no las cuenta en la resolución media.
-    const lista = (ri.data || []).map(i => i.resolucion === RESOLUCION_CIERRE ? Object.assign({}, i, { resuelta_at: null }) : i);
+    // 15-dic: las repetidas (mismo lugar y mismo hecho, con minutos de diferencia) salen una sola vez.
+    const lista = sinRepetidas((ri.data || []).map(i => i.resolucion === RESOLUCION_CIERRE ? Object.assign({}, i, { resuelta_at: null }) : i));
     const show = { conv_id: c.id, nombre: String(c.nombre || '').split(' — ')[0].trim(), venue: c.venue || 'Movistar Arena', fecha, cerradas_al_final: lista.filter(i => i.resolucion === RESOLUCION_CIERRE).length, incidencias: lista };
     // El link al informe en el sistema (con "Descargar PDF"), para el mail.
     show.link = linkInforme(clave, c.id, fecha);
@@ -98,7 +100,7 @@ export default async function handler(req, res) {
         // Con las notas de los supervisores (el texto; las fotos quedan en el link del informe).
         const notas = await notasDelShow(SB_URL, servicio, c.id, fecha, false);
         // Y cuántas fotos tiene cada incidencia (las fotos quedan en el link del informe).
-        const conFotos = await fotosDeIncidencias(SB_URL, servicio, ri.data || [], false);
+        const conFotos = sinRepetidas(await fotosDeIncidencias(SB_URL, servicio, ri.data || [], false));
         const staff = await staffDelShow(SB_URL, servicio, fecha);
         show.pdf = await pdfDeHtml(await htmlInforme({ id: c.id, nombre: c.nombre, fecha: c.fecha }, fecha, conFotos, pagina, notas, staff));
       } catch (e) { show.pdf_error = String((e && e.message) || e).slice(0, 300); }
