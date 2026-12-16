@@ -2348,6 +2348,13 @@ body.vidrio .st-sel,body.vidrio .ssp,body.vidrio .cand-st-sel{font-weight:500}
 .cc-tile{position:relative}
 .cc-ico{position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:50%;background:#f2f2f2;display:grid;place-items:center;color:#3f3f46;pointer-events:none}
 .cc-ico .ic{width:18px;height:18px}
+/* Usuarios: una fila por persona, los accesos como etiquetas */
+.cu-fila .cu-chips{flex:0 0 330px;display:flex;gap:6px;flex-wrap:wrap}.cu-fila .cu-acc{flex:0 0 250px;display:flex;gap:6px;justify-content:flex-end;align-items:center}
+.cu-cab{border-top:0!important;padding:0 0 6px!important}.cu-cab .cc-fila-n,.cu-cab .cu-chips{font-size:12px;font-weight:500;color:#71717a}
+.cu-chip{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;font:500 12px inherit;font-family:inherit;border:1px solid transparent;background:none;white-space:nowrap}
+.cu-chip.on{background:#282828;color:#fff}.cu-chip.no{color:#c4c4c8;border-color:#ececea}
+button.cu-chip{cursor:pointer;color:#52525b;border:1px dashed #c4c4c8}button.cu-chip:hover{border-color:#282828;color:#18181b}
+@media(max-width:1100px){.cu-fila{flex-wrap:wrap}.cu-fila .cu-chips,.cu-fila .cu-acc{flex:1 1 auto}}
 /* La barra: blanca y lisa, con el logo original */
 body.vidrio .app-hdr{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:1px solid #dcdcdc;box-shadow:none}
 body.vidrio .brand-name{font-weight:700}
@@ -25756,18 +25763,29 @@ function renderCcUsuarios() {
   };
   // Los del panel (3-dic, Thomas: "que aparezcan también los nuestros"): con ficha y, de la lista de cuentas, los primeros
   // que entraron sin ficha (para la base, del panel entero).
-  const panel = ccPanelLista();
-  const filaPanel = p => {
-    const yo = p.id === currentUserId;
-    return '<div class="cc-fila"><div class="cc-fila-n">' + eN(p.nombre || (yo && currentUserName) || String(p.email || '').split('@')[0].replace(/[._-]+/g, ' ') || '—') + (yo ? ' <span class="cc-yo">(vos)</span>' : '') + '<span>' + e(p.email || '') + ' · Panel' + (p.rol === 'admin_externos' ? ': sólo Externos' : p.rol === 'admin_movistar' ? ': sólo Movistar Arena' : '') + '</span></div>'
-      + (yo || p.sinFicha ? '' : '<button class="btn btn-primary btn-xs" onclick="extPonerClave(\'' + p.id + '\')" title="Le ponés vos la contraseña y se la pasás; después la cambia con la llave de arriba">Poner contraseña</button>'
-        + '<button class="btn btn-danger btn-xs" onclick="quitarUsuarioPanel(\'' + p.id + '\')">Quitar acceso</button>') + '</div>';
+  // 16-dic (Thomas: «todos accesos distintos, todo mezclado, es confuso»): una sola lista, una fila por persona, con sus
+  // accesos como etiquetas (Panel, Arena, Externos) y las mismas acciones para todos. Antes eran dos listas y quien tenía
+  // los dos accesos salía dos veces.
+  const panel = ccPanelLista(), porId = new Map();
+  panel.forEach(p => porId.set(p.id, Object.assign({}, p, { _panel: true })));
+  us.forEach(p => porId.set(p.id, Object.assign(porId.get(p.id) || {}, p, { _panel: !!(porId.get(p.id) || {})._panel })));
+  const nomDe = p => p.nombre || (p.id === currentUserId && currentUserName) || String(p.email || '').split('@')[0].replace(/[._-]+/g, ' ') || '—';
+  const todos = [...porId.values()].sort((x, y) => String(nomDe(x)).localeCompare(String(nomDe(y)), 'es'));
+  const filaU = p => {
+    const yo = p.id === currentUserId, arena = p.rol === 'gerencia', ext = gerenciaExt.has(p.id), fijo = yo || p.sinFicha, admin = currentUserRole === 'admin';
+    const chip = (si, txt, alta, tit) => si ? '<span class="cu-chip on">' + txt + '</span>' : alta && !fijo ? '<button type="button" class="cu-chip" onclick="' + alta + '" title="' + tit + '">+ ' + txt + '</button>' : '<span class="cu-chip no">' + txt + '</span>';
+    const panelTxt = 'Panel' + (p.rol === 'admin_externos' ? ' · sólo Externos' : p.rol === 'admin_movistar' ? ' · sólo Arena' : '');
+    return '<div class="cc-fila cu-fila"><div class="cc-fila-n">' + eN(nomDe(p)) + (yo ? ' <span class="cc-yo">(vos)</span>' : '') + '<span>' + e(p.email || 'sin mail cargado') + '</span></div>'
+      + '<div class="cu-chips">' + chip(p._panel, panelTxt, admin ? 'ccAlPanel(&quot;' + p.id + '&quot;)' : '', 'Que entre también al panel de RR. HH., con su misma contraseña')
+      + chip(arena, 'Arena', '', '') + chip(ext, 'Externos', 'gerExtCambiar(&quot;' + p.id + '&quot;, true)', 'Que entre también a Eventos externos') + '</div>'
+      + '<div class="cu-acc">' + (fijo ? '' : '<button class="btn btn-sec btn-xs" onclick="extPonerClave(\'' + p.id + '\')" title="Le ponés vos la contraseña y se la pasás; después la puede cambiar">Contraseña</button>'
+        + (p.email && (arena || ext) ? '<button class="btn btn-sec btn-xs" onclick="extReenviarAcceso(\'' + p.id + '\')" title="Le llega el mail para elegir su contraseña (sirve también si se la olvidó)">Mandar el mail</button>' : '')
+        + '<button class="btn btn-sec btn-xs pu-del" onclick="' + (p._panel ? 'quitarUsuarioPanel' : 'ccQuitarUsuario') + '(\'' + p.id + '\')" title="Quitarle el acceso: se le borra la cuenta">✕</button>') + '</div></div>';
   };
   cont.innerHTML = links
-    + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Panel (RR. HH.)</b><button class="btn btn-sec btn-sm" onclick="openUsuariosPanel()">+ Agregar al panel</button></div>'
-    + (panel.length ? panel.map(filaPanel).join('') : '<div class="cc-vacio">Cargando…</div>') + '</div>'
-    + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Arena y Externos</b><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar usuario</button></div>'
-    + (us.length ? us.map(fila).join('') : '<div class="cc-vacio">Ninguno todavía.</div>') + '</div>';
+    + '<div class="cc-bloque"><div class="cc-bloque-cab"><b>Usuarios · ' + todos.length + '</b><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sec btn-sm" onclick="openUsuariosPanel()">+ Agregar al panel</button><button class="btn btn-primary btn-sm" onclick="extAgregarUsuario()">+ Agregar a Arena y Externos</button></div></div>'
+    + '<div class="cc-fila cu-fila cu-cab"><div class="cc-fila-n">Persona</div><div class="cu-chips">Entra a</div><div class="cu-acc"></div></div>'
+    + (todos.length ? todos.map(filaU).join('') : '<div class="cc-vacio">Cargando…</div>') + '</div>';
   if (ccCuentas === null) ccTraerCuentas();
 }
 // Todas las cuentas (las trae el servidor, una vez): las que no tienen ficha son del panel.
