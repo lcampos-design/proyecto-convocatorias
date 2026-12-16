@@ -2375,6 +2375,12 @@ button.cu-chip{cursor:pointer;color:#52525b;border:1px dashed #c4c4c8}button.cu-
 .lg-numc.lg-toca{cursor:pointer}.lg-numc.lg-toca:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
 .lg-pt{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
 .lg-ct-todos{float:right;margin-top:-34px}
+/* Historial de una persona: los números de arriba */
+#mHistStats{display:block!important}
+.hs-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
+.hs-n{padding:0 14px;border-left:1px solid #e2e2df;min-width:0}.hs-n:first-child{padding-left:0;border-left:0}
+.hs-n b{display:block;font-size:22px;font-weight:600;color:#18181b;line-height:1.2}.hs-n span{display:block;font-size:12.5px;color:#3f3f46}.hs-n small{display:block;font-size:11.5px;color:#71717a}
+.hs-nota{font-size:12px;color:#63636b;margin-top:8px}.hs-nums+.hs-nota{margin-top:12px;padding-top:10px;border-top:1px solid #ececea}
 /* La barra: blanca y lisa, con el logo original */
 body.vidrio .app-hdr{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:1px solid #dcdcdc;box-shadow:none}
 body.vidrio .brand-name{font-weight:700}
@@ -23542,7 +23548,7 @@ function eventosDePersona(p) {
   postsDePersona(p.id).forEach(x => {
     if (x.estado === 'rechazado' || conContrato.has(x.convId)) return;
     const conv = convs.find(c => c.id === x.convId);
-    ev.set(x.convId + '|', { convId: x.convId, fecha: convFechasArr(conv)[0] || '' });
+    ev.set(x.convId + '|', { convId: x.convId, fecha: convFechasArr(conv)[0] || '', post: x });
   });
   // 22-nov: y lo cargado en el historial (a mano o con las planillas del año), si ese día no estaba ya.
   const dias = new Set([...ev.values()].map(x => x.fecha));
@@ -23630,20 +23636,29 @@ function openHistorial(personaId) {
   const misContratos = contratosDePersona(p), eventos = eventosDePersona(p);
   const rot = checkRotacion(personaId);
   const aus = checkAusencia(p);
-  const hoyIso = hoyLocalISO(), ultimo = eventos.map(x => x.fecha).filter(f => f && f <= hoyIso).sort().pop();
+  // 16-dic (Thomas: «hay que revisar esto del historial, los números no dan»): arriba se cuentan sólo los shows que hizo
+  // (con contrato, o elegida en la convocatoria y sin ausente, o cargados en el historial, hasta hoy). Las convocatorias en
+  // las que no quedó, las postulaciones sin elegir y lo que viene no suman a «Shows hechos» ni al «Último show»: van aparte.
+  const hoyIso = hoyLocalISO();
+  const vale = x => !x.post || ((esAprobado(x.post) || esConfirmado(x.post)) && x.post.asistencia !== 'ausente');
+  const hechos = eventos.filter(x => vale(x) && x.fecha && x.fecha <= hoyIso), proximos = eventos.filter(x => vale(x) && x.fecha && x.fecha > hoyIso);
+  const noQuedo = myPosts.filter(x => x.estado === 'rechazado').length, postuladas = eventos.filter(x => x.post && !esAprobado(x.post) && !esConfirmado(x.post)).length;
+  const ultimo = hechos.map(x => x.fecha).sort().pop();
   const daysSince = ultimo ? Math.floor((new Date() - new Date(ultimo + 'T00:00:00')) / 86400000) : null;
-  document.getElementById('mHistStats').innerHTML = `
-    <div><div style="font-size:20px;font-weight:700;color:#111827">${eventos.length}</div><div style="font-size:11px;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px" title="Cada fecha con contrato (sin los anulados) y cada convocatoria en la que quedó">Eventos</div></div>
-    <div><div style="font-size:20px;font-weight:700;color:${rot.excede?'#c2410c':'#0f6e56'}">${rot.count}/${rot.max}</div><div style="font-size:11px;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px">Últimos ${rotacionConfig.dias_periodo}d</div></div>
-    ${daysSince !== null ? `<div><div style="font-size:20px;font-weight:700;color:#534AB7">${daysSince}d</div><div style="font-size:11px;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px">Desde último</div></div>` : ''}
-    <div><div style="font-size:20px;font-weight:700;color:${aus.ausencias>0?'#991b1b':'#0f6e56'}">${aus.ausencias}</div><div style="font-size:11px;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px">Ausencias${aus.penalizado?' <i class="ic ic-prohibido"></i>':''}</div></div>
-    ${p.cuit ? `<div><div style="font-size:13px;font-weight:600;color:#374151">${e(p.cuit)}</div><div style="font-size:11px;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px">CUIT</div></div>` : ''}
-  `;
+  const hsN = (v, t, x, col) => `<div class="hs-n"><b${col ? ' style="color:' + col + '"' : ''}>${v}</b><span>${t}</span>${x ? '<small>' + x + '</small>' : ''}</div>`;
+  document.getElementById('mHistStats').innerHTML = '<div class="hs-nums">'
+    + hsN(hechos.length, hechos.length === 1 ? 'Show hecho' : 'Shows hechos', proximos.length ? proximos.length + (proximos.length === 1 ? ' por delante' : ' por delante') : '')
+    + hsN(daysSince !== null ? (daysSince === 0 ? 'Hoy' : daysSince + ' d') : '—', 'Desde el último', ultimo ? e(fechaDMA(ultimo)) : 'sin shows')
+    + hsN(rot.count, 'En ' + rotacionConfig.dias_periodo + ' días', 'tope de rotación: ' + rot.max, rot.excede ? '#c2410c' : '')
+    + hsN(aus.ausencias, aus.ausencias === 1 ? 'Ausencia' : 'Ausencias', aus.penalizado ? 'penalizada' : '', aus.ausencias > 0 ? '#991b1b' : '')
+    + '</div>'
+    + (noQuedo || postuladas ? '<div class="hs-nota">No suman: ' + [noQuedo ? noQuedo + (noQuedo === 1 ? ' convocatoria en la que no quedó' : ' convocatorias en las que no quedó') : '', postuladas ? postuladas + (postuladas === 1 ? ' postulación sin elegir' : ' postulaciones sin elegir') : ''].filter(Boolean).join(' y ') + '.</div>' : '')
+    + (p.cuit ? '<div class="hs-nota">CUIT ' + e(p.cuit) + '</div>' : '');
   // 22-nov: lo cargado en el historial (a mano o con las planillas del año), cada día por separado, y desde acá se
   // carga otro show de esta persona.
   const misHist = historialDePersona(p).slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
-  const primero = eventos.map(x => x.fecha).filter(f => f && f <= hoyIso).sort()[0];
-  if (primero) document.getElementById('mHistStats').insertAdjacentHTML('beforeend', `<div><div style="font-size:15px;font-weight:700;color:#374151;padding-top:4px">${e(fechaDMA(primero))}</div><div style="font-size:11px;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px">Primer show</div></div>`);
+  const primero = hechos.map(x => x.fecha).sort()[0];
+  if (primero) document.getElementById('mHistStats').insertAdjacentHTML('beforeend', '<div class="hs-nota">Primer show: ' + e(fechaDMA(primero)) + '</div>');
   const barraHist = `<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:10px">${outBotonHTML(p, true)}<button class="btn btn-sec btn-xs" onclick="closeM('mHistorial');openHiCargar('${p.id}')" title="Un show que pasó y no está acá (queda en el historial)">+ Cargar un show</button></div>`;
   const histHTML = misHist.map(h => `
     <div class="hist-item">
@@ -23680,7 +23695,8 @@ function openHistorial(personaId) {
         <div class="hist-meta">${conv?.fecha && !cts.length ? fmtFecha(convFechasArr(conv)[0]) : ''}${conv?.area ? (conv?.fecha && !cts.length ? ' · ' : '') + ({movistar_arena:'Movistar Arena',externos:'Externos',espana:'España',ambas:'Ambas'}[conv.area]||conv.area) : ''}</div>
         <div class="hist-tags">${pp.map(post => {
           const puestoNom = (conv?.puestos||[]).find(pu => pu.id === post.puestoId)?.nombre || 'Puesto';
-          return `<span style="padding:2px 8px;border-radius:999px;font-size:10px;background:${stColors[post.estado]||'#f3f4f6'}">${e(puestoNom)}</span>${asistBadge(post.asistencia)}`;
+          const quedo = post.estado === 'rechazado' ? ' · no quedó' : !esAprobado(post) && !esConfirmado(post) ? ' · postulada, sin elegir' : '';
+          return `<span style="padding:2px 8px;border-radius:999px;font-size:10px;background:${stColors[post.estado]||'#f3f4f6'}">${e(puestoNom)}${quedo}</span>${asistBadge(post.asistencia)}`;
         }).join('')}</div>
         ${cts.length ? `<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">${cts.map(c => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#374151">
           <span style="min-width:92px">${e(fmtFecha(fechaDeContrato(c)))}</span><span style="color:#6b7280">${e(c.puesto || '')}</span>${estadoBadge(c.estado, c)}
