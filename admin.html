@@ -2586,6 +2586,11 @@ body.vidrio .sec-cab-t>span,body.vidrio .d-sub{display:none}
 body.vidrio .d-show-sub,body.vidrio .d-tarea-sub,body.vidrio .cc-tile-x,body.vidrio #dashContent .d-tile>.d-tile-n+div+div{display:none!important}
 body.vidrio .d-tareas .d-tarea{min-height:0}
 body.vidrio .d-blk>.d-tit,body.vidrio #ctContent .d-tit{margin-bottom:16px}
+/* Convocatorias, paso a paso: primero el mes */
+body.vidrio #cvCards:has(>.cv-pasos){background:none;border:0;box-shadow:none;padding:0}
+.cv-paso-t{font-size:24px;font-weight:700;letter-spacing:-.6px;color:#18181b;margin:4px 0 16px}.cv-paso-t.cv-paso-2{font-size:17px;font-weight:600;letter-spacing:-.2px;color:#52525b;margin-top:28px}
+.cv-meses{max-width:none}.cv-meses .cc-tile{flex:0 1 210px}.cv-meses .cc-ico{display:none}
+.cv-mes-nav{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0 6px}
 /* 2) Pestañas: todas iguales */
 body.vidrio .atabs,body.vidrio .cv-vistas,body.vidrio .ct-meses{display:flex;flex-wrap:wrap;gap:8px;background:none;border:0;border-radius:0;box-shadow:none;padding:0 22px;margin:0 0 14px;overflow:visible}
 body.vidrio .ct-meses.ct-meses-home{padding:0;margin:0 0 16px}
@@ -8382,7 +8387,7 @@ async function downloadCvFileById(id) { await bajarCvArchivo(id); }
 // pasaron (del más nuevo al más viejo). Las de "Ambas áreas" salen en las dos.
 const CV_AREAS = [['movistar_arena', 'Movistar Arena', 'show', 'shows'], ['externos', 'Externos', 'evento', 'eventos'], ['espana', 'España', 'evento', 'eventos'], ['fijos', 'Servicios fijos', 'convocatoria', 'convocatorias'], ['', 'Todas', 'convocatoria', 'convocatorias']];
 let cvArea = (() => { try { const a = localStorage.getItem('convArea'); return a !== null && CV_AREAS.some(x => x[0] === a) ? a : 'movistar_arena'; } catch (_) { return 'movistar_arena'; } })();
-function elegirAreaConv(a) { cvArea = a; if (a === 'fijos') cvFijo = ''; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
+function elegirAreaConv(a) { cvMes = null; cvArea = a; if (a === 'fijos') cvFijo = ''; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
 // Adentro de Servicios fijos: todos o uno (Campo de Polo, Colón Fábrica, Mafalda Inmersivo).
 let cvFijo = '';
 function elegirFijoConv(f) { cvFijo = f; renderCvList(); }
@@ -8448,7 +8453,12 @@ let cvVista = (() => { try { return localStorage.getItem('convVista') === 'disps
 let ocultarFin = (() => { try { return localStorage.getItem('ocultarFin') === '1'; } catch (_) { return false; } })();
 function finalizado(c) { const fs = convFechasArr(c).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort(); return !!fs.length && fs[fs.length - 1] < hoyLocalISO(); }
 function elegirOcultarFin(v) { ocultarFin = !!v; try { localStorage.setItem('ocultarFin', ocultarFin ? '1' : '0'); } catch (_) {} document.querySelectorAll('#cvOcultarFin, #extOcultarFin').forEach(x => { x.checked = ocultarFin; }); renderCvList(); try { renderSupExt(); } catch (_) {} }
-function elegirVistaConv(v) { cvVista = v === 'disps' ? 'disps' : 'eventos'; try { localStorage.setItem('convVista', cvVista); } catch (_) {} renderCvList(); }
+// Paso a paso (16-dic, Thomas: «separar directamente por mes, que no se expanda todo… primero seleccioná qué mes querés,
+// tipo paso a paso, que te lleve»): en Shows y eventos primero se elige el mes y recién ahí sale su lista. Con una
+// búsqueda escrita se ven todos los que coinciden, de cualquier mes.
+let cvMes = null;
+function elegirMesConv(m) { cvMes = m; renderCvList(); window.scrollTo(0, 0); }
+function elegirVistaConv(v) { cvMes = null; cvVista = v === 'disps' ? 'disps' : 'eventos'; try { localStorage.setItem('convVista', cvVista); } catch (_) {} renderCvList(); }
 function enAreaConv(c, a) { const x = normArea(c.area); if (a === 'fijos') return esFijo(x); if (esFijo(a)) return x === a; return !a || x === a || (x === 'ambas' && a !== 'espana'); }
 function mesDeConv(c) { const s = slotsDe(c)[0]; return s && s.fecha ? String(s.fecha).slice(0, 7) : ''; }
 const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -8519,6 +8529,20 @@ function renderCvList() {
     const disp = m && m >= hoyMes && !archivadas && cvArea !== 'fijos' ? `<button class="btn btn-sec btn-xs" onclick="openDispMes('${m}')" title="Un solo link de disponibilidad con todos los de ${e(nombreDeMes(m))}"><i class="ic ic-calendario"></i> Disponibilidad de ${e(MESES_LARGOS[+m.slice(5) - 1].toLowerCase())}</button>` : '';
     return `<div class="cv-mes"><span class="cv-mes-t">${m ? nombreDeMes(m) : 'Sin fecha'}</span><span class="cv-mes-n">${lista.length} ${lista.length === 1 ? uno : varios}</span>${disp}</div>` + lista.map(c => cvRowHTML(c)).join('');
   };
+  if (!q) {
+    const todosM = vienen.concat(pasaron).concat(porMes[''] ? [''] : []);
+    const nom = m => m ? nombreDeMes(m) : 'Sin fecha';
+    if (cvMes == null || !todosM.includes(cvMes)) {
+      const carp = m => carpetaHTML(porMes[m].length, nom(m), '', '', "elegirMesConv('" + m + "')");
+      cont.innerHTML = '<div class="cv-pasos"><div class="cv-paso-t">Elegí el mes</div><div class="cc-tiles cv-meses">' + vienen.map(carp).join('') + '</div>'
+        + (pasaron.length || porMes[''] ? '<div class="cv-paso-t cv-paso-2">' + (archivadas ? 'Archivadas' : 'Ya pasaron') + '</div><div class="cc-tiles cv-meses">' + pasaron.concat(porMes[''] ? [''] : []).map(carp).join('') + '</div>' : '') + '</div>';
+      return;
+    }
+    cont.innerHTML = '<div class="cv-list"><div class="cv-mes-nav"><button type="button" class="ct-mes" onclick="elegirMesConv(null)">← Meses</button>'
+      + todosM.map(m => '<button type="button" class="ct-mes' + (m === cvMes ? ' on' : '') + '" onclick="elegirMesConv(\'' + m + '\')">' + e(nom(m)) + ' <small>' + porMes[m].length + '</small></button>').join('') + '</div>'
+      + bloque(cvMes, cvMes && (archivadas || cvMes < hoyMes)) + '</div>';
+    return;
+  }
   cont.innerHTML = `<div class="cv-list">${vienen.map(m => bloque(m, false)).join('')}`
     + (vienen.length && pasaron.length ? '<div class="cv-pasaron">Ya pasaron</div>' : '') + pasaron.map(m => bloque(m, true)).join('')
     + (porMes[''] ? bloque('', false) : '') + (otroLado ? '<div class="cv-otros">' + otroLado + '</div>' : '') + '</div>';
