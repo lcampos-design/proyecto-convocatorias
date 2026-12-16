@@ -175,6 +175,14 @@ const fechaDMA = f => { const [a, m, d] = String(f).slice(0, 10).split('-'); ret
 const fechaLarga = f => { const d = new Date(String(f).slice(0, 10) + 'T12:00:00'); return isNaN(d) ? '' : DIAS[d.getDay()] + ' ' + fechaDMA(f); };
 const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5) + 1;
 const diaSemana = f => new Date(f + 'T12:00:00').getDay();
+// Los feriados nacionales (16-dic, Ana: «el 8 y 9 de febrero es carnaval y no me toma las vacaciones desde el 10»). Los puentes
+// que se decretan cada año no están todos: para ésos queda la casilla «… es feriado». Hay que sumar cada año nuevo.
+const FERIADOS = new Set(['2026-12-07', '2026-12-08', '2026-12-25',
+  '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-24', '2027-03-25', '2027-03-26', '2027-04-02', '2027-05-01', '2027-05-25', '2027-06-20', '2027-06-21', '2027-07-09', '2027-08-16', '2027-10-11', '2027-11-20', '2027-12-08', '2027-12-25',
+  '2028-01-01', '2028-02-28', '2028-02-29', '2028-03-24', '2028-04-02', '2028-04-13', '2028-04-14', '2028-05-01', '2028-05-25', '2028-06-17', '2028-06-20', '2028-07-09', '2028-08-21', '2028-10-16', '2028-11-20', '2028-12-08', '2028-12-25']);
+const sumarDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+// ¿Es el primer día hábil de su semana? Un lunes, o el día que sigue a feriados desde el lunes.
+const primerHabil = f => { const ds = diaSemana(f); if (ds === 1) return true; if (ds === 0 || ds === 6) return false; for (let i = 1; i < ds; i++) if (!FERIADOS.has(sumarDias(f, -i))) return false; return true; };
 const fechaHora = iso => { const d = new Date(iso); return isNaN(d) ? '' : dos(d.getDate()) + '/' + dos(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + dos(d.getHours()) + ':' + dos(d.getMinutes()); };
 const ESTADOS = { nueva: 'Esperando que RR. HH. la derive', jefe: 'Esperando al jefe directo', rrhh: 'Esperando a RR. HH.', aprobada: 'Aprobada', rechazada: 'No aprobada', cancelada: 'Cancelada' };
 const estadoTxt = (estado, socios) => estado === 'rrhh' && socios ? 'Esperando a los socios' : ESTADOS[estado];
@@ -307,7 +315,7 @@ function tramoHTML(n, t) {
     <div class="campo"><label for="d${n}">Desde</label><input class="in" type="date" id="d${n}" value="${esc((t && t.desde) || '')}" oninput="revisar()"></div>
     <div class="campo"><label for="h${n}">Hasta</label><input class="in" type="date" id="h${n}" value="${esc((t && t.hasta) || '')}" oninput="revisar()"></div>
     <div class="d"><b id="n${n}">—</b><span id="nd${n}">días</span></div>
-    <label class="fer oculto" id="fw${n}"><input type="checkbox" id="f${n}" onchange="revisar()"${t && t.feriado ? ' checked' : ''}> El lunes de esa semana es feriado</label>
+    <label class="fer oculto" id="fw${n}"><input type="checkbox" id="f${n}" onchange="revisar()"${t && t.feriado ? ' checked' : ''}> <span id="ft${n}">El lunes de esa semana es feriado</span></label>
     <div class="av" id="a${n}"></div></div>`;
 }
 async function nuevaSolicitud() {
@@ -370,12 +378,12 @@ function revisar() {
   [1, 2].forEach(n => { if (!$('n' + n)) return; $('n' + n).textContent = '—'; $('nd' + n).textContent = 'días'; $('a' + n).innerHTML = ''; $('fw' + n).classList.add('oculto'); });
   tr.forEach((t, i) => {
     const a = $('a' + t.n), mal = x => { a.innerHTML = `<span class="mal">${x}</span>`; errores.push('Tramo ' + t.n + ': ' + x); };
-    if (t.desde && diaSemana(t.desde) === 2) $('fw' + t.n).classList.remove('oculto');
+    if (t.desde && (diaSemana(t.desde) === 2 || diaSemana(t.desde) === 3) && !primerHabil(t.desde)) { $('fw' + t.n).classList.remove('oculto'); if ($('ft' + t.n)) $('ft' + t.n).textContent = diaSemana(t.desde) === 2 ? 'El lunes de esa semana es feriado' : 'El lunes y el martes de esa semana son feriados'; }
     if (!t.desde || !t.hasta) { if (t.desde || t.hasta || t.n === 2) mal('Completá el desde y el hasta.'); else errores.push('Completá las fechas del tramo 1.'); return; }
     if (t.hasta < t.desde) { mal('El "hasta" va después del "desde".'); return; }
     const dias = diasEntre(t.desde, t.hasta); $('n' + t.n).textContent = dias; $('nd' + t.n).textContent = dias === 1 ? 'día' : 'días'; total += dias;
     if (dias < 7) avisos.push(`Tramo ${t.n}: ${nDias(dias)} (menos de 7), sujeto a aprobación.`);
-    else if (diaSemana(t.desde) !== 1 && !(diaSemana(t.desde) === 2 && t.feriado)) { mal('Empieza un ' + DIAS[diaSemana(t.desde)] + ': tiene que empezar un lunes (o el martes, si el lunes es feriado).'); return; }
+    else if (!primerHabil(t.desde) && !((diaSemana(t.desde) === 2 || diaSemana(t.desde) === 3) && t.feriado)) { mal('Empieza un ' + DIAS[diaSemana(t.desde)] + ': tiene que empezar un lunes (o el primer día hábil de la semana, si antes hay feriados).'); return; }
     if (i === 1 && tr[0].hasta && t.desde <= tr[0].hasta) { mal('Va después del tramo 1.'); return; }
     a.innerHTML = `<span class="ok">Del ${fechaLarga(t.desde)} al ${fechaLarga(t.hasta)}</span>`;
   });

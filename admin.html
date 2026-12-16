@@ -2312,6 +2312,19 @@ body.vidrio .d-sub,body.vidrio .cc-tile-x,body.vidrio .empty,body.vidrio .fbx-po
 body.vidrio .ct-mes.on small{color:#d4d4d8}
 body.vidrio .sec [style*="#9ca3af"],body.vidrio .sec [style*="#9CA3AF"]{color:#63636b!important}
 body.vidrio .sec [style*="color:#6b7280"]{color:#4b4b52!important}
+/* El encabezado de una convocatoria no se sale del ancho: el bloque del medio se achica y los botones bajan de renglón */
+body.vidrio .det-hdr>div:not(.det-acc){flex:1 1 0;min-width:0}
+body.vidrio .det-hdr .det-acc{flex:0 1 auto;max-width:40%}
+/* Puestos de una convocatoria: un renglón limpio por puesto */
+body.vidrio .puestos-sec-title{font-size:16px;font-weight:600;text-transform:none;letter-spacing:0;color:#18181b;margin-bottom:14px}
+body.vidrio .puesto-card{padding:14px 18px;gap:20px;margin-bottom:10px}
+body.vidrio .puesto-name{font-size:15px}
+body.vidrio .puesto-dias,body.vidrio .puesto-desc{font-size:12.5px;color:#63636b;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.vidrio .puesto-cupo.pc-dias{flex:0 1 auto;max-width:46%;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;white-space:normal}
+.pc-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:#f2f2f2;font-size:12.5px;color:#3f3f46;white-space:nowrap}
+.pc-chip i{width:7px;height:7px;border-radius:50%;background:#1a7f43;flex-shrink:0}.pc-chip.falta i{background:#c2410c}
+.pc-chip b{font-weight:700;color:#18181b;font-variant-numeric:tabular-nums}.pc-chip em{font-style:normal;color:#9a3412;font-weight:500}.pc-chip em+em{color:#63636b}
+body.vidrio .pu-del{color:#71717a}body.vidrio .pu-del:hover{color:#b91c1c;border-color:#fca5a5;background:#fef2f2}
 /* La barra: blanca y lisa, con el logo original */
 body.vidrio .app-hdr{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:1px solid #dcdcdc;box-shadow:none}
 body.vidrio .brand-name{font-weight:700}
@@ -12702,14 +12715,15 @@ function puestoCardHTML(p, c) {
   // «Por fecha», una línea por día: confirmados sobre el cupo, los que faltan y los que todavía no confirmaron.
   const porFecha = totalesPorFecha(c, cPosts, [p], conPartes(c) ? parteDePuesto(c, p) : undefined).filter(r => r.pid === p.id);
   const ctaFijo = !porFecha.length && esFijo(c.area) && tgEsGrilla(c) ? cfCuentaMes(c, p.id) : null;
-  const cupoFijoHTML = ctaFijo && ctaFijo.cupo ? '<div class="puesto-cupo pc-dias" title="Los lugares de los turnos del mes que van a este puesto: confirmados sobre lugares, como en el calendario"><div class="pc-dia"><span class="pc-f">El mes</span><div class="prog-wrap"><div class="prog-fill" style="background:#34d399;width:' + Math.min(100, Math.round(ctaFijo.conf / ctaFijo.cupo * 100)) + '%"></div></div><span class="cupo-num">' + ctaFijo.conf + '/' + ctaFijo.cupo + '</span><span class="cupo-label" style="color:' + (ctaFijo.faltan ? '#92400e' : '#065f46') + '">' + (ctaFijo.faltan ? 'faltan ' + ctaFijo.faltan : 'Completo') + '</span><span class="pc-pend">' + (ctaFijo.pend ? ctaFijo.pend + ' sin confirmar' : '') + '</span></div></div>' : '';
-  const cupoHTML = cupoFijoHTML ? cupoFijoHTML : porFecha.length ? '<div class="puesto-cupo pc-dias" title="Confirmados sobre el cupo de cada fecha, como en el cuadro de arriba">' + porFecha.map(r => { const pc = r.cupo > 0 ? Math.min(100, Math.round(r.conf / r.cupo * 100)) : 0;
-    return '<div class="pc-dia"><span class="pc-f">' + e(tgDia(r.fecha)) + '</span><div class="prog-wrap"><div class="prog-fill" style="background:' + (pc < 50 ? '#d1d5db' : pc < 100 ? '#34d399' : '#534AB7') + ';width:' + pc + '%"></div></div><span class="cupo-num">' + r.conf + '/' + r.cupo + '</span><span class="cupo-label" style="color:' + (r.faltan ? '#92400e' : '#065f46') + '">' + (r.faltan ? 'faltan ' + r.faltan : 'Completo') + '</span><span class="pc-pend">' + (r.pend ? r.pend + ' sin confirmar' : '') + '</span></div>'; }).join('') + '</div>' : '';
+  // Cada fecha, una etiqueta: confirmados sobre el cupo; en verde si está completa, y si no, cuántos faltan (16-dic, Thomas: «mirá el quilombo que es esto»: antes era una barra por día, con columnas vacías).
+  const pcChip = (rot, conf, cupo, faltan, pend) => '<span class="pc-chip ' + (faltan ? 'falta' : 'ok') + '" title="' + conf + ' confirmados de ' + cupo + (faltan ? ' · faltan ' + faltan : ' · completo') + (pend ? ' · ' + pend + ' sin confirmar' : '') + '"><i></i>' + e(rot) + ' <b>' + conf + '/' + cupo + '</b>' + (faltan ? '<em>faltan ' + faltan + '</em>' : '') + (pend ? '<em>' + pend + ' sin confirmar</em>' : '') + '</span>';
+  const cupoFijoHTML = ctaFijo && ctaFijo.cupo ? '<div class="puesto-cupo pc-dias">' + pcChip('El mes', ctaFijo.conf, ctaFijo.cupo, ctaFijo.faltan, ctaFijo.pend) + '</div>' : '';
+  const cupoHTML = cupoFijoHTML ? cupoFijoHTML : porFecha.length ? '<div class="puesto-cupo pc-dias">' + porFecha.map(r => pcChip(tgDia(r.fecha), r.conf, r.cupo, r.faltan, r.pend)).join('') + '</div>' : '';
   return `<div class="puesto-card">
     <div class="puesto-info">
       <div class="puesto-name">${eN(p.nombre)}${p.oculto ? ' <span class="a-badge" style="background:#f4f4f5;color:#52525b" title="No aparece en la página para anotarse, aunque el evento esté publicado. Se cambia con Editar.">No se publica</span>' : ''}${p.area ? ` <span class="a-badge ${areaClase(p.area)}">${areaLargo(p.area)}</span>` : ''}${alConfirmarDe(c, p.id) ? ' <span class="a-badge" style="background:#eef2ff;color:#3730a3" title="Un solo contrato por todo el período: sale solo cuando la persona toca ✓ CONFIRMO">Contrato al confirmar</span>' : ''}${esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? ` <span class="a-badge" style="background:#f4f4f5;color:#3f3f46" title="Un solo contrato por el total, con el primer presente">${e(montoTexto(p.remuneracion))} por el período</span>` : ''}</div>
-      ${conPartes(c) ? '<div class="puesto-dias">' + e(diasTexto(fechasDePuesto(c, p))) + (p.horario ? ' · ' + e(p.horario) : '') + '</div>' : ''}
-      ${p.desc ? `<div class="puesto-desc">${e(p.desc)}</div>` : ''}
+      ${conPartes(c) ? '<div class="puesto-dias" title="' + e(diasTexto(fechasDePuesto(c, p)) + (p.horario ? ' · ' + p.horario : '')) + '">' + e(diasTexto(fechasDePuesto(c, p))) + (p.horario ? ' · ' + e(p.horario) : '') + '</div>' : ''}
+      ${p.desc ? `<div class="puesto-desc" title="${e(p.desc)}">${e(p.desc)}</div>` : ''}
     </div>
     ${cupoHTML || `<div class="puesto-cupo" title="${pct}% ocupado">
       <div class="prog-wrap"><div class="prog-fill" style="background:${progColor};width:${pct}%"></div></div>
@@ -12720,7 +12734,7 @@ function puestoCardHTML(p, c) {
       ${(p.backups || nBk) ? `<span class="bk-chip" title="Back-ups: gente de más a la que se le manda por si alguien no contesta o dice que no. No ocupan el cupo.">Back-ups ${nBk}${p.backups ? ' de ' + p.backups : ''}</span>` : ''}
       <button class="btn btn-primary btn-sm" onclick="openGestionar('${p.id}')">Gestionar (${cPosts.length})</button>
       <button class="btn btn-sec btn-xs" onclick="openEditPuesto('${p.id}')" title="Editar"><i class="ic ic-lapiz"></i></button>
-      <button class="btn btn-danger btn-xs" onclick="delPuesto('${p.id}')" title="Eliminar">✕</button>
+      <button class="btn btn-sec btn-xs pu-del" onclick="delPuesto('${p.id}')" title="Eliminar">✕</button>
     </div>
   </div>`;
 }
