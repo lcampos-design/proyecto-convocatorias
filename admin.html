@@ -2371,6 +2371,7 @@ button.cu-chip{cursor:pointer;color:#52525b;border:1px dashed #c4c4c8}button.cu-
 .ev-ic{flex:0 0 auto;width:28px;height:28px;display:inline-grid;place-items:center;color:#282828}
 .ev-ic .ic{width:24px;height:24px}
 .det-title .ev-ic{margin-right:8px;vertical-align:middle}.det-title .ev-ic .ic{width:18px;height:18px}
+.lg-card{scroll-margin-top:84px}
 .lg-numc.lg-toca{cursor:pointer}.lg-numc.lg-toca:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
 .lg-pt{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
 .lg-ct-todos{float:right;margin-top:-34px}
@@ -23977,6 +23978,11 @@ function lgIr(vista, area, id) {
   try { window.scrollTo(0, 0); } catch (_) {}
 }
 // Todos los contratos de la persona, en una ventana (16-dic, Thomas: «que sea un acceso directo a todos sus contratos»): del más nuevo al más viejo, cada uno con su Ver.
+// Ir a una tarjeta del legajo (desde los números de arriba). Con «todos», primero abre la lista entera de shows.
+function lgIrA(slug, todos) {
+  if (todos && !lgShowsTodos && lgId) { lgShowsTodos = true; const p = personaPorId(lgId); if (p) lgPintarLegajo(p); }
+  const el = document.getElementById('lg-c-' + slug); if (el) el.scrollIntoView({ block: 'start' });
+}
 function lgVerContratos(id) {
   const p = personaPorId(id); if (!p) return;
   const d = lgDatos(p), montos = lgMontos.id === p.id ? lgMontos.m : null;
@@ -24084,8 +24090,8 @@ function lgPintarLegajo(p) {
   if (!montos && d.cts.length) lgCargarMontos(p, d.cts); else if (!d.cts.length) lgMontos = { id: p.id, m: new Map(), falla: false };
   const total = d.cts.reduce((t, c) => t + monto(c), 0), plata = n => n > 0 ? '$' + montoFormateado(Math.round(n * 100) / 100) : '—';
   const ini = nombrePropio(p.nombre || '').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '·';
-  const card = (titulo, sub, cuerpo, ancho, extra) => '<div class="lg-card lg-c' + ancho + '"><div class="lg-card-cab"><h3>' + e(titulo) + '</h3>' + (sub ? '<span class="lg-sub">' + e(sub) + '</span>' : '') + (extra || '') + '</div>' + cuerpo + '</div>';
-  const num = (v, t, x, ir) => '<div class="lg-numc' + (ir ? ' lg-toca" role="button" tabindex="0" onclick="' + ir + '" title="Ver todos sus contratos' : '') + '"><span>' + e(t) + (ir ? ' ›' : '') + '</span><b>' + v + '</b><small>' + e(x || '') + '</small></div>';
+  const card = (titulo, sub, cuerpo, ancho, extra) => '<div class="lg-card lg-c' + ancho + '" id="lg-c-' + quitarTildesIc(titulo).replace(/[^a-z0-9]+/g, '-') + '"><div class="lg-card-cab"><h3>' + e(titulo) + '</h3>' + (sub ? '<span class="lg-sub">' + e(sub) + '</span>' : '') + (extra || '') + '</div>' + cuerpo + '</div>';
+  const num = (v, t, x, ir, tit) => '<div class="lg-numc' + (ir ? ' lg-toca" role="button" tabindex="0" onclick="' + ir + '" onkeydown="if(event.key===\'Enter\'){' + ir + '}" title="' + e(tit || '') : '') + '"><span>' + e(t) + (ir ? ' ›' : '') + '</span><b>' + v + '</b><small>' + e(x || '') + '</small></div>';
   const meses12 = lgMeses12(), antig = d.primero ? Math.max(1, Math.round((Date.parse(hoyLocalISO()) - Date.parse(d.primero)) / (30.4 * 864e5))) : 0;
 
   // Arriba: quién es y sus números.
@@ -24094,12 +24100,12 @@ function lgPintarLegajo(p) {
     + '<div class="lg-cab-x">' + e([d.puestos.length ? d.puestos[0][0] : (posicionesDe(p)[0] || ''), p.localidad ? nombrePropio(p.localidad, true) : '', d.primero ? 'Desde ' + LG_MES3[+d.primero.slice(5, 7) - 1] + ' ' + d.primero.slice(0, 4) + (antig >= 2 ? ' (' + antig + ' meses)' : '') : ''].filter(Boolean).join(' · ') || 'Todavía sin shows') + '</div>'
     + '<div class="lg-cab-chips"><span class="a-badge ' + a[2] + '">' + e(a[1]) + '</span>' + lgPerfilHTML(d) + '</div></div>'
     + '<div class="lg-cab-acc"><button class="btn btn-sec btn-sm" onclick="nomAbrirFicha(\'' + p.id + '\')">Ver datos y CV</button><button class="btn btn-sec btn-sm" onclick="openFeedback(\'' + p.id + '\',null)">+ Feedback</button><button class="btn btn-sec btn-sm" onclick="openEditPerson(\'' + p.id + '\')">Editar</button></div></div>'
-    + '<div class="lg-nums">' + num(d.n.toLocaleString('es-AR'), d.n === 1 ? 'Show' : 'Shows', lgPl(d.eventos, 'evento distinto', 'eventos distintos'))
-    + num(d.r90 ? lgN1(d.r90 / 3) : '0', 'Shows por mes', 'en los últimos 3 meses')
-    + num(d.prom != null ? lgN1(d.prom) : '—', 'Feedback', d.prom != null ? 'de 5 · ' + lgPl(d.evalsOrd.length, 'evaluación', 'evaluaciones') : (d.evals ? lgPl(d.evals, 'evaluación', 'evaluaciones') + ' sin puntaje' : 'sin evaluar'))
-    + num(d.n + d.aus ? Math.round(d.asist * 100) + '%' : '—', 'Asistencia', d.aus ? lgPl(d.aus, 'ausencia', 'ausencias') : (d.n ? 'sin ausencias' : ''))
-    + num(d.cts.length ? d.firm + ' de ' + d.cts.length : '—', 'Contratos', d.cts.length ? (d.pend ? d.pend + ' sin firmar' : 'todos firmados') : 'sin contratos', d.cts.length ? "lgVerContratos('" + p.id + "')" : '')
-    + num(montos ? plata(total) : (d.cts.length ? '…' : '—'), 'Por contratos', montos && total && d.cts.length ? plata(Math.round(total / d.cts.length)) + ' por jornada' : '') + '</div></div>';
+    + '<div class="lg-nums">' + num(d.n.toLocaleString('es-AR'), d.n === 1 ? 'Show' : 'Shows', lgPl(d.eventos, 'evento distinto', 'eventos distintos'), d.n ? "lgIrA('shows', true)" : '', 'Ver todos sus shows')
+    + num(d.r90 ? lgN1(d.r90 / 3) : '0', 'Shows por mes', 'en los últimos 3 meses', d.n ? "lgIrA('shows-por-mes')" : '', 'Ver el gráfico por mes')
+    + num(d.prom != null ? lgN1(d.prom) : '—', 'Feedback', d.prom != null ? 'de 5 · ' + lgPl(d.evalsOrd.length, 'evaluación', 'evaluaciones') : (d.evals ? lgPl(d.evals, 'evaluación', 'evaluaciones') + ' sin puntaje' : 'sin evaluar'), d.fbs.length ? "openFbHistory('" + p.id + "')" : "openFeedback('" + p.id + "',null)", d.fbs.length ? 'Ver todo su feedback' : 'Cargarle un feedback')
+    + num(d.n + d.aus ? Math.round(d.asist * 100) + '%' : '—', 'Asistencia', d.aus ? lgPl(d.aus, 'ausencia', 'ausencias') : (d.n ? 'sin ausencias' : ''), d.n + d.aus ? "lgIrA('shows', true)" : '', 'Ver sus shows, uno por uno')
+    + num(d.cts.length ? d.firm + ' de ' + d.cts.length : '—', 'Contratos', d.cts.length ? (d.pend ? d.pend + ' sin firmar' : 'todos firmados') : 'sin contratos', d.cts.length ? "lgVerContratos('" + p.id + "')" : '', 'Ver todos sus contratos')
+    + num(montos ? plata(total) : (d.cts.length ? '…' : '—'), 'Por contratos', montos && total && d.cts.length ? plata(Math.round(total / d.cts.length)) + ' por jornada' : '', d.cts.length ? "lgIrA('liquidacion')" : '', 'Ver la liquidación mes por mes') + '</div></div>';
 
   // La actividad: shows por mes, último año.
   const en12 = meses12.reduce((t, k) => t + (d.porMes.get(k) || 0), 0);
