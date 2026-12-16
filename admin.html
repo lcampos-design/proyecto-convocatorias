@@ -24417,8 +24417,23 @@ let hiSupAbierto = '';
 // Lo que trae un feedback, en partes: el evento y el puesto, los puntajes, fortalezas, a mejorar y el resto del texto.
 function fbPartes(f) {
   let t = String(f.comentario || '').replace(/\s+/g, ' ').trim();
-  const out = { evento: '', puesto: '', crit: [], fortalezas: '', mejorar: '', resto: '' };
-  const m = t.match(/^([^:]{3,160}?):\s*((?:[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]*?\s\d(?:[.,]\d+)?\s*(?:·\s*)?)+)(?:\(de 5\))?\.?\s*/);
+  const out = { evento: '', puesto: '', crit: [], fortalezas: '', mejorar: '', resto: '', fecha: '', nota: '', puntajes: [], fuente: '' };
+  // Los importados de la planilla de RR. HH. (16-dic, Thomas, por uno de Lali: «no se entiende nada»). Vienen así:
+  // «Acomodador/a: [Lali · 2026-09-26 · 201 pasillo / reacomodó sivori] Puntajes originales O:R, sin rótulos: 5 / 5 / 5 / 5.
+  // Fuente: https://…». Se separa cada cosa: la posición, el show, su fecha, la nota, los puntajes y el link.
+  const imp = t.match(/^([^:\[\]]{2,60}):\s*\[([^\]]*)\]\s*(.*)$/);
+  if (imp) {
+    const dentro = imp[2].split(' · ').map(s => s.trim()).filter(Boolean), iF = dentro.findIndex(s => /^\d{4}-\d{2}-\d{2}$/.test(s));
+    out.puesto = imp[1].trim().replace(/\/a$/i, '');
+    if (iF >= 0) out.fecha = dentro.splice(iF, 1)[0];
+    out.evento = dentro.shift() || ''; out.nota = dentro.join(' · ');
+    t = imp[3].trim();
+  }
+  const fu = t.match(/Fuente:\s*(https:\/\/[^\s"'<>]+)/i);
+  if (fu) { out.fuente = fu[1].replace(/[.,;]+$/, ''); t = t.replace(fu[0], '').trim(); }
+  const pu = t.match(/Puntajes originales.{0,60}?:\s*((?:\d(?:[.,]\d+)?\s*\/\s*)*\d(?:[.,]\d+)?)\.?/i);
+  if (pu) { out.puntajes = pu[1].split('/').map(s => s.trim()); t = t.replace(pu[0], '').trim(); }
+  const m = imp ? null : t.match(/^([^:]{3,160}?):\s*((?:[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]*?\s\d(?:[.,]\d+)?\s*(?:·\s*)?)+)(?:\(de 5\))?\.?\s*/);
   if (m) {
     const pre = m[1].split(' · ').map(s => s.trim()).filter(Boolean);
     out.evento = pre[0] || ''; out.puesto = pre.length > 1 ? pre[pre.length - 1] : '';
@@ -24443,9 +24458,11 @@ function fbCuerpoHTML(f, conv, sinCargo) {
     + (crit.length ? '<div class="fbx-crit">' + crit.map(([n, v]) => '<span>' + e(n) + ' <b>' + e(v) + '</b></span>').join('') + '</div>' : '')
     + (p.fortalezas ? '<div class="fbx-l"><span>Fortalezas</span>' + e(p.fortalezas) + '</div>' : '')
     + (p.mejorar ? '<div class="fbx-l"><span>A mejorar</span>' + e(p.mejorar) + '</div>' : '')
+    + (p.puntajes.length ? '<div class="fbx-crit"><span>Puntajes de la planilla <b>' + e(p.puntajes.join(' · ')) + '</b></span></div>' : '')
+    + (p.nota ? '<div class="fbx-l"><span>Nota</span>' + e(p.nota) + '</div>' : '')
     + (p.resto ? '<div class="fbx-c">' + e(p.resto) + '</div>' : '')
     + (f.tener_en_cuenta ? '<div class="fbx-l aviso"><span>A tener en cuenta</span>' + e(f.tener_en_cuenta) + '</div>' : '')
-    + (sinCargo ? '' : '<div class="fbx-por">Cargó ' + e(fbCargoTxt(f)) + '</div>');
+    + (sinCargo && !p.fuente ? '' : '<div class="fbx-por">' + (sinCargo ? '' : 'Cargó ' + e(fbCargoTxt(f))) + (p.fuente ? (sinCargo ? '' : ' · ') + '<a href="' + e(p.fuente) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">Ver en la planilla</a>' : '') + '</div>');
 }
 // Quién cargó cada feedback (7-dic, Mercedes: «que figure también quién lo carga, por si no son objetivos»): el nombre
 // que dejó la app (el supervisor del día, con su cuenta) o el panel; si no lo hay, el usuario que lo guardó.
@@ -25471,7 +25488,8 @@ function openFbHistory(personaId) {
 // lleva su nombre en vez del color, y no cuenta para el semáforo.
 function fbItemHTML(f) {
   const conv = f.conv_id ? convs.find(c => c.id === f.conv_id) : null;
-  const cuando = f.fecha ? 'Show del ' + fechaDMA(String(f.fecha).slice(0, 10)) : f.created_at ? 'Cargado el ' + new Date(f.created_at).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const fImp = f.fecha ? '' : fbPartes(f).fecha;
+  const cuando = f.fecha || fImp ? 'Show del ' + fechaDMA(String(f.fecha || fImp).slice(0, 10)) : f.created_at ? 'Cargado el ' + new Date(f.created_at).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   return `<div class="fb-item fbx-item"><div class="fbx-item-cab">${fbResultadoHTML(f)}<span class="fbx-cuando">${e(cuando)}</span></div>${fbCuerpoHTML(f, conv)}</div>`;
 }
 // El feedback en la ficha ("Ver datos"): el semáforo, el promedio y los tres
