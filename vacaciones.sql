@@ -343,8 +343,8 @@ begin
     if v_desde is null or v_hasta is null or v_hasta < v_desde then return jsonb_build_object('ok', false, 'error', 'Revisá las fechas: el "hasta" va después del "desde".'); end if;
     -- Los tramos de menos de 7 días se pueden pedir (25-nov: acuerdos internos), sujetos a aprobación; el lunes se exige
     -- sólo en los de 7 días o más.
-    if v_hasta - v_desde + 1 >= 7 and extract(isodow from v_desde) <> 1 and not (extract(isodow from v_desde) = 2 and coalesce((t ->> 'feriado')::boolean, false)) then
-      return jsonb_build_object('ok', false, 'error', 'Cada tramo empieza un lunes (o el martes, si el lunes es feriado).'); end if;
+    if v_hasta - v_desde + 1 >= 7 and extract(isodow from v_desde) <> 1 and not (extract(isodow from v_desde) in (2, 3) and coalesce((t ->> 'feriado')::boolean, false)) then
+      return jsonb_build_object('ok', false, 'error', 'Cada tramo empieza un lunes (o el primer día hábil de la semana, si antes hay feriados).'); end if;
     if v_ant is not null and v_desde <= v_ant then return jsonb_build_object('ok', false, 'error', 'Los tramos no se pueden superponer: el segundo va después del primero.'); end if;
     v_ant := v_hasta; v_total := v_total + (v_hasta - v_desde + 1);
     v_tramos := v_tramos || jsonb_build_object('desde', v_desde, 'hasta', v_hasta, 'dias', v_hasta - v_desde + 1, 'feriado', coalesce((t ->> 'feriado')::boolean, false));
