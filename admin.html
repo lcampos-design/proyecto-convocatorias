@@ -2371,6 +2371,9 @@ button.cu-chip{cursor:pointer;color:#52525b;border:1px dashed #c4c4c8}button.cu-
 .ev-ic{flex:0 0 auto;width:28px;height:28px;display:inline-grid;place-items:center;color:#282828}
 .ev-ic .ic{width:24px;height:24px}
 .det-title .ev-ic{margin-right:8px;vertical-align:middle}.det-title .ev-ic .ic{width:18px;height:18px}
+.lg-numc.lg-toca{cursor:pointer}.lg-numc.lg-toca:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
+.lg-pt{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
+.lg-ct-todos{float:right;margin-top:-34px}
 /* La barra: blanca y lisa, con el logo original */
 body.vidrio .app-hdr{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:1px solid #dcdcdc;box-shadow:none}
 body.vidrio .brand-name{font-weight:700}
@@ -23973,6 +23976,26 @@ function lgIr(vista, area, id) {
   if (sec && !sec.classList.contains('active')) goSec('legajos'); else renderLegajos();
   try { window.scrollTo(0, 0); } catch (_) {}
 }
+// Todos los contratos de la persona, en una ventana (16-dic, Thomas: «que sea un acceso directo a todos sus contratos»): del más nuevo al más viejo, cada uno con su Ver.
+function lgVerContratos(id) {
+  const p = personaPorId(id); if (!p) return;
+  const d = lgDatos(p), montos = lgMontos.id === p.id ? lgMontos.m : null;
+  let m = document.getElementById('mLgContratos');
+  if (!m) {
+    m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mLgContratos'; m.style.display = 'none';
+    m.addEventListener('click', ev => { if (ev.target === m) closeM('mLgContratos'); });
+    m.innerHTML = '<div class="modal" style="max-width:820px"><div class="modal-title"><span id="lgCtTit"></span><button class="mclose" onclick="closeM(\'mLgContratos\')">✕</button></div><div id="lgCtBody" style="max-height:62vh;overflow:auto"></div><div class="ma"><button class="btn btn-sec" onclick="closeM(\'mLgContratos\')">Cerrar</button></div></div>';
+    document.body.appendChild(m);
+  }
+  const convNom = c => { const cv = convs.find(x => x.id === c.conv_id); return cv ? String(cv.nombre || '').split(' — ')[0] : 'Evento sin convocatoria en el panel'; };
+  const l = d.cts.slice().sort((x, y) => fechaDeContrato(y).localeCompare(fechaDeContrato(x)));
+  document.getElementById('lgCtTit').textContent = 'Contratos de ' + nombrePropio(p.nombre || '') + ' · ' + d.firm + ' de ' + l.length + ' firmados';
+  document.getElementById('lgCtBody').innerHTML = l.length ? '<table class="lg-tabla lg-lisa" style="width:100%"><thead><tr><th>Fecha</th><th>Show o evento</th><th>Posición</th><th>Estado</th><th class="lg-num">Monto</th><th></th></tr></thead><tbody>'
+    + l.map(c => { const f = c.estado === 'firmado', mo = montos && montos.get(c.id);
+      return '<tr><td style="white-space:nowrap">' + lgFecha(fechaDeContrato(c)) + '</td><td>' + e(convNom(c)) + '</td><td>' + e(lgPuesto(c.puesto) || '') + '</td><td style="white-space:nowrap"><i class="lg-pt" style="background:' + (f ? 'var(--r-ink)' : '#d97706') + '"></i>' + (f ? 'Firmado' : 'Sin firmar') + '</td><td class="lg-num">' + (mo > 0 ? '$' + montoFormateado(Math.round(mo * 100) / 100) : '—') + '</td><td class="lg-num"><button class="btn btn-sec btn-xs" onclick="verContratoTrace(\'' + c.id + '\')">Ver</button></td></tr>'; }).join('') + '</tbody></table>'
+    : '<div class="empty">No tiene contratos.</div>';
+  showM('mLgContratos');
+}
 function lgAbrir(id) { const p = personaPorId(id); if (!p) return; const a = normArea(p.area); lgIr('legajo', lgVista === 'lista' && lgArea ? lgArea : (LG_AREAS.some(x => x[0] === a) ? a : 'movistar_arena'), id); }
 function lgVer(f) { lgFiltro = f; lgTope = 100; lgPintarLista(); }
 function lgFiltrarPerfil(k) { const s = document.getElementById('lgFPerfil'); s.value = s.value === k ? '' : k; lgTope = 100; lgPintarLista(); }
@@ -24062,7 +24085,7 @@ function lgPintarLegajo(p) {
   const total = d.cts.reduce((t, c) => t + monto(c), 0), plata = n => n > 0 ? '$' + montoFormateado(Math.round(n * 100) / 100) : '—';
   const ini = nombrePropio(p.nombre || '').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '·';
   const card = (titulo, sub, cuerpo, ancho, extra) => '<div class="lg-card lg-c' + ancho + '"><div class="lg-card-cab"><h3>' + e(titulo) + '</h3>' + (sub ? '<span class="lg-sub">' + e(sub) + '</span>' : '') + (extra || '') + '</div>' + cuerpo + '</div>';
-  const num = (v, t, x) => '<div class="lg-numc"><span>' + e(t) + '</span><b>' + v + '</b><small>' + e(x || '') + '</small></div>';
+  const num = (v, t, x, ir) => '<div class="lg-numc' + (ir ? ' lg-toca" role="button" tabindex="0" onclick="' + ir + '" title="Ver todos sus contratos' : '') + '"><span>' + e(t) + (ir ? ' ›' : '') + '</span><b>' + v + '</b><small>' + e(x || '') + '</small></div>';
   const meses12 = lgMeses12(), antig = d.primero ? Math.max(1, Math.round((Date.parse(hoyLocalISO()) - Date.parse(d.primero)) / (30.4 * 864e5))) : 0;
 
   // Arriba: quién es y sus números.
@@ -24075,7 +24098,7 @@ function lgPintarLegajo(p) {
     + num(d.r90 ? lgN1(d.r90 / 3) : '0', 'Shows por mes', 'en los últimos 3 meses')
     + num(d.prom != null ? lgN1(d.prom) : '—', 'Feedback', d.prom != null ? 'de 5 · ' + lgPl(d.evalsOrd.length, 'evaluación', 'evaluaciones') : (d.evals ? lgPl(d.evals, 'evaluación', 'evaluaciones') + ' sin puntaje' : 'sin evaluar'))
     + num(d.n + d.aus ? Math.round(d.asist * 100) + '%' : '—', 'Asistencia', d.aus ? lgPl(d.aus, 'ausencia', 'ausencias') : (d.n ? 'sin ausencias' : ''))
-    + num(d.cts.length ? d.firm + ' de ' + d.cts.length : '—', 'Contratos', d.cts.length ? (d.pend ? d.pend + ' sin firmar' : 'todos firmados') : 'sin contratos')
+    + num(d.cts.length ? d.firm + ' de ' + d.cts.length : '—', 'Contratos', d.cts.length ? (d.pend ? d.pend + ' sin firmar' : 'todos firmados') : 'sin contratos', d.cts.length ? "lgVerContratos('" + p.id + "')" : '')
     + num(montos ? plata(total) : (d.cts.length ? '…' : '—'), 'Por contratos', montos && total && d.cts.length ? plata(Math.round(total / d.cts.length)) + ' por jornada' : '') + '</div></div>';
 
   // La actividad: shows por mes, último año.
@@ -24118,7 +24141,7 @@ function lgPintarLegajo(p) {
   const pend = d.cts.filter(c => c.estado !== 'firmado').sort((x, y) => fechaDeContrato(y).localeCompare(fechaDeContrato(x)));
   const convNom = c => { const cv = convs.find(x => x.id === c.conv_id); return cv ? cv.nombre : 'Evento sin convocatoria en el panel'; };
   const ctC = card('Contratos', d.cts.length ? lgPl(d.cts.length, 'contrato', 'contratos') : '', d.cts.length
-    ? '<div class="lg-prop"><i style="flex:' + d.firm + '" class="ok" title="' + d.firm + ' firmados"></i>' + (d.pend ? '<i style="flex:' + d.pend + '" class="pend" title="' + d.pend + ' sin firmar"></i>' : '') + '</div>'
+    ? '<button class="btn btn-sec btn-xs lg-ct-todos" onclick="lgVerContratos(\'' + p.id + '\')">Ver todos</button><div class="lg-prop"><i style="flex:' + d.firm + '" class="ok" title="' + d.firm + ' firmados"></i>' + (d.pend ? '<i style="flex:' + d.pend + '" class="pend" title="' + d.pend + ' sin firmar"></i>' : '') + '</div>'
       + '<div class="lg-ley" style="margin-top:8px"><span><i style="background:var(--r-ink)"></i>' + lgPl(d.firm, 'firmado', 'firmados') + ' (' + Math.round(d.firm / d.cts.length * 100) + '%)</span>' + (d.pend ? '<span><i style="background:#d97706"></i>' + d.pend + ' sin firmar</span>' : '') + '</div>'
       + (pend.length ? '<div class="lg-sub lg-st">Sin firmar</div><table class="lg-tabla lg-lisa lg-fija"><tbody>' + pend.slice(0, 6).map(c => '<tr><td style="white-space:nowrap;width:76px">' + lgFecha(fechaDeContrato(c)) + '</td><td><div class="lg-una" title="' + e(convNom(c)) + '">' + e(convNom(c)) + '</div><div class="lg-sub lg-una">' + e(lgPuesto(c.puesto) || '') + '</div></td><td class="lg-num" style="width:60px"><button class="btn btn-sec btn-xs" onclick="verContratoTrace(\'' + c.id + '\')">Ver</button></td></tr>').join('') + '</tbody></table>' + (pend.length > 6 ? '<div class="lg-sub">y ' + (pend.length - 6) + ' más</div>' : '')
         : '<p class="lg-porque" style="margin-top:14px">No tiene contratos pendientes de firma.</p>')
