@@ -104,7 +104,7 @@
     // la app y la gerencia: la portada, sin la caja gris de atrás (9-dic, Thomas: «se ve medio feo con ese cuadrado atrás»)
     + '.nv-portada{margin-top:10px}.nv-portada .nv-saludo{padding:4px 10px 4px 4px}'
     // 10-dic (Thomas: «ponerlo en la barra de arriba»): en la app y en la sala, en la barra, a la derecha, antes de los botones; en un celular, sólo el arbolito
-    + '.nv-barra{margin-left:auto;flex:0 0 auto}.nv-barra~.sv-acc,.nv-barra~.bar-acc{margin-left:0}body:not([data-pantalla="pShows"]) .bar>.nv-barra{display:none}'
+    + '.nv-barra{margin-left:auto;flex:0 0 auto}.nv-barra~.sv-acc,.nv-barra~.bar-acc,.nv-barra~.hdr-actions{margin-left:0}@media (max-width:1560px){.app-hdr .nv-barra .nv-txt{display:none}}'
     + '@media (max-width:820px){.nv-barra .nv-txt{display:none}.nv-barra{padding:4px 6px}}'
     // las públicas: a la derecha, en el mismo renglón que el título (9-dic, Thomas: «evitar que estén en dos renglones»);
     // en las de título alto, arriba a la derecha
@@ -142,13 +142,11 @@
   // Dónde va el saludo. Las páginas rearman partes (el ingreso del panel, por ejemplo): se vuelve a poner si falta.
   function colocar() {
     document.querySelectorAll('.login-card').forEach(function (c) { if (!c.querySelector('.nv-saludo')) c.appendChild(envuelto('nv-ingreso')); });
-    var dash = document.querySelector('#sec-dashboard>.sec-cab');
-    if (dash && !dash.querySelector('.nv-saludo')) dash.appendChild(saludo());
-    ['#screenHome .app-bar-inner', 'header.bar'].forEach(function (s) {
-      var a = document.querySelector(s);
-      if (!a || a.querySelector('.nv-barra')) return;
+    // 17-dic (Thomas: «esto siempre que vaya en las barras de arriba»): en la barra de cada pantalla (el panel, las apps y la sala), no junto al título.
+    document.querySelectorAll('.screen:not(#screenLogin) .app-bar-inner, header.bar, header.app-hdr').forEach(function (a) {
+      if (a.querySelector('.nv-barra')) return;
       var b = saludo(); b.classList.add('nv-barra');
-      a.insertBefore(b, a.querySelector('.sv-acc,.bar-acc'));
+      a.insertBefore(b, a.querySelector('.sv-acc,.bar-acc,.hdr-actions'));
     });
     // El contrato de LEG va sin la marca de SBS: sin el saludo.
     var leg = !!document.querySelector('.page-logo.leg');
