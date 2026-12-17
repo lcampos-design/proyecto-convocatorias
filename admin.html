@@ -21407,14 +21407,16 @@ async function vacPdf(id) {
   const { data } = await sb.from('vacaciones').select('nombre,pdf,transaccion_id,hash_contenido').eq('id', id).maybeSingle();
   if (!data) { toast('No está esa solicitud'); return; }
   let b64 = data.pdf, nombre = 'Solicitud de vacaciones - ' + data.nombre + '.pdf';
-  if (!b64) {
+  // 16-dic (Mercedes): los PDF guardados antes cortaban el comentario a tres renglones; si la solicitud tiene comentarios, se arma de nuevo con el texto entero.
+  const conNota = !!v && window.VacPdf && ['jefe', 'rrhh'].some(k => ((v.firmas || {})[k] || {}).nota);
+  if (!b64 || conNota) {
     if (!v || !window.VacPdf) { toast('No se pudo armar el PDF. Recargá la página y probá de nuevo.'); return; }
     toast('Armando el PDF…');
     const ev = await sb.from('vacaciones_eventos').select('tipo,quien,detalle,ip,user_agent,fecha').eq('vacacion_id', id).order('fecha').order('id');
     const d = { id, nombre: v.nombre, email: v.email, area: v.area, datos: v.datos || {}, firmas: v.firmas || {}, estado: v.estado, creada: v.created_at,
       con_jefe: !!v.aprueba_jefe, socios: !!v.aprueban_socios, servicio: vacEsServicio(v.area), transaccion_id: data.transaccion_id, hash: data.hash_contenido, eventos: ev.data || [] };
     try { b64 = (await VacPdf.armar(d)).base64; } catch (_) { toast('No se pudo armar el PDF. Probá de nuevo.'); return; }
-    const hoy = new Date(); nombre = 'Solicitud de vacaciones - ' + data.nombre + ' (hasta el ' + hoy.getDate() + '-' + (hoy.getMonth() + 1) + ').pdf';
+    if (!data.pdf) { const hoy = new Date(); nombre = 'Solicitud de vacaciones - ' + data.nombre + ' (hasta el ' + hoy.getDate() + '-' + (hoy.getMonth() + 1) + ').pdf'; }
   }
   const a = document.createElement('a'); a.href = 'data:application/pdf;base64,' + b64; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
 }

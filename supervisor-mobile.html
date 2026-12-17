@@ -634,6 +634,19 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
 .wrap .persona-lista{margin-top:0}
 .lista-dia-sel{width:auto;min-width:210px;max-width:100%;min-height:42px;margin:0;padding:0 16px;border:1px solid color-mix(in srgb,var(--tinta) 16%,transparent);border-radius:999px;background:var(--tarjeta);font-weight:600}
 .lista-area{border-bottom:1px solid color-mix(in srgb,var(--tinta) 10%,transparent)}
+/* Presentismo como la Nómina, segunda vuelta (16-dic): el título con sus acciones a la derecha, los días en pastillas y una sola barra
+   con todo lo que filtra (turno, área, estado con sus cuentas, buscador y chalecos o uniformes). */
+.lista-cab{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.lista-acc{display:flex;gap:8px;flex-wrap:wrap}
+.lista-acc-b{min-height:40px;padding:0 16px;border:0;border-radius:999px;background:var(--tarjeta);color:var(--tinta);font:500 13px var(--inc-fuente);cursor:pointer;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tinta) 16%,transparent)}
+.lista-barra{display:flex!important;align-items:center}
+.lista-en-barra{display:contents}
+.lista-barra .lista-sector{flex:1 1 180px}
+.lista-barra #listaBuscar{flex:2 1 220px}
+.lista-barra .lista-resumen{margin:0;gap:8px;flex:0 0 auto}
+.lista-barra .lista-resumen:empty{display:none}
+.lista-barra .lista-resumen span{min-height:42px}
+#listaDias{margin-bottom:12px}#listaDias:empty{display:none}
 /* La apertura con el logo de SBS, igual que en el panel (16-dic, Thomas: «estaría bueno que esté en la de supervisores también»). */
 /* La apertura sigue el tema (16-dic, Thomas): clara con el logo negro, oscura con el logo blanco. */
 #sbsOpen{--so-f:#141414;--so-t:#f2f2f2}#sbsOpen .so-lc{display:none}
@@ -884,16 +897,17 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
     <div class="tema-menu" role="menu" aria-label="Tema" hidden></div>
   </div>
   <div class="wrap">
-    <div class="titulo"><h1 class="sec-t plano"><span class="mano">Presentismo</span></h1><div class="titulo-s" id="listaSub"></div></div>
+    <div class="titulo lista-cab"><div><h1 class="sec-t plano"><span class="mano">Presentismo</span></h1><div class="titulo-s" id="listaSub"></div></div><div class="lista-acc" id="listaAcc"></div></div>
   <div class="lista-top">
     <div class="sv-seg sv-partes" id="listaPartes" hidden></div>
     <div class="lista-turnos" id="listaDias"></div>
-    <div class="lista-turnos" id="listaTurnos"></div>
-    <div class="lista-resumen" id="listaResumen"></div>
     <div class="lista-barra">
+    <div class="lista-en-barra" id="listaTurnos"></div>
     <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
     <select class="lista-sector" id="listaEquipo" onchange="svTmFiltro=this.value;renderLista()" hidden></select>
+    <div class="lista-en-barra" id="listaEstado"></div>
     <input type="search" class="lista-sector" id="listaBuscar" placeholder="Buscar por nombre o apellido" autocomplete="off" oninput="renderLista()" hidden>
+    <div class="lista-resumen" id="listaResumen"></div>
     </div>
     <div class="ct-pend-aviso lista-aviso lista-sin-turno" id="listaSinTurno" hidden><b>Sin turno asignado</b>: tienen una marca de este día pero no están en ningún turno de la grilla. Para ponerlos en un turno, avisá a RR. HH.: se asignan en el panel, en Turnos.</div>
     <div class="ct-pend-aviso lista-aviso" id="listaAviso" hidden>Al tocar <b>Presente</b> le sale al instante el contrato de ese día a su mail. <b>Ausente</b> (o sacarle el presente) anula el que no firmó.</div>
@@ -2607,6 +2621,7 @@ function svToggleTarde() { svSoloTarde = !svSoloTarde; renderLista(); }
 // Ausentes o Sin marcar dejan sólo a esos; otra vez (o el primero, el total), vuelven todos.
 var svMarcaFiltro = '';
 function svFiltrarMarca(m) { svMarcaFiltro = svMarcaFiltro === m ? '' : m; renderLista(); }
+function svEstadoSel(v) { if (v === 'tarde') { svMarcaFiltro = ''; svSoloTarde = true; } else { svSoloTarde = false; svMarcaFiltro = v; } renderLista(); }
 // En Externos, los feedbacks anteriores (el semáforo y los de otras fechas) sólo los ve el Corporativo; los encargados y
 // asistentes completan el del día y punto (Mercedes). El Arena, como siempre.
 // 8-dic (Mercedes: «entré desde el usuario corporativo externos y no veía los feedbacks… que accedan [el Corporativo] y
@@ -2945,9 +2960,10 @@ function renderLista() {
   // 16-dic (Thomas: «quizás meterlo como menú expansivo, porque es medio un quilombo»): con más de cinco días, los días van en un desplegable.
   if (dias.length > 5) { const hoyL = incHoyFuncion(); document.getElementById('listaDias').innerHTML = '<select class="lista-sector lista-dia-sel" aria-label="Día" onchange="elegirDia(this.value)">' + dias.map(f => '<option value="' + esc(f) + '"' + (f === listaDia ? ' selected' : '') + '>' + esc(svDiaCorto(f)) + (f === hoyL ? ' · hoy' : '') + '</option>').join('') + '</select>'; }
   else document.getElementById('listaDias').innerHTML = dias.length > 1 ? dias.map(f => `<button class="turno-chip${f === listaDia ? ' on' : ''}" onclick="elegirDia('${esc(f)}')">${esc(svDiaCorto(f))}</button>`).join('') : '';
-  document.getElementById('listaTurnos').innerHTML = delDia.length > 1 || delDia.some(s => s.nombre) || dias.length === 1
-    ? (todos || turnosDia.length > 1 ? `<button class="turno-chip${todos ? ' on' : ''}" onclick="elegirTodos()">Todos los turnos</button>` : '')
-      + delDia.map(sl => `<button class="turno-chip${!todos && sl.id === listaSlotId ? ' on' : ''}" onclick="elegirTurno('${esc(sl.id)}')">${sl.sinTurno ? 'Sin turno asignado<small>' + (n => n + (n === 1 ? ' persona' : ' personas'))(svEnLista(c, sl).length) + '</small>' : sl.nombre ? esc(sl.nombre) + (sl.horario ? '<small>' + esc(sl.horario) + '</small>' : '') : fmtFecha(sl.fecha) + (sl.horario ? ' · ' + esc(sl.horario) : '')}</button>`).join('') : '';
+  // Los turnos, en un desplegable de la barra (si hay más de uno para elegir).
+  { const ops = (todos || turnosDia.length > 1 ? '<option value="__todos"' + (todos ? ' selected' : '') + '>Todos los turnos</option>' : '')
+      + delDia.map(sl => '<option value="' + esc(sl.id) + '"' + (!todos && sl.id === listaSlotId ? ' selected' : '') + '>' + (sl.sinTurno ? 'Sin turno asignado · ' + svEnLista(c, sl).length : sl.nombre ? esc(sl.nombre) + (sl.horario ? ' · ' + esc(sl.horario) : '') : fmtFecha(sl.fecha) + (sl.horario ? ' · ' + esc(sl.horario) : '')) + '</option>').join('');
+    document.getElementById('listaTurnos').innerHTML = delDia.length > 1 || delDia.some(s => s.nombre) ? '<select class="lista-sector" aria-label="Turno" onchange="this.value === \'__todos\' ? elegirTodos() : elegirTurno(this.value)">' + ops + '</select>' : ''; }
   // En «Todos los turnos», una fila por persona y turno (quien tiene dos turnos ese día sale en los dos); cada fila
   // lleva su turno (_sl) y todo lo suyo (presente, hora, contrato, chaleco, comentarios) se lee con ese turno.
   const sl = todos ? null : svSlotDeLista(c);
@@ -2961,12 +2977,13 @@ function renderLista() {
   // Los que llegaron tarde (con presentes-hora-telefono.sql): un botón para ver sólo a ellos.
   const tardes = SV_APP_EXT && base.some(x => 'presentes_hora' in x) ? new Set(base.filter(x => marca(x) === 'presente' && svMinTarde(x, slDe(x), idDe(x)) > 0)) : null;
   if (!tardes) svSoloTarde = false;
-  document.getElementById('listaResumen').innerHTML =
-    `<span class="lr-m${svMarcaFiltro ? '' : ' on'}" role="button" onclick="svFiltrarMarca('')" title="Ver a todos">${sl && sl.nombre ? 'En el turno' : 'Convocados'} <strong>${base.length}</strong></span><span class="lr-m lr-p${svMarcaFiltro === 'presente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('presente')" title="Ver sólo los presentes">Presentes <strong>${pres}</strong></span><span class="lr-m lr-a${svMarcaFiltro === 'ausente' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('ausente')" title="Ver sólo los ausentes">Ausentes <strong>${aus}</strong></span><span class="lr-m lr-s${svMarcaFiltro === 'sin' ? ' on' : ''}" role="button" onclick="svFiltrarMarca('sin')" title="Ver sólo los que falta marcar">Sin marcar <strong>${base.length - pres - aus}</strong></span>`
-    + (tardes ? `<span class="lr-t${svSoloTarde ? ' on' : ''}" onclick="svToggleTarde()" title="Los que tienen el presente más de ${SV_TOLERANCIA} minutos después del inicio de su horario. Tocá para ver sólo a ellos">Tarde <strong>${tardes.size}</strong></span>` : '')
-    + '<i class="lr-corte"></i>' + (SV_APP_EXT ? svChResumenHTML(base) : svUniResumenHTML(base))
-    + (SV_APP_EXT && base.length ? '<span class="lr-c" onclick="svReporte()" title="Baja un archivo para Excel con todos los turnos del día: presentes, chaleco, gorra, contrato y equipo">↓ Reporte</span>' : '')
-    + (SV_APP_EXT && svComs !== null && sl && !todos ?(n => `<span class="lr-c" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">${n ? 'Comentarios <strong>' + n + '</strong>' : '+ Comentario del turno'}</span>`)(svComsDe(listaSlotId).length) : '');
+  // 16-dic (Thomas: «sigue medio desordenado; me gustó como en Nómina»): las cuentas van en un desplegable de la barra (como «Feedback» en la
+  // Nómina); arriba, al lado del título, quedan las acciones (Reporte y Comentario del turno); los chalecos o uniformes, como botón de la barra.
+  { const o = (v, txt, n) => '<option value="' + v + '"' + ((svSoloTarde ? 'tarde' : svMarcaFiltro) === v ? ' selected' : '') + '>' + txt + ' · ' + n + '</option>';
+    document.getElementById('listaEstado').innerHTML = base.length ? '<select class="lista-sector" aria-label="Estado" onchange="svEstadoSel(this.value)"><option value="">' + (sl && sl.nombre ? 'En el turno' : 'Convocados') + ' · ' + pres + ' de ' + base.length + ' presentes</option>' + o('presente', 'Presentes', pres) + o('ausente', 'Ausentes', aus) + o('sin', 'Sin marcar', base.length - pres - aus) + (tardes ? o('tarde', 'Tarde', tardes.size) : '') + '</select>' : ''; }
+  document.getElementById('listaResumen').innerHTML = SV_APP_EXT ? svChResumenHTML(base) : svUniResumenHTML(base);
+  document.getElementById('listaAcc').innerHTML = (SV_APP_EXT && base.length ? '<button type="button" class="lista-acc-b" onclick="svReporte()" title="Baja un archivo para Excel con todos los turnos del día: presentes, chaleco, gorra, contrato y equipo">↓ Reporte</button>' : '')
+    + (SV_APP_EXT && svComs !== null && sl && !todos ? (n => '<button type="button" class="lista-acc-b" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">' + (n ? 'Comentarios · ' + n : '+ Comentario del turno') + '</button>')(svComsDe(listaSlotId).length) : '');
   const sector = document.getElementById('listaSector').value;
   svTmSelect();
   // El buscador (5-dic, Mercedes: «un buscador para escribir y buscar a alguien por nombre o apellido»): sólo en Externos;

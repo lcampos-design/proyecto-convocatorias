@@ -68,7 +68,10 @@ async function armarPdf(d) {
   titulo('3. CONDICIONES');
   CONDICIONES.forEach(c => partir('· ' + c, R, 8.5, W).forEach(l => { y -= 11; txt(l, M, y, R, 8.5, gris); }));   // 8.5/11: entra un comentario largo sin pisar el pie
   // Si las firmas (con los comentarios) no entran sin pisar el pie, van en una hoja propia: pasa con una nota larga y avisos.
-  const alto = 150 + ([(d.firmas || {}).jefe, (d.firmas || {}).rrhh].some(x => x && x.nota) ? 42 : 0);   // el bloque de las firmas, con o sin comentarios
+  // 16-dic (Mercedes: «cuando descargo el PDF no se ve todo lo que escribí»): los comentarios van enteros, debajo de las firmas y a todo el ancho
+  // (antes iban dentro de la columna de cada firma, cortados a tres renglones).
+  const coms = [[(d.firmas || {}).jefe, 'Comentario del jefe directo: '], [(d.firmas || {}).rrhh, d.socios ? 'Comentario de los socios: ' : 'Comentario de RR. HH.: ']].filter(([x]) => x && x.nota).map(([x, r]) => partir(r + String(x.nota).replace(/\s+/g, ' '), R, 8.8, W));
+  const alto = 150 + coms.reduce((s, l) => s + l.length * 12 + 6, 0);   // el bloque de las firmas, con o sin comentarios
   // Aprobada: el apartado de RR. HH. (APERCIBIMIENTO) va arriba del pie, así que las firmas necesitan un renglón más.
   const aprobada = d.estado === 'aprobada', extra = aprobada ? 18 : 0;
   if (y - alto < 84 + extra) { const h = hoja('SOLICITUD', 'DE VACACIONES', 'Las firmas · ' + d.nombre); pag = h.pag; txt = h.txt; y = h.y; }
@@ -85,7 +88,6 @@ async function armarPdf(d) {
     yy -= 57; pag.drawLine({ start: { x, y: yy + 4 }, end: { x: x + col, y: yy + 4 }, thickness: .5, color: linea });
     yy -= 8; partir('Aclaración: ' + (fi ? fi.aclaracion : ''), R, 8.5, col).forEach(l => { txt(l, x, yy, R, 8.5); yy -= 11; });
     txt('Fecha: ' + (fi ? fechaHora(fi.fecha) : ''), x, yy, R, 8.5);
-    if (fi && fi.nota) { yy -= 11; partir('Comentario: ' + fi.nota, R, 8, col).slice(0, 3).forEach(l => { txt(l, x, yy, R, 8, gris); yy -= 10; }); }
   };
   await caja(0, 'EMPLEADO/A', f.empleado, false);
   // Las de quien firma por RR. HH.: las aprueban los socios (dos firmas: la persona y uno de los socios).
@@ -95,6 +97,7 @@ async function armarPdf(d) {
     await caja(1, 'JEFE DIRECTO', f.jefe || (sinJefe && f.rrhh ? Object.assign({}, f.rrhh, { nota: '' }) : null), true, sinJefe ? 'Firma RR. HH.' : 'Pendiente');
     await caja(2, 'RR. HH.', f.rrhh, true);
   }
+  { let yc = top - 142; coms.forEach(ls => { ls.forEach(l => { txt(l, M, yc, R, 8.8); yc -= 12; }); yc -= 6; }); }
   const pie = ['Firmada electrónicamente en convocatorias.show-bs.com. El informe de auditoría con la trazabilidad de cada firma está en la página siguiente.', 'ID de la solicitud: ' + (d.transaccion_id || d.id) + ' · ' + estadoTxt(d.estado, d.socios) + '.'];
   if (aprobada) partir(APERCIBIMIENTO, R, 9, W).forEach((l, i) => txt(l, M, 70 + extra - i * 11, R, 9));
   let yp = 70; pie.forEach(p => partir(p, R, 7.5, W).forEach(l => { txt(l, M, yp, R, 7.5, gris); yp -= 9.5; }));
