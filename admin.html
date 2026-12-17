@@ -16771,18 +16771,22 @@ async function liqServEnviar() {
 }
 
 // ── De la app (6-dic): los comentarios de los turnos y los elementos entregados, para mirarlos en el panel ──
-// 17-dic (despedida de Tévez en Boca: gorra, remera y chomba, azul o amarilla, con su talle): la remera y la chomba vienen
-// como texto en «otro» («Remera azul M · Chomba amarilla») y van en su columna.
-const AD_PRENDA = /^(Remera|Chomba) (azul|amarilla)(?: (S|M|L|XL|XXL|XXXL))?$/, adOtros = v => String((v && v.otro) || '').split(' · ').map(t => t.trim()).filter(Boolean);
-function adPrenda(v, n) { const m = adOtros(v).map(t => t.match(AD_PRENDA)).find(x => x && x[1] === n); return m ? { c: m[2] === 'azul' ? 'Azul' : 'Amarilla', t: m[3] || '' } : null; }
-const adPrendaTd = v => v ? v.c + (v.t ? ' · ' + v.t : '') : '';
-const adOtro = v => adOtros(v).filter(t => !AD_PRENDA.test(t)).join(' · ');
-// Cuántas se entregaron, de qué color y de qué talle: «7 remeras azules (2 S, 5 M), 3 remeras amarillas».
+// 17-dic (despedida de Tévez en Boca: gorra, remera y chomba —azul o amarilla— y campera, con su talle y si la devolvió): lo
+// que no es la gorra viene como texto en «otro» («Gorra devuelta · Remera azul M (devuelta) · Campera L») y va en su columna.
+const AD_PRENDA = /^(Remera|Chomba|Campera)(?: (azul|amarilla))?(?: (S|M|L|XL|XXL|XXXL))?( \(devuelta\))?$/, AD_GDEV = 'Gorra devuelta';
+const adOtros = v => String((v && v.otro) || '').split(' · ').map(t => t.trim()).filter(Boolean);
+function adPrenda(v, n) { const m = adOtros(v).map(t => t.match(AD_PRENDA)).find(x => x && x[1] === n); return m ? { c: m[2] === 'azul' ? 'Azul' : m[2] === 'amarilla' ? 'Amarilla' : '', t: m[3] || '', d: !!m[4] } : null; }
+const adPrendaTd = v => v ? (v.c || 'Sí') + (v.t ? ' · ' + v.t : '') : '';
+const adKit = v => ['Remera', 'Chomba', 'Campera'].some(n => adPrenda(v, n));
+const adOtro = v => adOtros(v).filter(t => t !== AD_GDEV && !AD_PRENDA.test(t)).join(' · ');
+// Lo que tiene sin devolver: «Remera azul, Campera».
+const adFalta = v => (v && v.gorra && !adOtros(v).includes(AD_GDEV) ? ['Gorra'] : []).concat(['Remera', 'Chomba', 'Campera'].map(n => { const z = adPrenda(v, n); return z && !z.d ? n + (z.c ? ' ' + z.c.toLowerCase() : '') : ''; }).filter(Boolean)).join(', ');
+// Cuántas se entregaron, de qué color y de qué talle: «7 remeras azules (2 S, 5 M), 3 camperas».
 function adPrendaTxt(vs, n) {
-  return ['Azul', 'Amarilla'].map(c => {
+  return (n === 'Campera' ? [''] : ['Azul', 'Amarilla']).map(c => {
     const l = vs.map(v => adPrenda(v, n)).filter(x => x && x.c === c); if (!l.length) return '';
     const t = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL', ''].map(s => [l.filter(x => x.t === s).length, s || 'sin talle']).filter(x => x[0]), uno = l.length === 1;
-    return ', ' + l.length + ' ' + n.toLowerCase() + (uno ? ' ' : 's ') + (c === 'Azul' ? (uno ? 'azul' : 'azules') : (uno ? 'amarilla' : 'amarillas')) + (t.length === 1 && t[0][1] === 'sin talle' ? '' : ' (' + t.map(x => x.join(' ')).join(', ') + ')');
+    return ', ' + l.length + ' ' + n.toLowerCase() + (uno ? '' : 's') + (c ? ' ' + (c === 'Azul' ? (uno ? 'azul' : 'azules') : (uno ? 'amarilla' : 'amarillas')) : '') + (t.length === 1 && t[0][1] === 'sin talle' ? '' : ' (' + t.map(x => x.join(' ')).join(', ') + ')');
   }).join('');
 }
 let appDatosVista = 'comentarios';
@@ -16820,10 +16824,10 @@ function renderAppDatos() {
   conEl.forEach(x => Object.entries(x.elementos).forEach(([k, v]) => { if (v && typeof v === 'object') filas.push({ x, k, v, ord: adSlotOrden(c, k) }); }));
   filas.sort((a, b) => a.ord.localeCompare(b.ord) || tgNombreCorto(a.x).localeCompare(tgNombreCorto(b.x), 'es'));
   if (!filas.length) { el.innerHTML = '<div class="empty">Todavía no anotaron elementos. Se anotan en la app, en Pasar lista: «+ Elementos» en cada persona con presente.</div>'; return; }
-  const nCh = filas.filter(f => f.v.chaleco).length, nGo = filas.filter(f => f.v.gorra).length, nRe = filas.filter(f => adPrenda(f.v, 'Remera') || adPrenda(f.v, 'Chomba')).length, conCh = nCh || !nRe, conOt = !nRe || filas.some(f => adOtro(f.v));
-  el.innerHTML = `<div class="liq-ayuda">Lo que se le entregó a cada uno con el presente: ${conCh ? nCh + ' chaleco' + (nCh === 1 ? '' : 's') + ', ' : ''}${nGo} gorra${nGo === 1 ? '' : 's'}${adPrendaTxt(filas.map(f => f.v), 'Remera')}${adPrendaTxt(filas.map(f => f.v), 'Chomba')}.</div>
-    <div class="tbl-wrap" style="margin:0"><table class="tg-tabla"><thead><tr><th>Día</th><th>Apellido y nombre</th><th>Puesto</th>${conCh ? '<th>Chaleco</th>' : ''}<th>Gorra</th>${nRe ? '<th>Remera</th><th>Chomba</th>' : ''}${conOt ? '<th>Otro</th>' : ''}</tr></thead><tbody>
-    ${filas.map(f => `<tr><td>${e(adSlotTexto(c, f.k))}</td><td><b>${e(tgNombreCorto(f.x))}</b></td><td>${e(((c.puestos || []).find(p => p.id === f.x.puestoId) || {}).nombre || '')}</td>${conCh ? '<td>' + (f.v.chaleco ? (f.v.chaleco === true ? 'Sí' : 'Nº ' + e(f.v.chaleco)) : '') + '</td>' : ''}<td>${f.v.gorra ? 'Sí' : ''}</td>${nRe ? '<td>' + adPrendaTd(adPrenda(f.v, 'Remera')) + '</td><td>' + adPrendaTd(adPrenda(f.v, 'Chomba')) + '</td>' : ''}${conOt ? '<td>' + e(adOtro(f.v)) + '</td>' : ''}</tr>`).join('')}
+  const nCh = filas.filter(f => f.v.chaleco).length, nGo = filas.filter(f => f.v.gorra).length, nRe = filas.filter(f => adKit(f.v)).length, nFa = filas.filter(f => adFalta(f.v)).length, conCh = nCh || !nRe, conOt = !nRe || filas.some(f => adOtro(f.v));
+  el.innerHTML = `<div class="liq-ayuda">Lo que se le entregó a cada uno con el presente: ${conCh ? nCh + ' chaleco' + (nCh === 1 ? '' : 's') + ', ' : ''}${nGo} gorra${nGo === 1 ? '' : 's'}${['Remera', 'Chomba', 'Campera'].map(n => adPrendaTxt(filas.map(f => f.v), n)).join('')}.${nRe ? (nFa ? ' Les falta devolver a ' + nFa + (nFa === 1 ? ' persona.' : ' personas.') : ' Devolvieron todo.') : ''}</div>
+    <div class="tbl-wrap" style="margin:0"><table class="tg-tabla"><thead><tr><th>Día</th><th>Apellido y nombre</th><th>Puesto</th>${conCh ? '<th>Chaleco</th>' : ''}<th>Gorra</th>${nRe ? '<th>Remera</th><th>Chomba</th><th>Campera</th><th>Falta devolver</th>' : ''}${conOt ? '<th>Otro</th>' : ''}</tr></thead><tbody>
+    ${filas.map(f => `<tr><td>${e(adSlotTexto(c, f.k))}</td><td><b>${e(tgNombreCorto(f.x))}</b></td><td>${e(((c.puestos || []).find(p => p.id === f.x.puestoId) || {}).nombre || '')}</td>${conCh ? '<td>' + (f.v.chaleco ? (f.v.chaleco === true ? 'Sí' : 'Nº ' + e(f.v.chaleco)) : '') + '</td>' : ''}<td>${f.v.gorra ? 'Sí' : ''}</td>${nRe ? ['Remera', 'Chomba', 'Campera'].map(n => '<td>' + adPrendaTd(adPrenda(f.v, n)) + '</td>').join('') + '<td>' + e(adFalta(f.v)) + '</td>' : ''}${conOt ? '<td>' + e(adOtro(f.v)) + '</td>' : ''}</tr>`).join('')}
     </tbody></table></div>
     <div class="tg-liq-acc"><button type="button" class="btn btn-sec" onclick="adExcelElementos()">Descargar Excel</button></div>`;
 }
@@ -16831,9 +16835,9 @@ async function adExcelElementos() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const l = []; posts.filter(x => x.convId === c.id).forEach(x => Object.entries(x.elementos || {}).forEach(([k, v]) => { if (v && typeof v === 'object') l.push({ x, k, v }); }));
   l.sort((a, b) => adSlotOrden(c, a.k).localeCompare(adSlotOrden(c, b.k)) || tgNombreCorto(a.x).localeCompare(tgNombreCorto(b.x), 'es'));
-  const conPr = l.some(y => adPrenda(y.v, 'Remera') || adPrenda(y.v, 'Chomba'));
-  const filas = [['Día', 'Turno', 'Apellido y nombre', 'CUIL', 'Puesto', 'Chaleco', 'Gorra'].concat(conPr ? ['Remera', 'Talle de remera', 'Chomba', 'Talle de chomba'] : [], 'Otro')];
-  l.forEach(({ x, k, v }) => { const t = tgSlot(c, k), per = personaPorId(x.personaId); filas.push([fechaDMA(t ? t.fecha : k), (t && t.nombre) || '', tgNombreCorto(x), tgCuil((per && per.cuit) || x.cuit || ''), ((c.puestos || []).find(p => p.id === x.puestoId) || {}).nombre || '', v.chaleco ? (v.chaleco === true ? 'Sí' : String(v.chaleco)) : '', v.gorra ? 'Sí' : ''].concat(...(conPr ? ['Remera', 'Chomba'].map(n => { const z = adPrenda(v, n); return z ? [z.c, z.t] : ['', '']; }) : []), adOtro(v))); });
+  const conPr = l.some(y => adKit(y.v));
+  const filas = [['Día', 'Turno', 'Apellido y nombre', 'CUIL', 'Puesto', 'Chaleco', 'Gorra'].concat(conPr ? ['Remera', 'Talle de remera', 'Chomba', 'Talle de chomba', 'Campera', 'Talle de campera', 'Falta devolver'] : [], 'Otro')];
+  l.forEach(({ x, k, v }) => { const t = tgSlot(c, k), per = personaPorId(x.personaId); filas.push([fechaDMA(t ? t.fecha : k), (t && t.nombre) || '', tgNombreCorto(x), tgCuil((per && per.cuit) || x.cuit || ''), ((c.puestos || []).find(p => p.id === x.puestoId) || {}).nombre || '', v.chaleco ? (v.chaleco === true ? 'Sí' : String(v.chaleco)) : '', v.gorra ? 'Sí' : ''].concat(...(conPr ? ['Remera', 'Chomba', 'Campera'].map(n => { const z = adPrenda(v, n); return z ? [z.c || 'Sí', z.t] : ['', '']; }).concat([[adFalta(v)]]) : []), adOtro(v))); });
   if (l.length === 0) { toast('Todavía no anotaron elementos'); return; }
   await descargarLibro('elementos-' + String(c.nombre || 'evento').split(' — ')[0].normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.xlsx', [{ nombre: 'Elementos', filas }]);
 }
