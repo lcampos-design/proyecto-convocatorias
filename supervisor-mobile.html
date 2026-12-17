@@ -1077,7 +1077,7 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
       <div id="incLista"></div>
     </div>
   </div>
-  <div class="sv-pie"><button class="sv-cargar" onclick="incAbrirDonde()">+ Cargar incidencia</button></div>
+  <div class="sv-pie"><button class="sv-cargar" onclick="if (!svOtroShow()) incAbrirDonde()">+ Cargar incidencia</button></div>
 </div>
 
 <!-- Hoja: cargar o resolver una incidencia -->
@@ -6619,7 +6619,19 @@ function svTocarSector(id) {
   if (svSectorSel) { const pl = document.getElementById('svPlano'); if (pl && pl.scrollIntoView) setTimeout(() => pl.scrollIntoView({ block: 'end', behavior: 'smooth' }), 80); }
 }
 function svElegirVista(v) { incGuardarVista(v); renderIncid(); }
-function svCargarEn(sector) { svSectorSel = ''; incTocarSector(sector); }
+function svCargarEn(sector) { if (svOtroShow()) return; svSectorSel = ''; incTocarSector(sector); }
+// 17-dic (Thomas: «estas incidencias son del 16 y están en hoy 17»): se habían cargado la noche del 16 entrando al show del 17, y quedaron
+// en ése (y fuera del informe del 16, que sale por show y por horario). Si el show abierto todavía no empezó y hoy hay otro, no se carga:
+// se ofrece ir al de hoy. Si hoy no hay ninguno, se pregunta. Devuelve true si no hay que seguir con la carga.
+function svOtroShow() {
+  const c = convs.find(x => x.id === currentConvId), f = c ? svFechaDe(c) : '', hoy = incHoyFuncion();
+  if (!f || f <= hoy || incEsPrueba(c)) return false;
+  const corto = x => String(x.nombre || '').split(' — ')[0].trim(), dm = x => (+x.slice(8, 10)) + '/' + (+x.slice(5, 7));
+  const h = convs.find(x => enControl(x) && !incEsPrueba(x) && svFechasDe(x).includes(hoy));
+  if (!h) return !confirm('«' + corto(c) + '» es el ' + dm(f) + ' y todavía no empezó: lo que cargues ahora no sale en el informe de ese día.\n\n¿Cargarla igual?');
+  if (confirm('Estás en «' + corto(c) + '», que es el ' + dm(f) + '. El show de hoy es «' + corto(h) + '».\n\nTocá Aceptar para ir al de hoy y cargarla ahí.')) { clearInterval(incTimer); openShow(h.id, hoy); }
+  return true;
+}
 // Tocar un ticket lo despliega con todo; otra vez, lo cierra.
 function incTocarTarjeta(id) { incAbiertaSup = incAbiertaSup === String(id) ? '' : String(id); renderIncid(); }
 
