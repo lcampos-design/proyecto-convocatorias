@@ -218,6 +218,9 @@ async function enviarLote(res, lote) {
 // Sólo vuelven los mails pedidos (por id o por destinatario), nunca la lista entera.
 const PAGINAS_ESTADO = 6;
 const fechaResend = t => { const n = Date.parse(String(t || '').replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/\+00(:00)?$/, 'Z')); return isNaN(n) ? 0 : n; };
+// Para consultar hace falta una clave de Resend con acceso completo; la de envío (RESEND_API_KEY) es sólo de envío y no se
+// toca. Va aparte, en RESEND_API_KEY_CONSULTA (17-dic), y se usa únicamente para leer; sin ella, se prueba con la de envío.
+const claveConsulta = () => String(process.env.RESEND_API_KEY_CONSULTA || process.env.RESEND_API_KEY || '').trim();
 // Una consulta a Resend; si pide ir más despacio, espera y prueba una vez más.
 async function pedirResend(clave, ruta) {
   for (let intento = 0; ; intento++) {
@@ -230,7 +233,7 @@ async function pedirResend(clave, ruta) {
 // Los códigos (para entrar, para firmar, de vacaciones) van en el asunto: nunca vuelven al panel (17-dic).
 const asuntoTapado = s => { const t = String(s || '').slice(0, 200); return /c[oó]digo/i.test(t) ? t.replace(/\d[\d\s.-]*\d/g, '······') : t; };
 async function estadoMails(res, pedido) {
-  const clave = process.env.RESEND_API_KEY || '';
+  const clave = claveConsulta();
   if (!clave) { res.status(500).json({ error: 'El servidor no tiene configurada la clave de Resend (RESEND_API_KEY en Vercel).' }); return; }
   const ids = new Set((Array.isArray(pedido && pedido.ids) ? pedido.ids : []).slice(0, 1000).map(x => String(x || '').trim()).filter(Boolean));
   const para = new Set((Array.isArray(pedido && pedido.para) ? pedido.para : []).slice(0, 1000).map(x => String(x || '').trim().toLowerCase()).filter(x => MAIL_OK.test(x)));
@@ -279,7 +282,7 @@ const fechaISO = t => { const n = fechaResend(t); return n ? new Date(n).toISOSt
 const resumenMail = it => ({ id: String(it.id || ''), de: casillaDe(it.from), para: listaDir(it.to), cc: listaDir(it.cc), cco: listaDir(it.bcc), asunto: asuntoTapado(it.subject), fecha: fechaISO(it.created_at), estado: String(it.last_event || '') });
 const sinLinks = h => String(h || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<a\b[^>]*>/gi, a => a.replace(/\s(href|target|onclick)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ''));
 async function mailsEnviados(res, pedido) {
-  const clave = process.env.RESEND_API_KEY || '';
+  const clave = claveConsulta();
   if (!clave) { res.status(500).json({ error: 'El servidor no tiene configurada la clave de Resend (RESEND_API_KEY en Vercel).' }); return; }
   const ID = /^[\w-]{8,64}$/, mal = (r, data) => (r.status === 401 || r.status === 403) && esClaveRestringida(data) ? { restringida: true } : { error: 'Resend no dejó consultar' + (data && data.message ? ': ' + String(data.message).slice(0, 160) : '') + '.' };
   try {
