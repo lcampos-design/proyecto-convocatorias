@@ -221,6 +221,9 @@ const fechaResend = t => { const n = Date.parse(String(t || '').replace(' ', 'T'
 // Para consultar hace falta una clave de Resend con acceso completo; la de envío (RESEND_API_KEY) es sólo de envío y no se
 // toca. Va aparte, en RESEND_API_KEY_CONSULTA (17-dic), y se usa únicamente para leer; sin ella, se prueba con la de envío.
 const claveConsulta = () => String(process.env.RESEND_API_KEY_CONSULTA || process.env.RESEND_API_KEY || '').trim();
+// Por qué no se puede leer, para que el aviso diga qué arreglar: «falta» (el sitio no tiene la de consulta), «igual» (es la
+// misma de envío) o «envio» (es otra, pero de sólo envío). Nunca vuelve nada de la clave.
+const motivoConsulta = () => { const c = String(process.env.RESEND_API_KEY_CONSULTA || '').trim(); return !c ? 'falta' : c === String(process.env.RESEND_API_KEY || '').trim() ? 'igual' : 'envio'; };
 // Una consulta a Resend; si pide ir más despacio, espera y prueba una vez más.
 async function pedirResend(clave, ruta) {
   for (let intento = 0; ; intento++) {
@@ -284,7 +287,7 @@ const sinLinks = h => String(h || '').replace(/<script[\s\S]*?<\/script>/gi, '')
 async function mailsEnviados(res, pedido) {
   const clave = claveConsulta();
   if (!clave) { res.status(500).json({ error: 'El servidor no tiene configurada la clave de Resend (RESEND_API_KEY en Vercel).' }); return; }
-  const ID = /^[\w-]{8,64}$/, mal = (r, data) => (r.status === 401 || r.status === 403) && esClaveRestringida(data) ? { restringida: true } : { error: 'Resend no dejó consultar' + (data && data.message ? ': ' + String(data.message).slice(0, 160) : '') + '.' };
+  const ID = /^[\w-]{8,64}$/, mal = (r, data) => (r.status === 401 || r.status === 403) && esClaveRestringida(data) ? { restringida: true, motivo: motivoConsulta() } : { error: 'Resend no dejó consultar' + (data && data.message ? ': ' + String(data.message).slice(0, 160) : '') + '.' };
   try {
     if (pedido.id) {
       if (!ID.test(String(pedido.id))) { res.status(400).json({ error: 'Mail inválido' }); return; }
@@ -299,7 +302,7 @@ async function mailsEnviados(res, pedido) {
     for (let pag = 0; pag < PAGINAS_ENVIADOS; pag++) {
       if (pag) await new Promise(x => setTimeout(x, PAUSA_ENVIADOS));
       const { r, data } = await pedirResend(clave, '/emails?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''));
-      if (!r.ok) { const m = mal(r, data); if (m.restringida) { res.status(200).json({ restringida: true, mails: [], sigue: null }); return; } error = m.error; break; }
+      if (!r.ok) { const m = mal(r, data); if (m.restringida) { res.status(200).json(Object.assign(m, { mails: [], sigue: null })); return; } error = m.error; break; }
       const items = Array.isArray(data && data.data) ? data.data : [], ultimo = items[items.length - 1];
       items.forEach(it => mails.push(resumenMail(it)));
       after = ultimo && data.has_more ? String(ultimo.id || '') : '';
