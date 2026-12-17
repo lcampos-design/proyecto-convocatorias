@@ -218,6 +218,17 @@ async function enviarLote(res, lote) {
 // Sólo vuelven los mails pedidos (por id o por destinatario), nunca la lista entera.
 const PAGINAS_ESTADO = 6;
 const fechaResend = t => { const n = Date.parse(String(t || '').replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/\+00(:00)?$/, 'Z')); return isNaN(n) ? 0 : n; };
+// Una consulta a Resend; si pide ir más despacio, espera y prueba una vez más.
+async function pedirResend(clave, ruta) {
+  for (let intento = 0; ; intento++) {
+    const r = await fetch('https://api.resend.com' + ruta, { headers: { 'Authorization': `Bearer ${clave}` } });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 429 && intento === 0) { await new Promise(x => setTimeout(x, esperaResend(r))); continue; }
+    return { r, data };
+  }
+}
+// Los códigos (para entrar, para firmar, de vacaciones) van en el asunto: nunca vuelven al panel (17-dic).
+const asuntoTapado = s => { const t = String(s || '').slice(0, 200); return /c[oó]digo/i.test(t) ? t.replace(/\d[\d\s.-]*\d/g, '······') : t; };
 async function estadoMails(res, pedido) {
   const clave = process.env.RESEND_API_KEY || '';
   if (!clave) { res.status(500).json({ error: 'El servidor no tiene configurada la clave de Resend (RESEND_API_KEY en Vercel).' }); return; }
@@ -229,13 +240,7 @@ async function estadoMails(res, pedido) {
   const mails = [], faltan = new Set(ids);
   try {
     for (let pag = 0; pag < PAGINAS_ESTADO; pag++) {
-      let r, data;
-      for (let intento = 0; ; intento++) {
-        r = await fetch('https://api.resend.com/emails?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), { headers: { 'Authorization': `Bearer ${clave}` } });
-        data = await r.json().catch(() => ({}));
-        if (r.status === 429 && intento === 0) { await new Promise(x => setTimeout(x, esperaResend(r))); continue; }
-        break;
-      }
+      const { r, data } = await pedirResend(clave, '/emails?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''));
       if (!r.ok) {
         // Una clave de sólo envío no puede consultar: el panel lo dice una vez y sigue mostrando «Enviado».
         if ((r.status === 401 || r.status === 403) && esClaveRestringida(data)) { res.status(200).json({ restringida: true, mails: [], sigue: null }); return; }
@@ -247,7 +252,7 @@ async function estadoMails(res, pedido) {
         const porId = ids.has(it.id), quien = a.find(x => para.has(x));
         if (!porId && !quien) continue;
         faltan.delete(it.id);
-        mails.push({ id: it.id, to: quien || a[0] || '', subject: String(it.subject || '').slice(0, 200), fecha: fechaResend(it.created_at) ? new Date(fechaResend(it.created_at)).toISOString() : null, estado: String(it.last_event || '') });
+        mails.push({ id: it.id, to: quien || a[0] || '', subject: asuntoTapado(it.subject), fecha: fechaResend(it.created_at) ? new Date(fechaResend(it.created_at)).toISOString() : null, estado: String(it.last_event || '') });
       }
       const ultimo = items[items.length - 1];
       after = ultimo && data.has_more ? String(ultimo.id || '') : '';
@@ -259,6 +264,47 @@ async function estadoMails(res, pedido) {
     res.status(200).json({ mails, sigue: after || null });
   } catch (err) {
     res.status(200).json({ error: 'No se pudo consultar a Resend: ' + String((err && err.message) || err).slice(0, 160), mails, sigue: null });
+  }
+}
+
+// ── Mails enviados (17-dic, Thomas: «¿hay una posibilidad de ver todos los mails enviados? y su detalle») ──
+// La lista de Resend (guarda 30 días), de los más nuevos hacia atrás, de a 500 por llamada; el panel pide la siguiente con
+// «after». Va más despacio que lo que Resend permite, para no frenar los mails que estén saliendo. Con «id», un mail entero
+// como salió, sin los links: los botones de confirmar y de firmar son de la persona. Los que llevan un código o una
+// contraseña no se muestran. Sólo para el admin.
+const PAGINAS_ENVIADOS = 5, PAUSA_ENVIADOS = 900;
+const CON_SECRETO = /c[oó]digo|contrase[nñ]a|tu acceso/i;
+const listaDir = v => (Array.isArray(v) ? v : v ? [v] : []).map(x => casillaDe(x)).filter(Boolean);
+const fechaISO = t => { const n = fechaResend(t); return n ? new Date(n).toISOString() : null; };
+const resumenMail = it => ({ id: String(it.id || ''), de: casillaDe(it.from), para: listaDir(it.to), cc: listaDir(it.cc), cco: listaDir(it.bcc), asunto: asuntoTapado(it.subject), fecha: fechaISO(it.created_at), estado: String(it.last_event || '') });
+const sinLinks = h => String(h || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<a\b[^>]*>/gi, a => a.replace(/\s(href|target|onclick)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ''));
+async function mailsEnviados(res, pedido) {
+  const clave = process.env.RESEND_API_KEY || '';
+  if (!clave) { res.status(500).json({ error: 'El servidor no tiene configurada la clave de Resend (RESEND_API_KEY en Vercel).' }); return; }
+  const ID = /^[\w-]{8,64}$/, mal = (r, data) => (r.status === 401 || r.status === 403) && esClaveRestringida(data) ? { restringida: true } : { error: 'Resend no dejó consultar' + (data && data.message ? ': ' + String(data.message).slice(0, 160) : '') + '.' };
+  try {
+    if (pedido.id) {
+      if (!ID.test(String(pedido.id))) { res.status(400).json({ error: 'Mail inválido' }); return; }
+      const { r, data } = await pedirResend(clave, '/emails/' + encodeURIComponent(pedido.id));
+      if (!r.ok) { res.status(200).json(mal(r, data)); return; }
+      const tapado = CON_SECRETO.test(String(data.subject || ''));
+      res.status(200).json({ mail: Object.assign(resumenMail(data), { tapado, html: tapado ? '' : sinLinks(data.html), texto: tapado || data.html ? '' : String(data.text || '').replace(/(https?:\/\/[^\s?]+)\?\S+/g, '$1…') }) });
+      return;
+    }
+    const desde = Date.parse(String(pedido.desde || '')) || 0, mails = [];
+    let after = ID.test(String(pedido.after || '')) ? String(pedido.after) : '', error = null;
+    for (let pag = 0; pag < PAGINAS_ENVIADOS; pag++) {
+      if (pag) await new Promise(x => setTimeout(x, PAUSA_ENVIADOS));
+      const { r, data } = await pedirResend(clave, '/emails?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''));
+      if (!r.ok) { const m = mal(r, data); if (m.restringida) { res.status(200).json({ restringida: true, mails: [], sigue: null }); return; } error = m.error; break; }
+      const items = Array.isArray(data && data.data) ? data.data : [], ultimo = items[items.length - 1];
+      items.forEach(it => mails.push(resumenMail(it)));
+      after = ultimo && data.has_more ? String(ultimo.id || '') : '';
+      if (!after || (desde && fechaResend(ultimo.created_at) && fechaResend(ultimo.created_at) < desde)) break;
+    }
+    res.status(200).json(Object.assign({ mails, sigue: after || null }, error ? { error } : {}));
+  } catch (err) {
+    res.status(200).json({ error: 'No se pudo consultar a Resend: ' + String((err && err.message) || err).slice(0, 160), mails: [], sigue: null });
   }
 }
 
@@ -288,6 +334,12 @@ export default async function handler(req, res) {
 
   // El estado de los mails enviados (9-dic): sólo consulta.
   if (req.body && req.body.estado_mails) { await estadoMails(res, req.body.estado_mails); return; }
+
+  // Todos los mails enviados y el detalle de uno (17-dic): sólo consulta, y sólo el admin.
+  if (req.body && req.body.enviados) {
+    if (chk.rol !== 'admin') { res.status(403).json({ error: 'Los mails enviados los ve sólo el administrador' }); return; }
+    await mailsEnviados(res, req.body.enviados); return;
+  }
 
   // La dispo del mes a toda la nómina (9-dic): de a 100 por llamada.
   if (req.body && req.body.lote) { await enviarLote(res, req.body.lote); return; }
