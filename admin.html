@@ -3139,7 +3139,7 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
       <button class="btn btn-sec" onclick="openBuscaPersona()" title="Por nombre, apellido, DNI o CUIL: la disponibilidad que marcó y los eventos en los que está (turnos, servicio, convocado)"><i class="ic ic-lupa"></i> Buscar persona</button>
       <button class="btn btn-sec mm-abrir" onclick="openMails()" title="Todos los mails que salieron en los últimos 30 días: a quién, cuándo, si llegó y qué decía"><i class="ic ic-sobre"></i> Mails enviados</button>
       <button class="btn btn-sec" id="btnFichasArena" style="display:none" onclick="fichasArena(true)" title="Lee ahora las fichas técnicas del Arena: el armado del campo, los horarios y lo que pide cada show (lo hace solo una vez por día y al abrir el panel)"><i class="ic ic-calendario"></i> Fichas del Arena</button>
-      <button class="btn btn-primary" onclick="openAddConv()">+ Nueva convocatoria</button></div></div>
+      <button class="btn btn-primary" id="btnNuevaConv" onclick="openAddConv(cvVista === 'disps')">+ Nueva convocatoria</button></div></div>
     <div class="cv-vistas" id="cvVistas" role="tablist" aria-label="Qué ver"></div>
     <div class="ctrlbar">
       <div class="cv-areas" id="cvAreas" role="tablist" aria-label="Área"></div>
@@ -3696,7 +3696,7 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
           <select class="fi" id="cEmpresa" style="display:none" onchange="cvPintarSegs()"><option value="sbs">SBS (Show Business Solutions)</option><option value="leg">LEG (Live Entertainment Group)</option></select>
           <div class="cv-seg cv-seg-chico" id="cvEmpSeg" role="radiogroup" aria-label="Empresa de los contratos"><button type="button" data-v="sbs" onclick="cvElegir('cEmpresa',this.dataset.v)">SBS</button><button type="button" data-v="leg" onclick="cvElegir('cEmpresa',this.dataset.v)" title="Live Entertainment Group">LEG</button></div>
         </div>
-        <label class="cv-op"><input type="checkbox" class="cv-sw" id="cDispGeneral"><span><b>Disponibilidad general</b><span>Para varias jornadas o eventos a la vez: la gente marca qué días puede y después se la suma a la convocatoria de cada jornada.</span></span></label>
+        <label class="cv-op"><input type="checkbox" class="cv-sw" id="cDispGeneral" onchange="cvModoDispo()"><span><b>Disponibilidad general</b><span>Para varias jornadas o eventos a la vez: la gente marca qué días puede y después se la suma a la convocatoria de cada jornada.</span></span></label>
       </section>
     </div>
     <div class="cv-pie"><button class="btn btn-sec" onclick="closeM('mConv')">Cancelar</button><button class="btn btn-primary" id="cvGuardarBtn" onclick="saveConv()">Crear convocatoria</button></div>
@@ -8783,6 +8783,8 @@ function renderCvList() {
   if (vistas) vistas.innerHTML = [['eventos', 'Shows y eventos', todas.filter(c => !esGeneral(c) && enAreaConv(c, cvArea)).length], ['disps', 'Disponibilidades', todas.filter(c => esGeneral(c) && enAreaConv(c, cvArea)).length]]
     .map(([k, t, n]) => `<button type="button" class="cv-vista${cvVista === k ? ' on' : ''}" role="tab" aria-selected="${cvVista === k}" onclick="elegirVistaConv('${k}')">${t} <span>${n}</span></button>`).join('');
   const base = todas.filter(c => cvVista === 'disps' ? esGeneral(c) : !esGeneral(c));
+  // 18-dic (Thomas: «habría que distinguir el crear una nueva convocatoria y una nueva disponibilidad»).
+  { const bn = document.getElementById('btnNuevaConv'); if (bn) bn.textContent = cvVista === 'disps' ? '+ Nueva disponibilidad' : '+ Nueva convocatoria'; }
   // España sólo aparece si tiene alguna (o si es la elegida).
   document.getElementById('cvAreas').innerHTML = CV_AREAS.filter(([k]) => k !== 'espana' || cvArea === 'espana' || base.some(c => normArea(c.area) === 'espana'))
     .map(([k, nombre]) => `<button type="button" class="cv-area${k === cvArea ? ' on' : ''}" data-area="${k}" role="tab" aria-selected="${k === cvArea}" onclick="elegirAreaConv('${k}')">${nombre} <span>${base.filter(c => enAreaConv(c, k)).length}</span></button>`).join('');
@@ -14062,14 +14064,17 @@ function cvPintarSegs() {
   renderCvTurnos(); cvNotaHorario(); cvMailSeccion();
 }
 function cvModo(nueva) {
-  document.getElementById('cvGuardarBtn').textContent = nueva ? 'Crear convocatoria' : 'Guardar cambios';
-  document.getElementById('mConvBajada').textContent = nueva ? 'Completá el evento y tocá los días en el calendario' : 'Los cambios valen desde que tocás Guardar';
+  const dispo = document.getElementById('cDispGeneral').checked;
+  document.getElementById('cvGuardarBtn').textContent = nueva ? (dispo ? 'Crear disponibilidad' : 'Crear convocatoria') : 'Guardar cambios';
+  document.getElementById('mConvBajada').textContent = nueva ? (dispo ? 'Ponele un nombre y tocá en el calendario los días que la gente va a poder marcar' : 'Completá el evento y tocá los días en el calendario') : 'Los cambios valen desde que tocás Guardar';
   const box = document.getElementById('cvTurnosBox'); if (box) box.open = !nueva && cvTurnosFilas.filter(f => f.horario || f.nombre).length > 1;
   cvPintarSegs();
   setTimeout(() => { const c = document.querySelector('#mConv .cv-cuerpo'); if (c) c.scrollTop = 0; }, 0);
 }
-function openAddConv() { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : cvArea === 'fijos' ? (cvFijo || 'campo_polo') : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = false; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); cvRotulos(false); showM('mConv'); }
-function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); convTurnosAntes = convTurnos.map(t => Object.assign({}, t)); convTurnosAntesReales = Array.isArray(c.turnos) && c.turnos.length > 0; document.getElementById('mConvTitle').textContent = 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } cvAreaPoner(c.area); document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); cvRotulos(false); showM('mConv'); }
+// Una nueva disponibilidad (18-dic) es la misma ventana, con «Disponibilidad general» ya tildada.
+function cvModoDispo() { const d = document.getElementById('cDispGeneral').checked, t = document.getElementById('mConvTitle'); if (!editConvId) { t.textContent = d ? 'Nueva disponibilidad' : 'Nueva convocatoria'; cvModo(true); } else if (/^Editar /.test(t.textContent)) t.textContent = d ? 'Editar disponibilidad' : 'Editar convocatoria'; }
+function openAddConv(dispo) { editConvId = null; convTurnos = []; calMes = null; document.getElementById('mConvTitle').textContent = dispo ? 'Nueva disponibilidad' : 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : cvArea === 'fijos' ? (cvFijo || 'campo_polo') : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = !!dispo; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); cvRotulos(false); showM('mConv'); }
+function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; convTurnos = migrarTurnos(c); convTurnosAntes = convTurnos.map(t => Object.assign({}, t)); convTurnosAntesReales = Array.isArray(c.turnos) && c.turnos.length > 0; document.getElementById('mConvTitle').textContent = esGeneral(c) ? 'Editar disponibilidad' : 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } cvAreaPoner(c.area); document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); cvRotulos(false); showM('mConv'); }
 function editCurrentConv(parte, titulo) {
   if (!currentConvId) return; openEditConv(currentConvId);
   if (parte !== 'acreditaciones') return;
@@ -14081,7 +14086,8 @@ function editCurrentConv(parte, titulo) {
 const CV_ROT = {};
 function cvRotulos(acr) {
   const set = (sel, txt) => { const el = document.querySelector(sel); if (!el) return; if (!(sel in CV_ROT)) CV_ROT[sel] = el.textContent; el.textContent = acr ? txt : CV_ROT[sel]; };
-  set('#mConvBajada', 'Los días de Acreditaciones y los datos del evento. Los días y horarios de Servicios van aparte, en «Días de Servicios» (cada puesto con el suyo).');
+  // La bajada la pone cvModo (nueva, disponibilidad o editar); acá sólo la de Acreditaciones. Guardada, quedaba la de la ventana anterior (18-dic).
+  if (acr) document.getElementById('mConvBajada').textContent = 'Los días de Acreditaciones y los datos del evento. Los días y horarios de Servicios van aparte, en «Días de Servicios» (cada puesto con el suyo).';
   set('#cvSecDias .cv-sec-t', 'Días de Acreditaciones (del armado al desarme)');
   set('#cvSecDias .cv-sec-s', 'Son los días del evento. Los de Servicios (los del show) se marcan en «Días de Servicios» y no cambian con esto.');
   set('label[for="cHorario"]', 'Horario de Acreditaciones');
@@ -14257,7 +14263,7 @@ async function saveConv() {
   else convs.push({ ...d, puestos: [] });
   if (currentConvId) { const c = convs.find(x => x.id === currentConvId); if (c) { document.getElementById('detTitle').innerHTML = evIc(c) + e(c.nombre); renderDetStats(); } }
   renderCvList(); closeM('mConv');
-  try { await sbUpsert('convocatorias', d); toast(editConvId ? 'Convocatoria actualizada' : 'Convocatoria creada'); } catch (_) { return; }
+  try { await sbUpsert('convocatorias', d); toast((esGeneral(d) ? 'Disponibilidad ' : 'Convocatoria ') + (editConvId ? 'actualizada' : 'creada')); } catch (_) { return; }
   // La dispo del mes de su tipo (servicios o acreditaciones) se arma sola o suma los días nuevos (1-dic; 2-dic las dos).
   try { await dispoSeguirEvento(d); } catch (_) {}
   try { await extSincronizar(); } catch (_) {}
