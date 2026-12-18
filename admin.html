@@ -3161,7 +3161,7 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
         <button class="btn btn-sec btn-sm" id="btnMontos" style="display:none" onclick="openMontos()" title="Lo que cobra cada puesto y cada turno: así sale en el mail y en el contrato"><span class="mt-signo">$</span> Montos<span class="mt-dot" id="btnMontosDot" style="display:none"></span></button>
         <button class="btn btn-primary btn-sm" onclick="openDispAdmin()" title="Quiénes dijeron que pueden cada día: ver su ficha, su feedback y su CV, y sumarlos a un puesto"><i class="ic ic-calendario"></i> Disponibilidad</button>
         <button class="btn btn-sec btn-sm" id="btnTurnosAcr" onclick="openTurnosAcr()" title="La grilla de turnos (día × turno): asignar, confirmar, el presente con su contrato y la liquidación"><i class="ic ic-calendario"></i> Turnos</button>
-        <button class="btn btn-sec btn-sm" id="btnExcelPres" onclick="exportPresentes()" title="Una hoja unificada (qué días va cada persona, sus presentes y la liquidación provisoria) y una por fecha con quién va a cada sector (sin mail ni CBU)"><i class="ic ic-bajar"></i> Excel de presentismo</button>
+        <button class="btn btn-sec btn-sm" id="btnExcelPres" onclick="exportPresentes()" title="Una hoja unificada (qué días va cada persona, sus presentes y la liquidación provisoria) y una por fecha con quién va a cada sector (sin mail ni CBU). En la despedida de Tévez, también el conteo de uniformes"><i class="ic ic-bajar"></i> Excel de presentismo</button>
         <div class="nom-mas" id="detMasCaja">
           <button class="btn btn-sec btn-sm" onclick="toggleDetMas(event)" aria-haspopup="true">Acciones <span style="font-size:10px;margin-left:2px">▾</span></button>
           <div class="nom-mas-menu acc-menu" id="detMasMenu">
@@ -16789,6 +16789,45 @@ function adPrendaTxt(vs, n) {
     return ', ' + l.length + ' ' + n.toLowerCase() + (uno ? '' : 's') + (c ? ' ' + (c === 'Azul' ? (uno ? 'azul' : 'azules') : (uno ? 'amarilla' : 'amarillas')) : '') + (t.length === 1 && t[0][1] === 'sin talle' ? '' : ' (' + t.map(x => x.join(' ')).join(', ') + ')');
   }).join('');
 }
+// 18-dic (Thomas: «para Tévez, sólo para Tévez, una hoja dentro de presentismo de conteo de uniforme»): en el Excel de
+// presentismo de la despedida de Tévez en Boca, la hoja «Conteo de uniformes»: de cada prenda, cuántas se entregaron (por
+// talle), cuántas volvieron y cuántas faltan; abajo, cada persona con lo suyo.
+const adEsTevez = c => { const n = String((c && c.nombre) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return n.includes('tevez') && /\bboca\b/.test(n); };
+const adDeColor = (v, n, col) => { const z = adPrenda(v, n); return z && z.c === col ? z : null; };
+const AD_AMA = 'FFFDBD10', AD_AZUL = 'FF1550A8', AD_TALLES = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+// [nombre, en el detalle, lo que tiene de esa prenda ({ t: talle, d: devuelta } o null), color]
+const AD_UNIFORMES = [
+  ['Gorra Adiós Apache', 'GORRA', v => v.gorra ? { t: '', d: adOtros(v).includes(AD_GDEV) } : null, ''],
+  ['Remera amarilla SBS', 'REMERA AMARILLA', v => adDeColor(v, 'Remera', 'Amarilla'), AD_AMA],
+  ['Remera azul SBS', 'REMERA AZUL', v => adDeColor(v, 'Remera', 'Azul'), AD_AZUL],
+  ['Chomba amarilla SBS', 'CHOMBA AMARILLA', v => adDeColor(v, 'Chomba', 'Amarilla'), AD_AMA],
+  ['Chomba azul SBS', 'CHOMBA AZUL', v => adDeColor(v, 'Chomba', 'Azul'), AD_AZUL],
+  ['Campera rompeviento Adiós Apache', 'CAMPERA', v => adPrenda(v, 'Campera'), '']
+];
+function adHojaUniformes(c, fechaTxt) {
+  const l = []; posts.filter(x => x.convId === c.id && x.estado !== 'rechazado').forEach(x => Object.entries(x.elementos || {}).forEach(([k, v]) => { if (v && typeof v === 'object' && AD_UNIFORMES.some(u => u[2](v))) l.push({ x, k, v }); }));
+  const filas = [['CONTEO DE UNIFORMES', c.nombre || '', c.venue || '', fechaTxt], []], cabeceras = [], negritas = [0], celdas = {};
+  const pintar = (i, j, col) => { if (col) celdas[i + ',' + j] = { fill: col, color: col === AD_AZUL ? 'FFFFFFFF' : 'FF000000', bold: true }; };
+  cabeceras.push(filas.length); filas.push(['PRENDA', 'ENTREGADAS', 'DEVUELTAS', 'FALTAN DEVOLVER'].concat(AD_TALLES, 'SIN TALLE'));
+  const tot = [0, 0];
+  AD_UNIFORMES.forEach(([nom, , de, col], i) => {
+    const z = l.map(y => de(y.v)).filter(Boolean), dev = z.filter(q => q.d).length; tot[0] += z.length; tot[1] += dev;
+    pintar(filas.length, 0, col);
+    filas.push([nom, z.length, dev, z.length - dev].concat(i ? AD_TALLES.map(t => z.filter(q => q.t === t).length).concat(z.filter(q => !q.t).length) : []));
+  });
+  negritas.push(filas.length); filas.push(['TOTAL', tot[0], tot[1], tot[0] - tot[1]], []);
+  if (!l.length) filas.push(['Todavía no se anotó ninguna prenda: se marcan en la app de supervisores, en Presentismo.']);
+  else {
+    cabeceras.push(filas.length);
+    AD_UNIFORMES.forEach((u, j) => pintar(filas.length, 3 + j, u[3]));
+    filas.push(['APELLIDO Y NOMBRE', 'PUESTO', 'DÍA Y TURNO'].concat(AD_UNIFORMES.map(u => u[1]), 'FALTA DEVOLVER'));
+    l.map(y => Object.assign(y, { nm: tgNombreCorto(y.x) })).sort((a, b) => a.nm.localeCompare(b.nm, 'es') || adSlotOrden(c, a.k).localeCompare(adSlotOrden(c, b.k)))
+      .forEach(y => filas.push([y.nm, ((c.puestos || []).find(p => p.id === y.x.puestoId) || {}).nombre || '', adSlotTexto(c, y.k)]
+        .concat(AD_UNIFORMES.map(u => { const q = u[2](y.v); return !q ? '' : q.d ? (q.t ? q.t + ' · devuelta' : 'Devuelta') : q.t || 'Sí'; }), adFalta(y.v))));
+  }
+  return { nombre: 'Conteo de uniformes', filas, cabeceras, negritas, celdas,
+           titulo: 'Conteo de uniformes · ' + (c.nombre || ''), subtitulo: 'Lo que se anotó en la app con el presente: lo entregado (por talle), lo devuelto y lo que falta devolver' + (c.venue ? ' · ' + c.venue : '') };
+}
 let appDatosVista = 'comentarios';
 async function openAppDatos(vista) {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
@@ -17386,6 +17425,7 @@ async function exportPresentes() {
     filasU.push([], ['', 'TOTAL POR DÍA', '', '', '', '', ''].concat(dias.map(f => lista.filter(u => u.dia[f]).length), [lista.length + ' personas', lista.reduce((s, u) => s + Object.keys(u.pres).length, 0), lista.reduce((s, u) => s + u.liq, 0)]));
     hojas.unshift({ nombre: 'Unificado', filas: filasU, cabeceras: [2], negritas: [0, filasU.length - 1], titulo: 'Unificado · ' + (c.nombre || ''), subtitulo: 'Cada persona una sola vez, con los días en que va, sus presentes y la liquidación provisoria (lo que suman sus presentes hasta hoy)' + (c.venue ? ' · ' + c.venue : '') });
   }
+  if (adEsTevez(c)) hojas.splice(unif.size ? 1 : 0, 0, adHojaUniformes(c, dias.length === 1 ? fechaLinda(dias[0]) : dias.length ? fechaLinda(dias[0]) + ' al ' + fechaLinda(dias[dias.length - 1]) : ''));
   descargarLibro(`presentismo-${(c.nombre || 'convocatoria').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase()}.xlsx`, hojas);
 }
 // Lo que dice el mail de confirmación del evento (movistarBodyFromFields / externosBodyFromFields: si cambia el mail,
