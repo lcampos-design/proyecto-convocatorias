@@ -1577,6 +1577,9 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 button.tg-dh{border:0;font:inherit;font-size:13px;font-weight:600;color:var(--tg-gris);text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
 button.tg-dh .tg-sd-mas{font-size:10px;font-weight:500;color:#9ca3af;visibility:hidden}
 button.tg-dh:hover .tg-sd-mas,button.tg-dh:focus-visible .tg-sd-mas{visibility:visible}
+button.tg-dh .tg-oc{font-size:10px;font-weight:500;color:#6b7280;text-decoration:underline;text-underline-offset:2px;visibility:hidden;cursor:pointer}
+button.tg-dh:hover .tg-oc,button.tg-dh:focus-visible .tg-oc{visibility:visible}button.tg-dh .tg-oc:hover{color:#111827}
+.tg-oc-barra{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}
 button.tg-dh.sd{color:#111827}
 .tg-sd{display:inline-block;width:max-content;font-size:10px;font-weight:600;background:#111827;color:#fff;border-radius:999px;padding:2px 8px;margin-left:0}
 .tg-pl th .tg-sd{display:block;margin-top:3px}
@@ -15546,6 +15549,33 @@ async function tgSoltar(ev, clave) {
   claves.splice(i, 1); claves.splice(j, 0, de);
   tgOrden[c.id] = claves; renderTurnosAcr(); await tgOrdenGuardar(c.id); toast('✓ Orden de las filas guardado');
 }
+// ── Ocultar los días que ya pasaron (18-dic, Thomas: «posibilidad de ocultar a mano los turnos de acreditaciones que ya
+// pasaron») ── Sólo en la grilla de Turnos: el día deja de verse, pero no se borra nada (la planilla, los mails, el
+// presentismo y la liquidación siguen con todos). Va en config.turnos_ocultos: { evento: [días] }, igual para todo RR. HH.
+let tgOcultos = {};
+async function tgOcultosAlDia(convId) {
+  try { const { data, error } = await sb.from('config').select('value').eq('key', 'turnos_ocultos').maybeSingle(); if (error) return;
+    const v = data && data.value; if (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v[convId])) tgOcultos[convId] = v[convId].map(String); else delete tgOcultos[convId]; } catch (_) {}
+}
+async function tgOcultosGuardar(convId) {
+  try {
+    const { data, error } = await sb.from('config').select('value').eq('key', 'turnos_ocultos').maybeSingle(); if (error) throw error;
+    const base = data && data.value && typeof data.value === 'object' && !Array.isArray(data.value) ? Object.assign({}, data.value) : {};
+    if (tgOcultos[convId] && tgOcultos[convId].length) base[convId] = tgOcultos[convId]; else delete base[convId];
+    const r = await sb.from('config').upsert({ key: 'turnos_ocultos', value: base, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
+    return true;
+  } catch (_) { toast('No se pudo guardar qué días quedan ocultos: reintentá'); return false; }
+}
+const tgOcultosDe = c => new Set((c && tgOcultos[c.id]) || []);
+async function tgOcultarDias(dias, ocultar) {
+  const c = convs.find(x => x.id === tgConvId); if (!c || !dias.length) return;
+  const s = tgOcultosDe(c); dias.forEach(d => { if (ocultar) s.add(d); else s.delete(d); });
+  if (s.size) tgOcultos[c.id] = [...s].sort(); else delete tgOcultos[c.id];
+  renderTurnosAcr();
+  if (await tgOcultosGuardar(c.id)) toast(ocultar ? (dias.length === 1 ? 'Se ocultó el ' + tgDia(dias[0]) : 'Se ocultaron ' + dias.length + ' días') + ' (no se borró nada)' : 'Se ven todos los días');
+}
+function tgOcultarPasados() { const c = convs.find(x => x.id === tgConvId); if (!c) return; const hoy = hoyLocalISO(), oc = tgOcultosDe(c); tgOcultarDias(tgGrilla(c).dias.filter(d => d < hoy && !oc.has(d)), true); }
+function tgMostrarOcultos() { const c = convs.find(x => x.id === tgConvId); if (c) tgOcultarDias([...tgOcultosDe(c)], false); }
 async function tgOrdenSacar() { const c = convs.find(x => x.id === tgConvId); if (!c) return; delete tgOrden[c.id]; renderTurnosAcr(); await tgOrdenGuardar(c.id); toast('Las filas vuelven a ordenarse por horario'); }
 
 function asignacionesDe(post) { return post && post.asignaciones && typeof post.asignaciones === 'object' ? post.asignaciones : {}; }
@@ -15626,7 +15656,7 @@ async function openTurnosAcr() {
   document.getElementById('tgCuerpo').innerHTML = '<div class="empty">Cargando…</div>';
   showM('mTurnosAcr');
   // Lo último de la base: los turnos y las filas que todavía no tienen días.
-  await Promise.all([tgTurnosAlDia(c), tgFilasAlDia(c.id), tgOrdenAlDia(c.id)]);
+  await Promise.all([tgTurnosAlDia(c), tgFilasAlDia(c.id), tgOrdenAlDia(c.id), tgOcultosAlDia(c.id)]);
   // Un evento sin la grilla arranca con las tres filas del video, vacías: se cargan tocando las celdas. Se guardan ya,
   // así no se pierden cuando una de ellas tiene días y las otras todavía no.
   if (!tgEsGrilla(c) && !tgFilasExtra.some(f => f.convId === c.id)) {
@@ -15787,11 +15817,11 @@ const tgEtapa = (c, d) => tgEsShowday(c, d) ? 'Showday' : tgEsPreshow(c, d) ? 'P
 const tgEtapaHTML = (c, d) => tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEsPreshow(c, d) ? '<span class="tg-pre">Pre show</span>' : '';
 const tgShowdayTit = (c, d) => tgEsShowday(c, d) ? 'Showday: el día del evento. Tocá para sacarlo' : 'Tocá para marcar el ' + tgDia(d) + ' como showday (el día del evento)';
 function tgGrillaHTML(c) {
-  const g = tgGrilla(c), nd = g.dias.length, delConv = posts.filter(x => x.convId === c.id), noEv = tgNoEvento(delConv);
+  const g = tgGrilla(c), oc = tgOcultosDe(c), hoy = hoyLocalISO(), dias = g.dias.filter(d => !oc.has(d)), nd = dias.length, delConv = posts.filter(x => x.convId === c.id), noEv = tgNoEvento(delConv);
   let avisoPuesto = false;
   const pastilla = a => `<span class="tg-pill${a.warn ? ' warn' : ''}">${e(a.texto)}</span>`;
-  const cab = '<div></div>' + g.dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEtapaHTML(c, d) + '<span class="tg-sd-mas">+ showday</span>'}</button>`).join('');
-  const filas = g.filas.map(f => `<button type="button" class="tg-rh" draggable="true" ondragstart="tgArrastrar(event,'${e(f.clave)}')" ondragover="tgSobre(event,this)" ondragleave="this.classList.remove('sobre')" ondrop="tgSoltar(event,'${e(f.clave)}')" ondragend="tgArrastra=null" onclick="tgFila(event,'${e(f.clave)}')" title="Tocá para cambiar ${e(f.nombre)} (nombre, horario, cupo, monto y puesto). Arrastrala para cambiarla de lugar"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span>${f.pago === 'periodo' && tgMonto(f.monto) ? '<span class="tg-rh-h" title="Un solo contrato por el total, con el primer presente">' + e(tgPlata(tgMonto(f.monto))) + ' por el período</span>' : ''}<span class="tg-rh-ed">✎ Editar</span></button>` + g.dias.map((d, i) => {
+  const cab = '<div></div>' + dias.map(d => `<button type="button" class="tg-dh${tgEsShowday(c, d) ? ' sd' : ''}" onclick="tgToggleShowday('${e(d)}')" title="${e(tgShowdayTit(c, d))}">${e(tgDia(d))}${tgEsShowday(c, d) ? '<span class="tg-sd">Showday</span>' : tgEtapaHTML(c, d) + '<span class="tg-sd-mas">+ showday</span>'}${d < hoy ? `<span class="tg-oc" role="button" onclick="event.stopPropagation();tgOcultarDias(['${e(d)}'], true)" title="Ocultar el ${e(tgDia(d))} de la grilla: ya pasó. No se borra nada">Ocultar</span>` : ''}</button>`).join('');
+  const filas = g.filas.map(f => `<button type="button" class="tg-rh" draggable="true" ondragstart="tgArrastrar(event,'${e(f.clave)}')" ondragover="tgSobre(event,this)" ondragleave="this.classList.remove('sobre')" ondrop="tgSoltar(event,'${e(f.clave)}')" ondragend="tgArrastra=null" onclick="tgFila(event,'${e(f.clave)}')" title="Tocá para cambiar ${e(f.nombre)} (nombre, horario, cupo, monto y puesto). Arrastrala para cambiarla de lugar"><b>${e(f.nombre || 'Turno')}</b>${f.horario && f.horarioUnico ? '<span class="tg-rh-h">' + e(f.horario) + '</span>' : f.horario ? '<span class="tg-rh-h">cada día el suyo</span>' : ''}<span>${e(tgDuracion(f))}</span>${f.pago === 'periodo' && tgMonto(f.monto) ? '<span class="tg-rh-h" title="Un solo contrato por el total, con el primer presente">' + e(tgPlata(tgMonto(f.monto))) + ' por el período</span>' : ''}<span class="tg-rh-ed">✎ Editar</span></button>` + dias.map((d, i) => {
     const t = g.celda(d, f.clave);
     if (!t) return `<div class="tg-celda"><button type="button" class="tg-c vacio" onclick="tgCrearCelda('${d}','${e(f.clave)}')" title="Cargar ${e(f.nombre)} el ${e(tgDia(d))}"></button></div>`;
     const ORD = { confirmado: 0, avisado: 1, propuesto: 2 };
@@ -15807,13 +15837,16 @@ function tgGrillaHTML(c) {
     const lib = Array.from({ length: libres }, () => `<div class="tg-c libre${tgSlotElegido === t.id ? ' on' : ''}" role="button" tabindex="0" onclick="tgElegir('${e(t.id)}',this)" onkeydown="if(event.key==='Enter')tgElegir('${e(t.id)}',this)"><b>Libre</b>${nDispo ? `<span>${nDispo} con dispo</span>` : `<span class="tg-hor" onclick="tgEditarHor(event,'${e(t.id)}')" title="Cambiar el horario de este día">${e(t.horario || 'sin horario')}</span>`}<button type="button" class="tg-lx" onclick="event.stopPropagation();tgQuitarLugar('${e(t.id)}')" title="${e(quitaTit)}" aria-label="${e(quitaTit)}">×</button></div>`).join('');
     // El aviso al lado de la tarjeta ("Abril confirmó desde el celular"), si la celda de al lado está vacía.
     let al = '';
-    if (tgAviso && tgAviso.slot === t.id && i < nd - 1 && !g.celda(g.dias[i + 1], f.clave)) { al = pastilla(tgAviso).replace('class="tg-pill', 'class="tg-pill tg-al'); avisoPuesto = true; }
+    if (tgAviso && tgAviso.slot === t.id && i < nd - 1 && !g.celda(dias[i + 1], f.clave)) { al = pastilla(tgAviso).replace('class="tg-pill', 'class="tg-pill tg-al'); avisoPuesto = true; }
     const x = `<button type="button" class="tg-x" onclick="tgQuitarCelda('${e(t.id)}')" title="Borrar ${e(f.nombre || 'el turno')} del ${e(tgDia(d))}" aria-label="Borrar ${e(f.nombre || 'el turno')} del ${e(tgDia(d))}">×</button>`;
     return `<div class="tg-celda">${cards}${lib}${al}${x}</div>`;
   }).join('')).join('');
   const mas = `<button type="button" class="tg-mas" onclick="tgFila(event,'')" title="Sumar otro turno a la grilla (por ejemplo, uno de 12 horas)">+ Turno</button>`;
   const ordenNota = g.filas.length > 1 ? '<div class="tg-nota" style="margin:8px 0 0">Para ordenar las filas, arrastrá el nombre de una y soltala sobre otra: el orden queda guardado y es el de la planilla, el Excel y el PDF.' + (tgOrden[c.id] ? ' <button type="button" class="btn btn-sec btn-xs" onclick="tgOrdenSacar()">Volver al orden por horario</button>' : '') + '</div>' : '';
-  return `<div class="tg-scroll"><div class="tg-grid" style="grid-template-columns:150px repeat(${nd},minmax(150px,1fr))">${cab}${filas}${mas}</div></div>${ordenNota}
+  const nOc = g.dias.filter(d => oc.has(d)).length, nPas = dias.filter(d => d < hoy).length;
+  const ocBarra = nOc || nPas ? '<div class="tg-nota tg-oc-barra">' + (nOc ? '<span>' + nOc + (nOc === 1 ? ' día oculto' : ' días ocultos') + '</span><button type="button" class="btn btn-sec btn-xs" onclick="tgMostrarOcultos()" title="Vuelven a verse en la grilla">Mostrar' + (nOc === 1 ? 'lo' : 'los') + '</button>' : '')
+    + (nPas ? '<button type="button" class="btn btn-sec btn-xs" onclick="tgOcultarPasados()" title="Dejan de verse en la grilla; no se borra nada. También se puede ocultar un día solo, pasando por encima de su fecha">' + (nPas === 1 ? 'Ocultar el día que ya pasó' : 'Ocultar los ' + nPas + ' días que ya pasaron') + '</button>' : '') + '</div>' : '';
+  return `${ocBarra}<div class="tg-scroll"><div class="tg-grid" style="grid-template-columns:150px repeat(${Math.max(1, nd)},minmax(150px,1fr))">${cab}${filas}${mas}</div></div>${ordenNota}
     <div class="tg-pie">${tgLeyendaHTML(c)}
       ${tgAviso && !avisoPuesto ? pastilla(tgAviso) : ''}
       ${tgMailBotonesHTML(c)}</div>`;
