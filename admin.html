@@ -3863,6 +3863,7 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
       <select class="filt" id="masOcuF" title="El puesto que ya ocupó"></select>
       <select class="filt" id="masSacarF" title="Dejar afuera a los que ya ocuparon ese puesto (por ejemplo, buscando acomodadores, sacar a los supervisores)"></select>
       <select class="filt" id="masZonaF" title="La zona de su localidad"></select>
+      <select class="filt" id="masTagF" title="Las etiquetas de la nómina (basta con tener una de las tildadas)"></select>
       <select class="filt" id="masShowsF" title="Cuántos shows hizo (cada fecha trabajada cuenta como un show)"><option value="">Shows: todos</option><option value="0">Ninguno todavía</option><option value="1-4">De 1 a 4</option><option value="5+">5 o más</option><option value="10+">10 o más</option><option value="20+">20 o más</option><option value="50+">50 o más</option></select>
       <select class="filt" id="masTrabF" title="Los shows y eventos en los que trabajó"></select>
       <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" class="cb" id="masRecF"> Sólo recomendados (★)</label>
@@ -18490,6 +18491,8 @@ function openMasiva() { const c = convs.find(x => x.id === currentConvId); const
   // Los mismos filtros de la nómina (1-dic): las opciones salen de sus selects.
   const copiar = (de, a, primera) => { const s = document.getElementById(de), d = document.getElementById(a); if (!s || !d) return; d.innerHTML = s.innerHTML; [...d.options].forEach(o => { if (o.dataset.t) o.textContent = o.dataset.t; }); if (primera) d.options[0].textContent = primera; d.value = ''; };
   copiar('nomSemFilter', 'masSemF', 'Feedback: todos'); copiar('nomOcupoFilter', 'masOcuF', 'Ocupó: todos'); copiar('nomOcupoFilter', 'masSacarF', 'Sacar: a nadie'); { const sx = document.getElementById('masSacarF'); if (sx) [...sx.options].forEach(o => { if (o.value === '_nunca') o.remove(); else if (o.value) o.textContent = 'Sacar: ' + o.textContent.replace(/^Ocup[oó]:?\s*/i, ''); }); } copiar('nomZonaFilter', 'masZonaF', 'Localidad: todas');
+  // Las etiquetas de la nómina (18-dic, Thomas), las mismas de su filtro, sin las de «A probar» (ésas van por puesto).
+  refreshTagUI(); copiar('nomTagFilter', 'masTagF', 'Etiquetas: todas'); { const st = document.getElementById('masTagF'); if (st) [...st.options].forEach(o => { if (o.value && esProbar(o.value)) o.remove(); }); }
   if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('masIntF', people.map(puestoDePersona), 'Le interesa: todos'); document.getElementById('masIntF').value = ''; }
   document.getElementById('masOrden').value = 'dispo'; document.getElementById('masTitulo').textContent = 'Agregar personas a ' + (p.nombre || 'el puesto');
   document.getElementById('masRecF').checked = false; document.getElementById('masShowsF').value = '';
@@ -18521,7 +18524,7 @@ function openMasiva() { const c = convs.find(x => x.id === currentConvId); const
 // ── Filtros con varias opciones (14-dic, Mercedes: «que permita elegir más de una opción en las selecciones, no sólo
 // una»). El select de siempre queda escondido y da las opciones; al lado va un botón con la lista para tildar. Dentro
 // de un filtro, basta con cumplir una de las tildadas («Sacar» deja afuera a quien cumpla cualquiera).
-const MSEL_MAS = ['masAreaF', 'masStF', 'masDispoF', 'masSemF', 'masIntF', 'masOcuF', 'masSacarF', 'masZonaF', 'masShowsF', 'masTrabF'];
+const MSEL_MAS = ['masAreaF', 'masStF', 'masDispoF', 'masSemF', 'masIntF', 'masOcuF', 'masSacarF', 'masZonaF', 'masTagF', 'masShowsF', 'masTrabF'];
 let mselSt = {}, masTrabIdx = new Map();
 const mselVals = id => [...(mselSt[id] || [])];
 function mselArmar(id, elegidos) {
@@ -18621,7 +18624,7 @@ function masivaFiltrados() {
   masParte = masParteFb(c); masFb = masIndiceFb(masParte); fbTituloColumna('masFbTh', masParte);
   const v = id => (document.getElementById(id) || {}).value || '';
   const shows = showsPorPersona(), showsF = mselVals('masShowsF'), trabF = mselVals('masTrabF');
-  const af = mselVals('masAreaF'), sf = mselVals('masStF'), q = v('masNomF').toLowerCase().trim(), semF = mselVals('masSemF'), intF = mselVals('masIntF'), ocuF = mselVals('masOcuF'), sacF = mselVals('masSacarF'), posF = '', zonaF = mselVals('masZonaF'), tagF = '', rec = !!(document.getElementById('masRecF') || {}).checked;
+  const af = mselVals('masAreaF'), sf = mselVals('masStF'), q = v('masNomF').toLowerCase().trim(), semF = mselVals('masSemF'), intF = mselVals('masIntF'), ocuF = mselVals('masOcuF'), sacF = mselVals('masSacarF'), posF = '', zonaF = mselVals('masZonaF'), tagF = mselVals('masTagF').map(t => String(t).toLowerCase()), rec = !!(document.getElementById('masRecF') || {}).checked;
   const pasaSem = (x, s) => { const r = masFb.get(x.id); return /^[123]$/.test(s) ? String(masParte ? masSemDe(x.id) : semDe(x)) === s : s === 'con' ? !!r : s === 'sin' ? !r : s === 'p4' ? !!(r && r.k && r.s / r.k >= 4) : true; };
   const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
   const probarAca = p => aProbarEnPuesto(p, puestoNom, (c || {}).area).length > 0;
@@ -18639,7 +18642,7 @@ function masivaFiltrados() {
     if (posF && posF.startsWith('probar:')) { if (!aProbarDe(x).includes(posF.slice(7))) return false; }
     else if (posF && posF !== '_sin' && !posicionesDe(x).includes(posF)) return false;
     if (zonaF.length) { const z = zonaDe(x); if (!zonaF.some(k => k === '_sin' ? !z : z === k)) return false; }
-    if (tagF === '_probar' ? !probarAca(x) : tagF && !(x.etiquetas || []).some(t => String(t).toLowerCase() === tagF.toLowerCase())) return false;
+    if (tagF.length && !(x.etiquetas || []).some(t => tagF.includes(String(t).toLowerCase()))) return false;
     if (rec && !x.recomendado) return false;
     if (showsF.length && !showsF.some(f => pasaShows(shows.get(x.id) || 0, f))) return false;
     if (trabF.length && !trabF.some(k => { const s = masTrabIdx.get(k); return !!(s && s.has(x.id)); })) return false;
