@@ -2551,6 +2551,7 @@ async function openLista() {
   showScreen('screenLista');
   const { data, error } = await sb.rpc('sup_lista', { p_conv_id: currentConvId });
   lista = svConNom((!error && data) || []);
+  svElemUsado = svHayElementos(lista);
   document.getElementById('listaAviso').hidden = !SV_APP_EXT;
   svParte = svParteInicial(c); svFijarDia(c); svLlenarSectores(c);
   renderLista();
@@ -2746,7 +2747,12 @@ function svChResumenHTML(base) {
 }
 // 12-dic (Mercedes: «en la parte de orientadores no le aparecen los chalecos, sólo a los supervisores… en los demás eventos lo
 // mismo»): el botón y el contador valen para todos los convocados del evento, no sólo validadores y supervisores.
-function svLlevaChaleco(x) { return svConElementos() && !!x && !svEsKit(); }
+// 18-dic (Thomas: «lo de los chalecos ya hay que sacarlo, fue para el evento… de Generación que se usó; dejarlo sólo en el
+// que se usó»): el chaleco (con su cuenta), «+ Elementos» y «+ Gorra» quedan sólo en los eventos donde ya se anotó alguno;
+// se mira al abrir el presentismo. En los demás no aparecen. La ropa de Tévez va aparte (svEsKit).
+let svElemUsado = false;
+const svHayElementos = l => l.some(x => Object.values((x && x.elementos) || {}).some(e => e && typeof e === 'object' && (e.chaleco || e.gorra || e.otro)));
+function svLlevaChaleco(x) { return svConElementos() && svElemUsado && !!x && !svEsKit(); }
 // ── LA ROPA DE BOCA (17-dic, Thomas: «para el presentismo de Tévez solo van a anotar estos uniformes, es de Boca, quizás
 // podemos meter un dibujito lindo»; «hay que distinguir gorra, remera y chomba y la posibilidad de los talles»; «que se
 // puedan diferenciar por color principal, amarillo y azul»; «sumar campera rompeviento; sí, se devuelve») ── En la despedida
@@ -2989,13 +2995,13 @@ async function svTmGuardar() {
 function svReporte() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const delDia = svSlotsLista(c).filter(s => s.fecha === listaDia), conNombre = delDia.filter(s => s.nombre), slots = (conNombre.length ? conNombre : delDia).filter(s => !s.sinTurno);
-  const filas = [['Fecha', 'Turno', 'Horario', 'Área', 'Nombre', 'Asistencia', 'Hora del presente'].concat(svEsKit() ? SV_KIT_REP : ['Chaleco', 'Nº de chaleco', 'Gorra', 'Otro'], ['Contrato', 'Equipo'])];
+  const filas = [['Fecha', 'Turno', 'Horario', 'Área', 'Nombre', 'Asistencia', 'Hora del presente'].concat(svEsKit() ? SV_KIT_REP : svElemUsado ? ['Chaleco', 'Nº de chaleco', 'Gorra', 'Otro'] : [], ['Contrato', 'Equipo'])];
   const eraSlot = listaSlotId;
   slots.forEach(s => { let l = []; listaSlotId = s.id; try { l = svEnLista(c, s); } catch (_) {} finally { listaSlotId = eraSlot; }
     l.slice().sort((a, b) => String(a.puesto || '').localeCompare(String(b.puesto || ''), 'es') || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es')).forEach(x => {
       const m = (x.presentes || {})[s.id] || '', el = svElemDe(x, s.id) || {}, h = m === 'presente' ? svHoraPres(x, s.id) : null, ct = svListaCt[(s.fecha || '') + '|' + svCtClave(x.nombre)];
       filas.push([s.fecha.split('-').reverse().join('/'), s.nombre || '', s.horario || x.puesto_horario || '', x.puesto || '', x.nombre || '', m === 'presente' ? 'Presente' : m === 'ausente' ? 'Ausente' : 'Sin marcar',
-        h ? String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') : ''].concat(svEsKit() ? svKitReporte(el) : [el.chaleco ? 'Sí' : 'No', el.chaleco && el.chaleco !== true ? el.chaleco : '', el.gorra ? 'Sí' : 'No', el.otro || ''], [
+        h ? String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0') : ''].concat(svEsKit() ? svKitReporte(el) : svElemUsado ? [el.chaleco ? 'Sí' : 'No', el.chaleco && el.chaleco !== true ? el.chaleco : '', el.gorra ? 'Sí' : 'No', el.otro || ''] : [], [
         !svCtListo ? '' : !ct ? 'Sin contrato' : ct.estado === 'firmado' ? 'Firmado' : 'Enviado, sin firmar', svTmHay() ? (svTmEsJefe(x) ? (svTmDe(x.post_id).length ? 'Supervisor del equipo' : '') : svTmNombre(x.equipo)) : ''])); }); });
   if (filas.length < 2) { toast('No hay nadie en la lista de ese día'); return; }
   const csv = '\ufeff' + filas.map(f => f.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';')).join('\r\n');
@@ -3165,7 +3171,7 @@ async function svUniTodo(que) {
 function svExtraHTML(x, m) {
   const partes = [];
   if (svEsKit() && svKitFiltro === 'dev') { const n = svKitPend(svElemDe(x, listaSlotId)).length; if (n) partes.push('<button type="button" class="pl-chip pl-devtodo" onclick="svKitDevolvioTodo(\'' + esc(x.post_id) + '\')">↩ Devolvió todo (' + n + ')</button>'); }
-  if (svConElementos() && !svEsKit()) { const el = svElemDe(x, listaSlotId), t = svElemTexto(el), sinNum = !!(el && el.chaleco === true);
+  if (svConElementos() && svElemUsado && !svEsKit()) { const el = svElemDe(x, listaSlotId), t = svElemTexto(el), sinNum = !!(el && el.chaleco === true);
     // Con el chaleco marcado y sin número, el botón lo pide (12-dic, Luchito: «poder asignarle el número de chaleco que tiene cada trabajador»).
     if (m === 'presente' || t) partes.push('<button type="button" class="pl-chip' + (t ? ' on' : '') + '" onclick="svAbrirElementos(\'' + esc(x.post_id) + '\')">' + (t ? esc(sinNum ? t.replace(/^Chaleco/, 'Chaleco · poner nº') : t) : '+ Elementos') + '</button>');
     // La gorra, a un toque (12-dic, Luchito: «agregar si se le entregó gorra»); entregada, se ve en el botón de al lado.
@@ -3208,7 +3214,7 @@ function renderLista() {
   { const o = (v, txt, n) => '<option value="' + v + '"' + ((svSoloTarde ? 'tarde' : svMarcaFiltro) === v ? ' selected' : '') + '>' + txt + ' · ' + n + '</option>';
     document.getElementById('listaEstado').innerHTML = base.length ? '<select class="lista-sector" aria-label="Estado" onchange="svEstadoSel(this.value)"><option value="">' + (sl && sl.nombre ? 'En el turno' : 'Convocados') + ' · ' + pres + ' de ' + base.length + ' presentes</option>' + o('presente', 'Presentes', pres) + o('ausente', 'Ausentes', aus) + o('sin', 'Sin marcar', base.length - pres - aus) + (tardes ? o('tarde', 'Tarde', tardes.size) : '') + '</select>' : ''; }
   document.getElementById('listaResumen').innerHTML = SV_APP_EXT ? (svEsKit() ? svKitResumenHTML(base) : svChResumenHTML(base)) : svUniResumenHTML(base);
-  document.getElementById('listaAcc').innerHTML = (SV_APP_EXT && base.length ? '<button type="button" class="lista-acc-b" onclick="svReporte()" title="Baja un archivo para Excel con todos los turnos del día: presentes, ' + (svEsKit() ? 'la ropa entregada y lo que falta devolver' : 'chaleco, gorra') + ', contrato y equipo">↓ Reporte</button>' : '')
+  document.getElementById('listaAcc').innerHTML = (SV_APP_EXT && base.length ? '<button type="button" class="lista-acc-b" onclick="svReporte()" title="Baja un archivo para Excel con todos los turnos del día: presentes, ' + (svEsKit() ? 'la ropa entregada y lo que falta devolver, ' : svElemUsado ? 'chaleco, gorra, ' : '') + 'contrato y equipo">↓ Reporte</button>' : '')
     + (SV_APP_EXT && svComs !== null && sl && !todos ? (n => '<button type="button" class="lista-acc-b" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">' + (n ? 'Comentarios · ' + n : '+ Comentario del turno') + '</button>')(svComsDe(listaSlotId).length) : '');
   const sector = document.getElementById('listaSector').value;
   svTmSelect();
