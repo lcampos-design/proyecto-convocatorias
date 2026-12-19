@@ -1405,18 +1405,14 @@ body.pl-modo{overflow:hidden}
 #planilla .pl-t td.pd.esp{background:#fff2cc}
 #planilla .pl-t td.pd.sm{background:#efefef;color:#555}
 #planilla .pl-t td.pd:hover{box-shadow:inset 0 0 0 2px #1a73e8}
-#planilla .pl-t .pl-est{border:0;background:transparent;font:inherit;font-size:12px;cursor:pointer;padding:0 2px;color:#000;text-align:center}
-#planilla .pl-t .pl-est.confirmado{color:#137333;font-weight:700}
-#planilla .pl-t .pl-est.rechazado{color:#b3261e}
-#planilla .pl-t td.pm{color:#555}
-#planilla .pl-t td.pm.reb,#planilla .pl-t td.pm.fallo,#planilla .pl-t td.pm.spam{color:#b3261e;font-weight:700}
 #planilla .pl-t .po{text-align:left;min-width:240px;max-width:420px;white-space:normal}
 #planilla .pl-t td.po{cursor:text}
 #planilla .pl-t td.po:focus{outline:2px solid #1a73e8;outline-offset:-2px;background:#fff}
 #planilla .pl-t tr.pl-sub td{background:#d9d9d9;font-weight:700;text-align:left;text-transform:uppercase}
 #planilla .pl-t tr.pl-sub small{font-weight:400;color:#555;margin-left:6px}
-#planilla .pl-t tr.bk td.pn{font-weight:700}
-#planilla .pl-t tr.pl-no td:not(.pd):not(.pe){color:#8a8a8a}
+#planilla .pl-t tr.pl-sub.conf td{background:#d9ead3}
+#planilla .pl-t tr.pl-sub.sinr td{background:#fff2cc}
+#planilla .pl-t tr.pl-libre td.pn{color:#999}
 #planilla .pl-t tr.pl-tot td{background:#f3f3f3;font-weight:700;text-align:center}
 #planilla .pl-t tr.pl-tot td[colspan="5"]{text-align:left;font-weight:400;color:#444}
 #planilla .pl-t tr.pl-nadie td{color:#71717a;text-align:left}
@@ -13992,16 +13988,20 @@ function plPuesto(id) {
 }
 // Lo que dice cada día: SI (confirmó), lo de la disponibilidad del mes (Arena), sin responder, sin mail, NO.
 const PL_DIA = { si: 'SI', dsi: 'Dispo SI', dno: 'Dispo NO', no: 'NO', sm: 'Sin mail', esp: 'Sin responder', vac: '' };
-function plSecciones(c) {
+// 19-dic, 2.ª vuelta (Thomas: «sólo tendría que indicar qué personas están confirmadas y cuáles son las filas pendientes:
+// los confirmados, los sin responder y los cupos que faltan cubrir, eso es lo que realmente nos importa»): por puesto, los
+// que ocupan el cupo partidos en Confirmados / Sin responder, y después las filas vacías que faltan para llegar al cupo,
+// numeradas del 1 al cupo como la base madre. Sin back-ups, sin los que no van, sin estado ni mail.
+function plSecciones(c, todos) {
   const cPosts = posts.filter(x => x.convId === c.id);
   const orden = (a, b) => tgApNom(a.nombre).localeCompare(tgApNom(b.nombre), 'es');
   const q = hiNorm(PL.q || ''), qd = String(PL.q || '').replace(/\D/g, '');
   const pasa = x => { if (!q) return true; const per = personaPorId(x.personaId) || {};
     return hiNorm(x.nombre || '').includes(q) || (qd.length >= 3 && (String(per.cuit || x.cuit || '').replace(/\D/g, '').includes(qd) || String(per.tel || '').replace(/\D/g, '').includes(qd))); };
-  return (c.puestos || []).filter(p => !PL.puesto || p.id === PL.puesto).map(p => {
-    const dl = fechasDePuesto(c, p).slice().sort(), mios = cPosts.filter(x => x.puestoId === p.id);
-    const tit = mios.filter(ocupaCupo).sort(orden), bks = mios.filter(x => x.backup && x.estado !== 'rechazado').sort(orden), nos = mios.filter(x => x.estado === 'rechazado').sort(orden);
-    return { p, dl, tit, bks, nos, ver: { tit: tit.filter(pasa), bks: bks.filter(pasa), nos: nos.filter(pasa) } };
+  return (c.puestos || []).filter(p => todos || !PL.puesto || p.id === PL.puesto).map(p => {
+    const dl = fechasDePuesto(c, p).slice().sort(), tit = cPosts.filter(x => x.puestoId === p.id && ocupaCupo(x)).sort(orden);
+    const conf = tit.filter(esConfirmado), sinr = tit.filter(x => !esConfirmado(x)), cupo = Number(p.cupos) || 0, libres = Math.max(0, cupo - tit.length);
+    return { p, dl, cupo, tit, conf, sinr, libres, ver: { conf: conf.filter(pasa), sinr: sinr.filter(pasa), libres: q ? 0 : libres } };
   });
 }
 function plRender(forzar) {
@@ -14010,45 +14010,37 @@ function plRender(forzar) {
   const act = document.activeElement;
   if (!forzar && act && act.classList && act.classList.contains('po') && hoja.contains(act)) { PL.pend = true; return; }
   PL.pend = false;
-  const cPosts = posts.filter(x => x.convId === c.id);
-  document.getElementById('plPuestos').innerHTML = (c.puestos || []).length > 1
-    ? '<button class="pl-pu' + (!PL.puesto ? ' on' : '') + '" onclick="plPuesto(\'\')">Todos<small>' + cPosts.filter(x => x.estado !== 'rechazado').length + '</small></button>'
-      + (c.puestos || []).map(p => '<button class="pl-pu' + (PL.puesto === p.id ? ' on' : '') + '" onclick="plPuesto(\'' + p.id + '\')">' + eN(p.nombre) + '<small>' + cPosts.filter(x => x.puestoId === p.id && x.estado !== 'rechazado').length + '</small></button>').join('')
+  const todas = plSecciones(c, true), cuenta = l => l.reduce((n, s) => n + s.conf.length, 0) + ' de ' + l.reduce((n, s) => n + s.cupo, 0);
+  document.getElementById('plPuestos').innerHTML = todas.length > 1
+    ? '<button class="pl-pu' + (!PL.puesto ? ' on' : '') + '" onclick="plPuesto(\'\')" title="Confirmados de los cupos">Todos<small>' + cuenta(todas) + '</small></button>'
+      + todas.map(s => '<button class="pl-pu' + (PL.puesto === s.p.id ? ' on' : '') + '" onclick="plPuesto(\'' + s.p.id + '\')" title="Confirmados de los cupos">' + eN(s.p.nombre) + '<small>' + cuenta([s]) + '</small></button>').join('')
     : '';
-  const est = x => '<select class="pl-est ' + x.estado + '" onchange="plEstado(\'' + x.id + '\', this)">'
-    + [['pendiente', 'Pendiente'], ['en_revision', 'En revisión'], ['aprobado', 'Aprobado'], ['confirmado', 'Confirmado'], ['rechazado', x.confirmacion === 'no' ? 'No viene' : 'Rechazado']]
-      .map(([v, t]) => '<option value="' + v + '"' + (x.estado === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>';
   const secs = plSecciones(c), buscando = !!String(PL.q || '').trim();
   const html = secs.map(s => {
-    const { p, dl, ver } = s, cupo = Number(p.cupos) || 0, cols = 9 + dl.length;
-    if (buscando && !ver.tit.length && !ver.bks.length && !ver.nos.length) return '';
-    const fila = (x, n, cls) => {
-      const per = personaPorId(x.personaId) || {}, an = apellidoYNombre(nombrePropio(x.nombre || '')), m = gmEstadoDe(x);
+    const { p, dl, ver, cupo } = s, cols = 7 + dl.length;
+    if (buscando && !ver.conf.length && !ver.sinr.length) return '';
+    const fila = (x, n) => {
+      const per = personaPorId(x.personaId) || {}, an = apellidoYNombre(nombrePropio(x.nombre || ''));
       const dias = dl.map(d => { const z = baseCelda(c, x, d); return '<td class="pd ' + z.k + '" title="' + e(z.tit) + '" onclick="plTocar(\'' + x.id + '\',\'' + d + '\')">' + (PL_DIA[z.k] || '') + '</td>'; }).join('');
-      return '<tr class="' + cls + '"><td class="pn">' + n + '</td><td>' + e(an.apellido || an.nombre) + (per.out_flag ? ' <span class="pl-out" title="' + e(per.out_categoria || 'OUT') + '">OUT</span>' : '') + '</td><td>' + e(an.apellido ? an.nombre : '') + '</td>'
+      return '<tr><td class="pn">' + n + '</td><td>' + e(an.apellido || an.nombre) + (per.out_flag ? ' <span class="pl-out" title="' + e(per.out_categoria || 'OUT') + '">OUT</span>' : '') + '</td><td>' + e(an.apellido ? an.nombre : '') + '</td>'
         + '<td>' + e(per.cuit || x.cuit || '') + '</td><td>' + e(per.tel || '') + '</td><td>' + e(baseViandaDe(x)) + '</td>' + dias
-        + '<td class="pe">' + est(x) + '</td><td class="pm ' + m.k + '" title="' + e(m.t) + '">' + (GM_EST[m.k] || '') + '</td>'
         + '<td class="po" contenteditable="plaintext-only" spellcheck="false" data-id="' + x.id + '" onblur="plNota(this)" onkeydown="plNotaTecla(event, this)">' + e(x.notas || '') + '</td></tr>';
     };
-    const sub = (t, n) => '<tr class="pl-sub"><td colspan="' + cols + '">' + t + ' <small>' + n + '</small></td></tr>';
-    const cuerpo = ver.tit.map((x, i) => fila(x, i + 1, '')).join('')
-      + (ver.bks.length ? sub('Back-ups', ver.bks.length) + ver.bks.map((x, i) => fila(x, 'BK', 'bk')).join('') : '')
-      + (ver.nos.length ? sub('No van', ver.nos.length) + ver.nos.map(x => fila(x, '—', 'pl-no')).join('') : '');
-    const tot = '<tr class="pl-tot"><td></td><td colspan="5">' + s.tit.length + ' de ' + cupo + (s.bks.length ? ' · ' + s.bks.length + ' back-up' + (s.bks.length === 1 ? '' : 's') : '') + (p.horario ? ' · ' + e(p.horario) : '') + '</td>'
-      + dl.map(d => { const n = s.tit.filter(x => gCatDia(c, x, d) === 'conf').length; return '<td title="Confirmaron ese día">' + n + ' SI</td>'; }).join('') + '<td colspan="3"></td></tr>';
+    const sub = (t, n, k) => '<tr class="pl-sub ' + k + '"><td colspan="' + cols + '">' + t + ' <small>' + n + '</small></td></tr>';
+    let n = 0;
+    const vacia = () => '<tr class="pl-libre"><td class="pn">' + (++n) + '</td>' + '<td></td>'.repeat(cols - 1) + '</tr>';
+    const cuerpo = (ver.conf.length ? sub('Confirmados', ver.conf.length, 'conf') + ver.conf.map(x => fila(x, ++n)).join('') : '')
+      + (ver.sinr.length ? sub('Sin responder', ver.sinr.length, 'sinr') + ver.sinr.map(x => fila(x, ++n)).join('') : '')
+      + (ver.libres ? sub('A cubrir', ver.libres, 'libre') + Array.from({ length: Math.min(ver.libres, 300) }, vacia).join('') : '');
+    const tot = '<tr class="pl-tot"><td></td><td colspan="5">Cupo ' + cupo + (p.horario ? ' · ' + e(p.horario) : '') + '</td>'
+      + dl.map(d => { const k = s.tit.filter(x => gCatDia(c, x, d) === 'conf').length; return '<td title="Confirmaron ese día, de ' + cupo + ' del cupo">' + k + ' de ' + cupo + '</td>'; }).join('') + '<td></td></tr>';
     return '<table class="pl-t"><thead><tr><th class="pn">' + e(String(p.nombre || '').toUpperCase()) + '</th><th>Apellido</th><th>Nombre</th><th>CUIL</th><th>Teléfono</th><th>Vianda</th>'
-      + dl.map(d => '<th>' + e(diaCorto(d)) + '</th>').join('') + '<th>Estado</th><th>Mail</th><th class="po">Observaciones</th></tr></thead><tbody>'
-      + (cuerpo || '<tr class="pl-nadie"><td colspan="' + cols + '">Todavía no hay nadie en este puesto</td></tr>') + tot + '</tbody></table>';
+      + dl.map(d => '<th>' + e(diaCorto(d)) + '</th>').join('') + '<th class="po">Observaciones</th></tr></thead><tbody>'
+      + (cuerpo || '<tr class="pl-nadie"><td colspan="' + cols + '">Sin cupo</td></tr>') + tot + '</tbody></table>';
   }).join('');
   hoja.innerHTML = html || '<div class="pl-vacio">' + (buscando ? 'Nadie con esa búsqueda' : 'El evento no tiene puestos') + '</div>';
 }
 async function plTocar(id, d) { const pr = baseTocar(id, d); plRender(); try { await pr; } catch (_) {} plRender(); }
-async function plEstado(id, sel) {
-  const x = posts.find(y => y.id === id); if (!x) return;
-  const antes = x.estado; x.estado = sel.value; plRender(true);
-  try { await sbUpdate('postulaciones', id, { estado: x.estado }); }
-  catch (_) { x.estado = antes; plRender(true); toast('No se pudo guardar el estado'); }
-}
 function plNotaTecla(ev, td) {
   if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); td.blur(); }
   else if (ev.key === 'Escape') { const x = posts.find(y => y.id === td.dataset.id); td.textContent = (x && x.notas) || ''; td.blur(); }
@@ -14065,20 +14057,20 @@ async function plNota(td) {
 }
 function plExcel() {
   const c = convs.find(x => x.id === PL.convId); if (!c) return;
-  const filas = [], cab = [];
+  const filas = [], cab = [], neg = [];
   plSecciones(c).forEach(s => {
     if (filas.length) filas.push([]);
-    cab.push(filas.length);
-    filas.push([String(s.p.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELÉFONO', 'VIANDA'].concat(s.dl.map(d => diaCorto(d).toUpperCase()), ['ESTADO', 'MAIL', 'OBSERVACIONES']));
-    const fila = (x, n) => { const per = personaPorId(x.personaId) || {}, an = apellidoYNombre(nombrePropio(x.nombre || ''));
-      return [n, an.apellido || an.nombre, an.apellido ? an.nombre : '', per.cuit || x.cuit || '', per.tel || '', baseViandaDe(x)]
-        .concat(s.dl.map(d => PL_DIA[baseCelda(c, x, d).k] || ''), [x.estado === 'rechazado' ? (x.confirmacion === 'no' ? 'No viene' : 'Rechazado') : ({ pendiente: 'Pendiente', en_revision: 'En revisión', aprobado: 'Aprobado', confirmado: 'Confirmado' }[x.estado] || x.estado), GM_EST[gmEstadoDe(x).k] || '', x.notas || '']); };
-    s.ver.tit.forEach((x, i) => filas.push(fila(x, i + 1)));
-    s.ver.bks.forEach(x => filas.push(fila(x, 'BK')));
-    s.ver.nos.forEach(x => filas.push(fila(x, 'NO')));
+    const enc = [String(s.p.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELÉFONO', 'VIANDA'].concat(s.dl.map(d => diaCorto(d).toUpperCase()), ['OBSERVACIONES']);
+    cab.push(filas.length); filas.push(enc);
+    let n = 0;
+    const fila = x => { const per = personaPorId(x.personaId) || {}, an = apellidoYNombre(nombrePropio(x.nombre || ''));
+      return [++n, an.apellido || an.nombre, an.apellido ? an.nombre : '', per.cuit || x.cuit || '', per.tel || '', baseViandaDe(x)].concat(s.dl.map(d => PL_DIA[baseCelda(c, x, d).k] || ''), [x.notas || '']); };
+    const grupo = (t, l) => { if (!l.length) return; neg.push(filas.length); filas.push([t + ' (' + l.length + ')']); l.forEach(x => filas.push(fila(x))); };
+    grupo('Confirmados', s.ver.conf); grupo('Sin responder', s.ver.sinr);
+    if (s.ver.libres) { neg.push(filas.length); filas.push(['A cubrir (' + s.ver.libres + ')']); for (let i = 0; i < s.ver.libres; i++) filas.push([++n].concat(Array(enc.length - 1).fill(''))); }
   });
   const nom = String(c.nombre || 'Evento').replace(/[\\/:*?"<>|]/g, ' ').trim();
-  descargarLibro('Planilla ' + nom + '.xlsx', [{ nombre: c.nombre, titulo: c.nombre, subtitulo: diasTexto(convFechasArr(c).slice().sort()), filas, cabeceras: cab }]);
+  descargarLibro('Planilla ' + nom + '.xlsx', [{ nombre: c.nombre, titulo: c.nombre, subtitulo: diasTexto(convFechasArr(c).slice().sort()), filas, cabeceras: cab, negritas: neg }]);
 }
 // ── Copiar la base de otro show: los sectores (los que falten, con su cupo, horario y monto) y la misma gente en cada uno.
 // Quedan aprobados y sin mail. Con la misma cantidad de fechas, quien iba sólo algunos días va los mismos (el 1.º y el 2.º).
