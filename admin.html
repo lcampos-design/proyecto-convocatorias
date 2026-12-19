@@ -1417,10 +1417,16 @@ body.pl-modo{overflow:hidden}
 #planilla .pl-t td.po{cursor:text}
 #planilla .pl-t td.po:focus{outline:2px solid #1a73e8;outline-offset:-2px;background:#fff}
 #planilla .pl-t tr.pl-sub td{background:#d9d9d9;font-weight:700;text-align:left;text-transform:uppercase}
-#planilla .pl-t tr.pl-sub small{font-weight:400;color:#555;margin-left:6px}
+#planilla .pl-t tr.pl-sub small{font-weight:400;color:#555;margin-left:6px;text-transform:none}
 #planilla .pl-t tr.pl-sub.conf td{background:#d9ead3}
 #planilla .pl-t tr.pl-sub.sinr td{background:#fff2cc}
 #planilla .pl-t tr.pl-libre td.pn{color:#999}
+#planilla .pl-t td.ps-si{color:#137333;font-weight:700}
+#planilla .pl-t td.ps-no,#planilla .pl-t td.ps-mal{color:#b3261e;font-weight:700}
+#planilla .pl-t td.ps-sm,#planilla .pl-t td.ps-esp{color:#666}
+#planilla .pl-t td.ps-resp{color:#7f6000}
+#planilla .pl-t tr.pl-sub.bk td{background:#d9d9d9}
+#planilla .pl-t tr.pl-no td:not(.pd):not(.ps){color:#8a8a8a}
 #planilla .pl-t tr.pl-tot td{background:#f3f3f3;font-weight:700;text-align:center}
 #planilla .pl-t tr.pl-tot td[colspan="5"]{text-align:left;font-weight:400;color:#444}
 #planilla .pl-t tr.pl-nadie td{color:#71717a;text-align:left}
@@ -14009,7 +14015,9 @@ function plSecciones(c, todos) {
   return (c.puestos || []).filter(p => todos || !PL.puesto || p.id === PL.puesto).map(p => {
     const dl = fechasDePuesto(c, p).slice().sort(), tit = cPosts.filter(x => x.puestoId === p.id && ocupaCupo(x)).sort(orden);
     const conf = tit.filter(esConfirmado), sinr = tit.filter(x => !esConfirmado(x)), cupo = Number(p.cupos) || 0, libres = Math.max(0, cupo - tit.length);
-    return { p, dl, cupo, tit, conf, sinr, libres, ver: { conf: conf.filter(pasa), sinr: sinr.filter(pasa), libres: q ? 0 : libres } };
+    const rk = x => x.estado === 'rechazado' ? 2 : esConfirmado(x) ? 0 : 1;
+    const bks = cPosts.filter(x => x.puestoId === p.id && x.backup).sort((a, b) => rk(a) - rk(b) || orden(a, b));
+    return { p, dl, cupo, tit, conf, sinr, libres, bks, ver: { conf: conf.filter(pasa), sinr: sinr.filter(pasa), libres: q ? 0 : libres, bks: bks.filter(pasa) } };
   });
 }
 function plRender(forzar) {
@@ -14025,13 +14033,15 @@ function plRender(forzar) {
     : '';
   const secs = plSecciones(c), buscando = !!String(PL.q || '').trim();
   const html = secs.map(s => {
-    const { p, dl, ver, cupo } = s, cols = 7 + dl.length;
-    if (buscando && !ver.conf.length && !ver.sinr.length) return '';
+    const { p, dl, ver, cupo } = s, cols = 8 + dl.length;
+    if (buscando && !ver.conf.length && !ver.sinr.length && !ver.bks.length) return '';
     const fila = (x, n) => {
       const per = personaPorId(x.personaId) || {}, an = apellidoYNombre(nombrePropio(x.nombre || ''));
       const dias = dl.map(d => { const z = baseCelda(c, x, d); return '<td class="pd ' + z.k + '" title="' + e(z.tit) + '" onclick="plTocar(\'' + x.id + '\',\'' + d + '\')">' + (PL_DIA[z.k] || '') + '</td>'; }).join('');
-      return '<tr><td class="pn">' + n + '</td><td>' + e(an.apellido || an.nombre) + (per.out_flag ? ' <span class="pl-out" title="' + e(per.out_categoria || 'OUT') + '">OUT</span>' : '') + '</td><td>' + e(an.apellido ? an.nombre : '') + '</td>'
+      const st = plEstadoDe(x);
+      return '<tr' + (x.estado === 'rechazado' ? ' class="pl-no"' : '') + '><td class="pn">' + n + '</td><td>' + e(an.apellido || an.nombre) + (per.out_flag ? ' <span class="pl-out" title="' + e(per.out_categoria || 'OUT') + '">OUT</span>' : '') + '</td><td>' + e(an.apellido ? an.nombre : '') + '</td>'
         + '<td>' + e(per.cuit || x.cuit || '') + '</td><td>' + e(per.tel || '') + '</td><td>' + e(baseViandaDe(x)) + '</td>' + dias
+        + '<td class="ps ps-' + st.k + '"' + (st.tit ? ' title="' + e(st.tit) + '"' : '') + '>' + e(st.t) + '</td>'
         + '<td class="po" contenteditable="plaintext-only" spellcheck="false" data-id="' + x.id + '" onblur="plNota(this)" onkeydown="plNotaTecla(event, this)">' + e(x.notas || '') + '</td></tr>';
     };
     const sub = (t, n, k) => '<tr class="pl-sub ' + k + '"><td colspan="' + cols + '">' + t + ' <small>' + n + '</small></td></tr>';
@@ -14039,14 +14049,26 @@ function plRender(forzar) {
     const vacia = () => '<tr class="pl-libre"><td class="pn">' + (++n) + '</td>' + '<td></td>'.repeat(cols - 1) + '</tr>';
     const cuerpo = (ver.conf.length ? sub('Confirmados', ver.conf.length, 'conf') + ver.conf.map(x => fila(x, ++n)).join('') : '')
       + (ver.sinr.length ? sub('Sin responder', ver.sinr.length, 'sinr') + ver.sinr.map(x => fila(x, ++n)).join('') : '')
-      + (ver.libres ? sub('A cubrir', ver.libres, 'libre') + Array.from({ length: Math.min(ver.libres, 300) }, vacia).join('') : '');
+      + (ver.libres ? sub('A cubrir', ver.libres, 'libre') + Array.from({ length: Math.min(ver.libres, 300) }, vacia).join('') : '')
+      // 19-dic (Thomas: «estaría bueno que muestre back-ups y su estado»): debajo, sin ocupar el cupo.
+      + (ver.bks.length ? sub('Back-ups', s.bks.filter(x => x.estado !== 'rechazado').length + (Number(p.backups) ? ' de ' + Number(p.backups) : ''), 'bk') + ver.bks.map(x => fila(x, 'BK')).join('') : '');
     const tot = '<tr class="pl-tot"><td></td><td colspan="5">Cupo ' + cupo + (p.horario ? ' · ' + e(p.horario) : '') + '</td>'
-      + dl.map(d => { const k = s.tit.filter(x => gCatDia(c, x, d) === 'conf').length; return '<td title="Confirmaron ese día, de ' + cupo + ' del cupo">' + k + ' de ' + cupo + '</td>'; }).join('') + '<td></td></tr>';
+      + dl.map(d => { const k = s.tit.filter(x => gCatDia(c, x, d) === 'conf').length; return '<td title="Confirmaron ese día, de ' + cupo + ' del cupo">' + k + ' de ' + cupo + '</td>'; }).join('') + '<td colspan="2"></td></tr>';
     return '<table class="pl-t"><thead><tr><th class="pn">' + e(String(p.nombre || '').toUpperCase()) + '</th><th>Apellido</th><th>Nombre</th><th>CUIL</th><th>Teléfono</th><th>Vianda</th>'
-      + dl.map(d => '<th>' + e(diaCorto(d)) + '</th>').join('') + '<th class="po">Observaciones</th></tr></thead><tbody>'
+      + dl.map(d => '<th>' + e(diaCorto(d)) + '</th>').join('') + '<th>Estado</th><th class="po">Observaciones</th></tr></thead><tbody>'
       + (cuerpo || '<tr class="pl-nadie"><td colspan="' + cols + '">Sin cupo</td></tr>') + tot + '</tbody></table>';
   }).join('');
   hoja.innerHTML = html || '<div class="pl-vacio">' + (buscando ? 'Nadie con esa búsqueda' : 'El evento no tiene puestos') + '</div>';
+}
+// El estado de cada uno, en una palabra: confirmó, sin mail o sin responder (con lo del mail), y en los back-ups, en espera
+// (todavía sin el mail; «mail guardado» si sube solo con el automático) o dijo que no.
+function plEstadoDe(x) {
+  if (x.estado === 'rechazado') return { k: 'no', t: x.confirmacion === 'no' ? 'Dijo que no' : 'Rechazado' };
+  if (esConfirmado(x)) return { k: 'si', t: 'Confirmó' };
+  const m = gmEstadoDe(x);
+  if (m.k === 'sin') return x.backup ? { k: 'esp', t: bkGuardado(x) ? 'En espera · mail guardado' : 'En espera', tit: 'Back-up: todavía no se le mandó el mail' + (bkGuardado(x) ? '. Con el automático, le sale solo cuando le toque subir.' : '') } : { k: 'sm', t: 'Sin mail', tit: 'Todavía no se le mandó el mail' };
+  if (['reb', 'fallo', 'spam'].includes(m.k)) return { k: 'mal', t: GM_EST[m.k], tit: m.t };
+  return { k: 'resp', t: m.k === 'abr' ? 'Sin responder · lo abrió' : 'Sin responder', tit: m.t };
 }
 async function plTocar(id, d) { const pr = baseTocar(id, d); plRender(); try { await pr; } catch (_) {} plRender(); }
 function plNotaTecla(ev, td) {
@@ -14068,14 +14090,15 @@ function plExcel() {
   const filas = [], cab = [], neg = [];
   plSecciones(c).forEach(s => {
     if (filas.length) filas.push([]);
-    const enc = [String(s.p.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELÉFONO', 'VIANDA'].concat(s.dl.map(d => diaCorto(d).toUpperCase()), ['OBSERVACIONES']);
+    const enc = [String(s.p.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELÉFONO', 'VIANDA'].concat(s.dl.map(d => diaCorto(d).toUpperCase()), ['ESTADO', 'OBSERVACIONES']);
     cab.push(filas.length); filas.push(enc);
     let n = 0;
-    const fila = x => { const per = personaPorId(x.personaId) || {}, an = apellidoYNombre(nombrePropio(x.nombre || ''));
-      return [++n, an.apellido || an.nombre, an.apellido ? an.nombre : '', per.cuit || x.cuit || '', per.tel || '', baseViandaDe(x)].concat(s.dl.map(d => PL_DIA[baseCelda(c, x, d).k] || ''), [x.notas || '']); };
+    const fila = (x, bk) => { const per = personaPorId(x.personaId) || {}, an = apellidoYNombre(nombrePropio(x.nombre || ''));
+      return [bk ? 'BK' : ++n, an.apellido || an.nombre, an.apellido ? an.nombre : '', per.cuit || x.cuit || '', per.tel || '', baseViandaDe(x)].concat(s.dl.map(d => PL_DIA[baseCelda(c, x, d).k] || ''), [plEstadoDe(x).t, x.notas || '']); };
     const grupo = (t, l) => { if (!l.length) return; neg.push(filas.length); filas.push([t + ' (' + l.length + ')']); l.forEach(x => filas.push(fila(x))); };
     grupo('Confirmados', s.ver.conf); grupo('Sin responder', s.ver.sinr);
     if (s.ver.libres) { neg.push(filas.length); filas.push(['A cubrir (' + s.ver.libres + ')']); for (let i = 0; i < s.ver.libres; i++) filas.push([++n].concat(Array(enc.length - 1).fill(''))); }
+    if (s.ver.bks.length) { neg.push(filas.length); filas.push(['Back-ups (' + s.ver.bks.length + ')']); s.ver.bks.forEach(x => filas.push(fila(x, true))); }
   });
   const nom = String(c.nombre || 'Evento').replace(/[\\/:*?"<>|]/g, ' ').trim();
   descargarLibro('Planilla ' + nom + '.xlsx', [{ nombre: c.nombre, titulo: c.nombre, subtitulo: diasTexto(convFechasArr(c).slice().sort()), filas, cabeceras: cab, negritas: neg }]);
