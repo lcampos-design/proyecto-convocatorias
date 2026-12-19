@@ -3547,7 +3547,7 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     <div class="modal-title"><span id="mPersonTitle">Agregar persona</span><button class="mclose" onclick="closeM('mPerson')">✕</button></div>
     <div class="fg"><label>Nombre completo *</label><input type="text" class="fi" id="pNombre" placeholder="Ej: Juan Pérez"></div>
     <div class="frow">
-      <div class="fg"><label>Área *</label><select class="fi" id="pArea"><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
+      <div class="fg"><label>Área *</label><select class="fi" id="pArea" onchange="pAreaCambio()"><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
       <div class="fg"><label>Estado</label><select class="fi" id="pEstado"><option value="pendiente">Pendiente</option><option value="contactado">Contactado</option><option value="confirmado">Confirmado</option><option value="no_asiste">No asiste</option></select></div>
     </div>
     <div class="frow">
@@ -3555,6 +3555,16 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
       <div class="fg"><label>Teléfono</label><input type="text" class="fi" id="pTel" placeholder="+54 11..."></div>
     </div>
     <div class="fg"><label>CUIT / CUIL</label><input type="text" class="fi" id="pCuit" placeholder="20-12345678-9"></div>
+    <!-- 18-dic (Mercedes): la fecha de nacimiento y el CV con foto, obligatorios; el Instagram, opcional. Como en el formulario. -->
+    <div class="frow">
+      <div class="fg"><label>Fecha de nacimiento *</label><input type="date" class="fi" id="pNacimiento"></div>
+      <div class="fg"><label>Instagram</label><input type="text" class="fi" id="pInstagram" placeholder="@usuario" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    </div>
+    <div class="fg"><label>CV con foto *</label>
+      <div id="pCvActual" style="font-size:12px;color:#6b7280;margin-bottom:4px"></div>
+      <input type="file" id="pCvFile" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" style="font-size:12px" onchange="pCvElegir()">
+      <div id="pCvEstado" style="font-size:12px;color:#9ca3af;margin-top:4px"></div>
+    </div>
     <div id="pBancoBlock" style="display:none">
       <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#9ca3af;margin:8px 0 8px">Datos bancarios</div>
       <div id="pBancoAr" style="display:none">
@@ -7623,49 +7633,93 @@ async function savePerson() {
     const dup = people.find(p => p.cuit && p.cuit === cuit && p.id !== editPersonId);
     if (dup && !confirm(`⚠ El CUIT ${cuit} ya existe para "${dup.nombre}". ¿Continuar de todas formas?`)) return;
   }
-  const cambioBanco = editPersonId ? leerBancoPersona() : null;
+  const cambioBanco = leerBancoPersona();
   if (cambioBanco === false) return;
+  // El CV con foto (18-dic): obligatorio al agregar a alguien; al editar, si se sube otro.
+  const pEdit = editPersonId ? people.find(x => x.id === editPersonId) : null;
+  if (!editPersonId && !pCvNuevo) { toast('Falta el CV con foto'); return; }
   const d = { id: editPersonId || uid(), nombre: nom, area: document.getElementById('pArea').value, estado: document.getElementById('pEstado').value, email: document.getElementById('pEmail').value.trim() || null, tel: document.getElementById('pTel').value.trim() || null, cuit, notas: document.getElementById('pNotas').value.trim() || null, etiquetas: formEtiquetas.filter(t => !esProbar(t)).concat(formAProbar.map(x => etiquetaProbar(x, (document.getElementById('pProbarServ') || {}).value || ''))), posiciones: formPosiciones.slice(), localidad: document.getElementById('pLocalidad').value.trim() || null, recomendado: document.getElementById('pRecom').checked };
+  // El CV nuevo va a su ficha (personas.cv), sin tocar lo demás que tenga (los otros archivos, el perfil).
+  const cvNuevo = pCvNuevo;
+  if (cvNuevo) {
+    let cv = Object.assign({}, (pEdit && pEdit.cv) || {});
+    if (pEdit) { try { const { data } = await sb.from('personas').select('cv').eq('id', pEdit.id).single(); if (data && data.cv) cv = Object.assign({}, data.cv); } catch (_) {} }
+    d.cv = Object.assign(cv, { archivo: cvNuevo, fechaEnvio: cv.fechaEnvio || hoyLocalISO() });
+  }
   if (editPersonId) { const i = people.findIndex(x => x.id === editPersonId); if (i >= 0) people[i] = { ...people[i], ...d }; pIdxLista = null; }
   else people.push(d);
   nomRefresh(); closeM('mPerson');
   try { const db = document.getElementById('dispBody'); if (db && db.offsetParent !== null && dispRows.length) renderDispBody(); } catch (_) {}
   try { await sbUpsert('personas', d); toast(editPersonId ? 'Actualizada' : 'Persona agregada'); } catch (_) {}
-  if (cambioBanco) await guardarBancoPersona(cambioBanco);
+  if (cambioBanco) await guardarBancoPersona(cambioBanco, d);
 }
 
 // Los datos bancarios están en la inscripción, no en la persona, y la lista no
 // los trae: se buscan al abrir. Si no llegan, los campos quedan bloqueados, así
 // un error de red no termina borrando el CBU al guardar.
-let bancoPersona = null;   // { personaId, doc, esEs, antes }
+// 18-dic (Mercedes: «¿podremos habilitar desde Nómina la opción de cargar y editar los datos bancarios aunque la persona no
+// haya completado el formulario de inscripción? Damos de alta personas manualmente»): a quien no llenó el formulario (o se
+// agrega acá) se le arma la inscripción al guardar, con la fecha de nacimiento, el Instagram y los datos bancarios. Así la
+// liquidación, la planilla del BBVA, el Excel y Mis datos la leen como la de cualquiera. Hace falta el CUIL.
+let bancoPersona = null;   // { personaId, doc, esEs, antes, nueva }
+let pCvNuevo = null;
+function pCvElegir() {
+  const inp = document.getElementById('pCvFile'), est = document.getElementById('pCvEstado'), f = inp.files[0];
+  pCvNuevo = null; if (!f) { est.textContent = ''; return; }
+  if (f.size > 1048576) { est.textContent = '⚠ Pesa ' + (f.size / 1024 / 1024).toFixed(1) + ' MB: el máximo es 1 MB.'; est.style.color = '#9a3412'; inp.value = ''; return; }
+  const r = new FileReader();
+  r.onload = ev => { pCvNuevo = { nombre: f.name, tipo: f.type, datos: ev.target.result }; est.textContent = '✓ ' + f.name + ' (' + (f.size / 1024).toFixed(0) + ' KB)'; est.style.color = '#065f46'; };
+  r.readAsDataURL(f);
+}
+// Sin inscripción, el área de la ventana dice si van CBU o IBAN.
+function pAreaCambio() {
+  const b = bancoPersona; if (!b || !b.nueva) return;
+  b.esEs = document.getElementById('pArea').value === 'espana';
+  document.getElementById('pBancoAr').style.display = b.esEs ? 'none' : '';
+  document.getElementById('pBancoEs').style.display = b.esEs ? '' : 'none';
+}
 async function prepararBancoPersona(p) {
-  bancoPersona = null;
+  bancoPersona = null; pCvNuevo = null;
   const bloque = document.getElementById('pBancoBlock'); if (!bloque) return;
-  bloque.style.display = p ? '' : 'none';
-  if (!p) return;
-  ['pCbu', 'pNroCuenta', 'pBanco', 'pIban', 'pTitular'].forEach(id => { const el = document.getElementById(id); el.value = ''; el.disabled = true; });
+  bloque.style.display = '';
+  ['pCbu', 'pNroCuenta', 'pBanco', 'pIban', 'pTitular', 'pNacimiento', 'pInstagram'].forEach(id => { const el = document.getElementById(id); el.value = ''; el.disabled = !!p; });
+  const cvIn = document.getElementById('pCvFile'), cvEst = document.getElementById('pCvEstado'), cvAct = document.getElementById('pCvActual');
+  cvIn.value = ''; cvEst.textContent = '';
+  const cvSol = p && !(p.cv && p.cv.archivo) ? solConCv(p) : null, cvNom = p ? ((p.cv && p.cv.archivo && p.cv.archivo.nombre) || (cvSol && (cvSol.cv_nombre || 'CV de la inscripción')) || '') : '';
+  cvAct.textContent = !p ? '' : cvNom ? 'El que tiene: ' + cvNom + '. Subí otro sólo si querés cambiarlo.' : 'Todavía no tiene CV.';
+  cvAct.style.display = p ? '' : 'none';
   document.getElementById('pCbuAviso').textContent = '';
   const nota = document.getElementById('pBancoNota');
-  const sol = solicitudDe(p);
-  const esEs = sol ? sol.area === 'espana' : p.area === 'espana';
+  const sol = p ? solicitudDe(p) : null;
+  const esEs = sol ? sol.area === 'espana' : (p ? p.area : document.getElementById('pArea').value) === 'espana';
   document.getElementById('pBancoAr').style.display = esEs ? 'none' : '';
   document.getElementById('pBancoEs').style.display = esEs ? '' : 'none';
-  if (!sol) { nota.textContent = 'No llenó el formulario de inscripción, así que no tiene dónde guardarse el dato bancario.'; return; }
+  document.getElementById('pInvitarDatos').style.display = sol ? '' : 'none';
+  if (!sol) {
+    ['pCbu', 'pNroCuenta', 'pBanco', 'pIban', 'pTitular', 'pNacimiento', 'pInstagram'].forEach(id => { document.getElementById(id).disabled = false; });
+    bancoPersona = { personaId: p ? p.id : null, doc: p ? docNucleo(p.cuit) : null, esEs, antes: {}, nueva: true };
+    nota.textContent = p ? 'No llenó el formulario de inscripción: al guardar se le arma con estos datos (hace falta el CUIL). Así cobra igual que los demás.'
+      : 'Al guardar se le arma la inscripción con estos datos (hace falta el CUIL). Así cobra igual que los que llenaron el formulario.';
+    return;
+  }
   nota.textContent = 'Trayendo los datos bancarios…';
-  const { data, error } = await sb.from('solicitudes').select('cbu,banco,numero_cuenta,iban,titular_cuenta,tiene_cuenta').eq('id', sol.id).single();
+  // La fecha de nacimiento y el Instagram, con los datos bancarios; si la base no tiene el Instagram, sin él.
+  let { data, error } = await sb.from('solicitudes').select('cbu,banco,numero_cuenta,iban,titular_cuenta,tiene_cuenta,fecha_nacimiento,instagram').eq('id', sol.id).single();
+  if (error && /instagram/.test(error.message || '')) ({ data, error } = await sb.from('solicitudes').select('cbu,banco,numero_cuenta,iban,titular_cuenta,tiene_cuenta,fecha_nacimiento').eq('id', sol.id).single());
   if (editPersonId !== p.id) return;   // la cerraron o abrieron a otra mientras tanto
   if (error || !data) { nota.textContent = 'No se pudieron traer los datos bancarios. Cerrá y volvé a abrir para cambiarlos.'; return; }
   Object.assign(sol, data);
-  const antes = esEs ? { iban: data.iban || '', titular_cuenta: data.titular_cuenta || '' }
-                     : { cbu: data.cbu || '', numero_cuenta: data.numero_cuenta || '', banco: data.banco || '' };
-  const campo = { cbu: 'pCbu', numero_cuenta: 'pNroCuenta', banco: 'pBanco', iban: 'pIban', titular_cuenta: 'pTitular' };
-  Object.keys(antes).forEach(k => { const el = document.getElementById(campo[k]); el.value = antes[k]; el.disabled = false; });
-  bancoPersona = { personaId: p.id, doc: docNucleo(p.cuit), esEs, antes };
+  const antes = Object.assign(esEs ? { iban: data.iban || '', titular_cuenta: data.titular_cuenta || '' }
+                                   : { cbu: data.cbu || '', numero_cuenta: data.numero_cuenta || '', banco: data.banco || '' },
+    { fecha_nacimiento: data.fecha_nacimiento ? String(data.fecha_nacimiento).slice(0, 10) : '' }, 'instagram' in data ? { instagram: data.instagram || '' } : {});
+  Object.keys(antes).forEach(k => { const el = document.getElementById(INSC_CAMPO[k]); el.value = antes[k]; el.disabled = false; });
+  bancoPersona = { personaId: p.id, doc: docNucleo(p.cuit), esEs, antes, nueva: false };
   nota.textContent = !esEs && data.tiene_cuenta === false && !data.cbu
     ? 'No tenía cuenta: pidió que le abran una en el BBVA. Cuando el banco la abra, cargá acá el CBU (y sale de la planilla para el banco).'
     : 'Son los de su inscripción. Si los cambiás, se cambian ahí y en la planilla de liquidación.';
   avisoCbuPersona();
 }
+const INSC_CAMPO = { cbu: 'pCbu', numero_cuenta: 'pNroCuenta', banco: 'pBanco', iban: 'pIban', titular_cuenta: 'pTitular', fecha_nacimiento: 'pNacimiento', instagram: 'pInstagram' };
 
 // Las billeteras virtuales, como en el formulario (que no las acepta).
 const CBU_BILLETERAS = [
@@ -7702,19 +7756,29 @@ function ibanValido(v) {
   return resto === 1;
 }
 
-// Lo que cambió de los datos bancarios: null si nada (o si no se pudieron traer),
-// false si hay algo mal y no se guarda.
+// Lo que cambió de la inscripción (datos bancarios, fecha de nacimiento, Instagram): null si nada (o si no se pudieron
+// traer), false si hay algo mal y no se guarda.
 function leerBancoPersona() {
   const b = bancoPersona; if (!b || b.personaId !== editPersonId) return null;
   const v = id => document.getElementById(id).value.trim();
   const d = b.esEs ? { iban: normalizarIban(v('pIban')), titular_cuenta: v('pTitular') }
                    : { cbu: v('pCbu').replace(/\D/g, ''), numero_cuenta: v('pNroCuenta'), banco: v('pBanco') };
+  d.fecha_nacimiento = v('pNacimiento');
+  if (b.nueva || 'instagram' in b.antes) d.instagram = v('pInstagram');
   // Cambió lo que se tocó: el campo distinto de como llegó (7-dic). Antes se comparaba el CBU ya sin espacios ni guiones
   // con el guardado tal cual: un CBU guardado con espacios (o un alias) contaba como cambiado aunque nadie lo tocara, y
   // si no daba, la ficha entera no se guardaba (ni las etiquetas); con un alias, hasta podía borrarlo.
-  const campo = { cbu: 'pCbu', numero_cuenta: 'pNroCuenta', banco: 'pBanco', iban: 'pIban', titular_cuenta: 'pTitular' };
-  const cambios = Object.keys(d).filter(k => v(campo[k]) !== String(b.antes[k] || '').trim());
+  const cambios = Object.keys(d).filter(k => v(INSC_CAMPO[k]) !== String(b.antes[k] || '').trim());
+  // La fecha de nacimiento es obligatoria al agregar a alguien, al armarle la inscripción y si ya la tenía (no se borra).
+  const p = editPersonId ? people.find(x => x.id === editPersonId) : null, armar = b.nueva && (!editPersonId || cambios.length);
+  const hoy = hoyLocalISO();
+  if (!d.fecha_nacimiento && (!editPersonId || armar || b.antes.fecha_nacimiento)) { toast('Falta la fecha de nacimiento'); document.getElementById('pNacimiento').focus(); return false; }
+  if (d.fecha_nacimiento && (d.fecha_nacimiento > hoy || d.fecha_nacimiento < '1900-01-01')) { toast('Revisá la fecha de nacimiento'); return false; }
   if (!cambios.length) return null;
+  if (armar) {
+    if (!docNucleo(v('pCuit'))) { toast('Falta el CUIL: con él se le arma la inscripción (fecha de nacimiento y datos bancarios)'); document.getElementById('pCuit').focus(); return false; }
+    if (editPersonId && !tieneCv(p) && !pCvNuevo) { toast('Falta el CV con foto: con eso se le arma la inscripción'); return false; }
+  }
   if (b.esEs) {
     if (d.iban && !ibanValido(d.iban)) { toast('El IBAN no es válido: revisalo'); return false; }
     if (d.iban && !d.titular_cuenta) { toast('Falta el titular de la cuenta'); return false; }
@@ -7723,7 +7787,8 @@ function leerBancoPersona() {
     if (d.cbu && (d.cbu.length !== 22 || !cbuVerifica(d.cbu))) { toast('CBU INVÁLIDO: ' + cbuMotivo(d.cbu)); return false; }
     // El CBU es con lo que se paga: se confirma mostrando el de antes y el nuevo.
     const m = d.cbu ? cbuMotivo(d.cbu) : '';
-    if (!confirm((m ? '⚠ ' + m + '\n\n' : '') + '¿Cambiar el CBU?\n\nAntes: ' + (b.antes.cbu || '(sin CBU)') + '\nAhora: ' + (d.cbu || '(vacío)'))) return false;
+    if (d.cbu && !b.nueva && !confirm((m ? '⚠ ' + m + '\n\n' : '') + '¿Cambiar el CBU?\n\nAntes: ' + (b.antes.cbu || '(sin CBU)') + '\nAhora: ' + (d.cbu || '(vacío)'))) return false;
+    if (!d.cbu && !b.nueva && !confirm('¿Borrar el CBU?\n\nAntes: ' + (b.antes.cbu || '(sin CBU)'))) return false;
   }
   // Sólo lo que cambió: si se corrige el banco, el CBU queda como estaba.
   const out = {}; cambios.forEach(k => { out[k] = d[k] || null; });
@@ -7732,16 +7797,35 @@ function leerBancoPersona() {
 }
 // Se guarda en todas sus inscripciones (si tiene más de una, la planilla de
 // liquidación podría leer otra) y en lo que el panel ya tenía en memoria.
-async function guardarBancoPersona({ b, d }) {
-  if (!b || !b.doc) return;
-  const ids = solicitudes.filter(s => docNucleo(s.cuit) === b.doc).map(s => s.id);
-  if (!ids.length) return;
+// Sin inscripción (18-dic), se le arma una con estos datos, ya aprobada (está en la nómina).
+async function guardarBancoPersona({ b, d }, persona) {
+  const doc = docNucleo((persona && persona.cuit) || '') || b.doc;
+  if (!doc) return;
   // Con un CBU cargado ya tiene cuenta (si era de los del BBVA, sale de esa planilla).
   if (!b.esEs && d.cbu) d.tiene_cuenta = true;
+  let ids = solicitudes.filter(s => docNucleo(s.cuit) === doc).map(s => s.id);
+  if (!ids.length && b.nueva && persona) {
+    const fila = Object.assign({ nombre: persona.nombre, area: persona.area === 'espana' ? 'espana' : persona.area === 'movistar_arena' ? 'movistar_arena' : 'externos',
+      email: persona.email || null, tel: persona.tel || null, localidad: persona.localidad || null, cuit: persona.cuit,
+      puesto_interes: '', experiencia: '', formacion: '', habilidades: '', disponibilidad: '', estado: 'aprobado' }, d);
+    let r = await sb.from('solicitudes').insert([fila]).select('id,nombre,area,email,tel,localidad,cuit,puesto_interes,estado,created_at,fecha_nacimiento').single();
+    // Si la base todavía no tiene la columna del Instagram, sin ella.
+    if (r.error && /instagram/.test(r.error.message || '')) { delete fila.instagram; r = await sb.from('solicitudes').insert([fila]).select('id,nombre,area,email,tel,localidad,cuit,puesto_interes,estado,created_at,fecha_nacimiento').single(); }
+    if (r.error || !r.data) {
+      const msg = (r.error && r.error.message) || '';
+      alert(/CBU INVALIDO/i.test(msg) ? 'No se guardó la inscripción: el CBU no es válido.' : r.error && r.error.code === '23505' ? 'Ya tiene una inscripción con ese CUIL: cerrá, volvé a abrir la ficha y cargá los datos ahí.' : 'No se pudo armar la inscripción con la fecha de nacimiento y los datos bancarios. La persona sí quedó guardada.\n\n' + msg);
+      return;
+    }
+    solicitudes.unshift(Object.assign({}, r.data, d)); indexarSolicitudes();
+    if (datosBancarios) datosBancarios.set(doc, Object.assign({ cuit: persona.cuit }, d));
+    toast('✓ Inscripción armada con sus datos');
+    return;
+  }
+  if (!ids.length) return;
   try { await sbUpdateIn('solicitudes', ids, d); } catch (_) { return; }
   solicitudes.forEach(s => { if (ids.includes(s.id)) Object.assign(s, d); });
-  if (datosBancarios) { if (datosBancarios.has(b.doc)) Object.assign(datosBancarios.get(b.doc), d); else datosBancarios.set(b.doc, Object.assign({}, d)); }
-  toast('cbu' in d && d.cbu !== (b.antes.cbu || null) ? 'CBU actualizado' : 'Datos bancarios actualizados');
+  if (datosBancarios) { if (datosBancarios.has(doc)) Object.assign(datosBancarios.get(doc), d); else datosBancarios.set(doc, Object.assign({}, d)); }
+  toast('cbu' in d && d.cbu !== (b.antes.cbu || null) ? 'CBU actualizado' : Object.keys(d).some(k => ['cbu', 'numero_cuenta', 'banco', 'iban', 'titular_cuenta'].includes(k)) ? 'Datos bancarios actualizados' : 'Datos de la inscripción actualizados');
 }
 
 // ── REVISAR LOS CBU (24-nov) ──────────────────────────────────
