@@ -634,6 +634,17 @@ button.dt-card span{font-size:12.5px;color:var(--r-muted);line-height:1.45}
 .disp-scroll .dp-plan td:first-child{position:static;box-shadow:none}
 .disp-scroll .dp-plan th:first-child{left:auto;box-shadow:none}
 .disp-scroll .dp-plan .dp-fija-ult{box-shadow:1px 0 0 #c9c9c9}
+/* La disponibilidad en otra pestaña (19-dic): la ventana a pantalla completa y la planilla como la de respuestas de un
+   Google Forms (Arial, grilla fina, filas bajas). */
+body.disp-pestana{overflow:hidden}
+body.disp-pestana #mDispAdmin{padding:0;background:#fff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+body.disp-pestana #mDispAdmin .modal{max-width:none!important;width:100%;height:100vh;max-height:none;border-radius:0;border:0;box-shadow:none;padding:16px 22px 12px;animation:none}
+body.disp-pestana #mDispAdmin .mclose,body.disp-pestana #mDispAdmin .ma,body.disp-pestana .dp-otra{display:none}
+body.disp-pestana #dispScroll{border-radius:4px;border-color:#d9d9d9}
+body.disp-pestana .dp-plan,body.disp-pestana .dp-plan .dp-th{font-family:Arial,Helvetica,sans-serif}
+body.disp-pestana .dp-plan .dp-th{font-size:12.5px;font-weight:700;padding:7px 9px}
+body.disp-pestana .dp-plan .dp-td{padding:4px 9px;font-size:12.5px;border-right:1px solid #e2e2e2;border-bottom:1px solid #e2e2e2}
+body.disp-pestana .dp-plan .pl-c{min-width:92px}
 .modal-title{font-size:15px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between}
 .mclose{background:none;border:none;font-size:18px;cursor:pointer;color:#9ca3af;padding:0 4px;line-height:1}
 .mclose:hover{color:#374151}
@@ -5487,6 +5498,7 @@ async function showApp(user) {
   { const sal = document.querySelector('.hdr-actions [onclick="doLogout()"]'); if (sal) sal.title = user?.email ? 'Salir (' + user.email + ')' : 'Salir'; }
   await loadAll();
   if (plModo()) { plIniciar(); return; }
+  if (dispPestanaModo()) { dispPestanaIniciar(); return; }
   cvMudarFondo(90000);
 }
 
@@ -23730,6 +23742,7 @@ function renderDispBody() {
     <select class="filt" id="dispOrden" onchange="dispOrden=this.value;renderDispBody()" title="En qué orden">${opc([['nombre', 'Por nombre'], ['fb', 'Mejor feedback primero'], ['dias', 'Más días disponibles']], dispOrden)}</select>`}
     <button class="btn btn-sec btn-sm" onclick="dispPlanilla[currentConvId]=!dispEsPlanilla(convs.find(x=>x.id===currentConvId));renderDispBody()" title="La planilla: una fila por respuesta y SI o NO en cada fecha, para pintar a quién se convoca. La lista: tildar a varios y sumarlos juntos a un puesto">${pl ? 'Ver como lista' : 'Ver como planilla'}</button>
     <button class="btn btn-sec btn-sm" onclick="exportarDisponibilidad()" title="Baja la tabla en Excel; se abre en Google Sheets con Archivo → Importar">↓ Excel</button>
+    <button class="btn btn-sec btn-sm dp-otra" onclick="dispOtraPestana()" title="La disponibilidad a pantalla completa, como planilla, en una pestaña aparte">Abrir en otra pestaña ↗</button>
   </div>`;
   if (!dispRows.length) { html += dispVacioHTML(c, f); document.getElementById('dispBody').innerHTML = html; return; }
   const th = s => `<th class="dp-th">${s}</th>`;
@@ -23821,6 +23834,27 @@ function renderDispBody() {
 // 19-dic (Martina: «cuando son muchos días te queda el nombre separado de los días, y podría verse el nombre estático»):
 // al moverse para el costado, el nombre queda fijo a la izquierda, como una columna inmovilizada del Excel. En la lista,
 // el tilde y la persona; en la planilla del Arena, el apellido y el nombre (la marca temporal se va para atrás).
+// ── LA DISPONIBILIDAD EN OTRA PESTAÑA (19-dic, Thomas: «acá también incorporaría lo de abrir en otra pestaña y que se vea
+// tipo Excel, como los Forms de Google»): admin.html?dispo=<convocatoria>&fuente=<de quién son las respuestas>. Es la misma
+// ventana (filtros, pintar, lista, Excel), a pantalla completa y como planilla; no se cierra (es lo único de la pestaña).
+function dispPestanaModo() { try { return new URLSearchParams(location.search).get('dispo') || ''; } catch (_) { return ''; } }
+function dispOtraPestana() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const u = new URLSearchParams({ dispo: c.id });
+  // «Sumar otra» (varias juntas) no va en la dirección: la nueva pestaña la toma de la última elegida, como al abrir la ventana.
+  if (dispFuenteId !== DISP_JUNTAS) u.set('fuente', dispFuenteId || c.id);
+  window.open(location.pathname + '?' + u.toString(), '_blank');
+}
+async function dispPestanaIniciar() {
+  const u = new URLSearchParams(location.search), c = convs.find(x => x.id === u.get('dispo'));
+  document.body.classList.add('disp-pestana');
+  if (!c) { document.body.insertAdjacentHTML('beforeend', '<div id="planilla"><div class="pl-vacio">No se encontró la convocatoria. Cerrá esta pestaña y abrila de nuevo desde el panel.</div></div>'); return; }
+  currentConvId = c.id; document.title = 'Disponibilidad · ' + c.nombre;
+  dispPlanilla[c.id] = true;
+  const cerrar = closeM; closeM = id => { if (id !== 'mDispAdmin') cerrar(id); };
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') document.getElementById('mDispAdmin').style.display = 'flex'; });
+  await openDispAdmin(u.get('fuente') || undefined);
+}
 function dispFijarCols(sc, cols, vuelta) {
   const t = sc && sc.querySelector('table'), cab = t && t.tHead && t.tHead.rows[0]; if (!cab) return;
   const anchos = [...cab.cells].map(x => x.getBoundingClientRect().width);
