@@ -626,6 +626,14 @@ button.dt-card span{font-size:12.5px;color:var(--r-muted);line-height:1.45}
 .disp-scroll thead th{position:sticky;top:0;background:#fff;z-index:2}
 .disp-scroll td:first-child,.disp-scroll th:first-child{position:sticky;left:0;background:#fff;z-index:1;box-shadow:1px 0 0 var(--r-line)}
 .disp-scroll thead th:first-child{z-index:3}
+/* El nombre fijo al moverse para el costado (19-dic, dispFijarCols). En la planilla del Arena la marca temporal no queda fija. */
+.disp-scroll .dp-fija{position:sticky;background:#fff;z-index:2;box-shadow:none}
+.disp-scroll thead th.dp-fija{z-index:4}
+.disp-scroll .dp-fija-ult{box-shadow:1px 0 0 var(--r-line)}
+.disp-scroll tr.fila-dijo-no .dp-fija{background:#FAFAFA}
+.disp-scroll .dp-plan td:first-child{position:static;box-shadow:none}
+.disp-scroll .dp-plan th:first-child{left:auto;box-shadow:none}
+.disp-scroll .dp-plan .dp-fija-ult{box-shadow:1px 0 0 #c9c9c9}
 .modal-title{font-size:15px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between}
 .mclose{background:none;border:none;font-size:18px;cursor:pointer;color:#9ca3af;padding:0 4px;line-height:1}
 .mclose:hover{color:#374151}
@@ -23722,7 +23730,7 @@ function renderDispBody() {
   dispPersonasVisibles = visibles.map(x => x.per).filter(Boolean);
   // Otros eventos esas fechas (estar en este mismo no cuenta).
   const ocupadoDisp = ocupadosEnFechas(slots.map(s => s.fecha), x => x.convId === currentConvId);
-  if (pl) { html += dispPlanillaHTML(c, slots, visibles); document.getElementById('dispBody').innerHTML = html; arrastrable(document.getElementById('dispScroll')); return; }
+  if (pl) { html += dispPlanillaHTML(c, slots, visibles); document.getElementById('dispBody').innerHTML = html; arrastrable(document.getElementById('dispScroll')); dispFijarCols(document.getElementById('dispScroll'), [1, 2]); return; }
   const rows = visibles.map(({ r, per, sol }) => {
     const rf = Array.isArray(r.fechas) ? r.fechas : [];
     const email = per?.email || sol?.email || '';
@@ -23784,6 +23792,22 @@ function renderDispBody() {
   <div class="dp-ley"><span><span class="dp-si">✓</span> puede</span><span><span class="dp-si oc">✓</span> puede, pero ese día ya está en otro evento</span><span>Tocá el nombre para ver la ficha · arrastrá la tabla para moverte</span></div>`;
   document.getElementById('dispBody').innerHTML = html;
   arrastrable(document.getElementById('dispScroll'));
+  dispFijarCols(document.getElementById('dispScroll'), [0, 1]);
+}
+// 19-dic (Martina: «cuando son muchos días te queda el nombre separado de los días, y podría verse el nombre estático»):
+// al moverse para el costado, el nombre queda fijo a la izquierda, como una columna inmovilizada del Excel. En la lista,
+// el tilde y la persona; en la planilla del Arena, el apellido y el nombre (la marca temporal se va para atrás).
+function dispFijarCols(sc, cols, vuelta) {
+  const t = sc && sc.querySelector('table'), cab = t && t.tHead && t.tHead.rows[0]; if (!cab) return;
+  const anchos = [...cab.cells].map(x => x.getBoundingClientRect().width);
+  // Con la ventana todavía escondida no hay anchos: se prueba de nuevo en el próximo cuadro.
+  if (!cols.some(i => anchos[i] > 0)) { if (!vuelta) requestAnimationFrame(() => dispFijarCols(sc, cols, true)); return; }
+  const izq = {}; let x = 0; cols.forEach(i => { izq[i] = x; x += anchos[i] || 0; });
+  const ult = cols[cols.length - 1];
+  [...t.rows].forEach(r => { let k = 0; [...r.cells].forEach(c => { const n = c.colSpan || 1;
+    // Una celda que ocupa sólo columnas fijas (el «Sí · convocados» del pie, que va en apellido y nombre) también queda fija.
+    if (Array.from({ length: n }, (_, j) => k + j).every(i => i in izq)) { c.classList.add('dp-fija'); c.classList.toggle('dp-fija-ult', k + n - 1 === ult); c.style.left = izq[k] + 'px'; }
+    k += n; }); });
 }
 // ── LA DISPONIBILIDAD COMO LA PLANILLA DE RESPUESTAS DEL FORMS (11-dic, Thomas: «la vista de disponibilidad tendría que ser lo
 // más parecido a la visual y funcionalidad de Google Forms»; y antes: «lo que hace Tomi es pintar a la gente: completa 25
@@ -23848,7 +23872,7 @@ function dispPlanillaHTML(c, slots, visibles) {
   const pie = slots.map(s => { const si = filas.filter(v => dijoSi(v, s)).length, cv = filas.filter(v => v.en.some(it => it.d === s.fecha && it.k !== 'no')).length, fu = filas.filter(v => v.fue.has(s.fecha)).length; return `<td class="dp-tot" title="Dijeron que sí · ${pasadas.has(s.fecha) ? 'fueron' : 'ya convocados'}">${si} sí · ${pasadas.has(s.fecha) ? fu + ' fueron' : cv + ' conv.'}</td>`; }).join('');
   const bt = (k, txt) => `<button class="btn btn-sm ${dispResp === k ? 'btn-pri' : 'btn-sec'}" onclick="dispResp='${k}';renderDispBody()">${txt}</button>`;
   const filtro = `<div class="disp-filtros" style="margin-top:0"><select class="filt" onchange="dispDiaF=this.value;renderDispBody()" title="La fecha por la que se filtra"><option value="">Todas las fechas</option>${slots.map(s => `<option value="${e(s.id)}"${s.id === dispDiaF ? ' selected' : ''}>${e(diaLargo(s.fecha).toLowerCase())}${s.nombre ? ' · ' + e(s.nombre) : ''}</option>`).join('')}</select>${bt('', 'Todas')}${bt('si', 'SI')}${bt('no', 'NO')}<select class="filt" onchange="dispPlOrden=this.value;renderDispBody()" title="En qué orden"><option value="">Por nombre</option><option value="menos"${dispPlOrden === 'menos' ? ' selected' : ''}>Menos convocadas primero</option><option value="mas"${dispPlOrden === 'mas' ? ' selected' : ''}>Más convocadas primero</option></select><span style="font-size:12px;color:#6b7280">${filas.length} respuesta${filas.length === 1 ? '' : 's'}</span></div>`;
-  return filtro + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Alimentación</th><th class="dp-th" title="En cuántas de estas fechas está convocada">Conv.</th><th class="dp-th" title="A cuántos shows de estas fechas fue">Fue</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot dp-tot-t" colspan="8">Dijeron que sí · ya convocados (o fueron, si la fecha pasó)</td>${pie}</tr></tfoot></table></div>
+  return filtro + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Alimentación</th><th class="dp-th" title="En cuántas de estas fechas está convocada">Conv.</th><th class="dp-th" title="A cuántos shows de estas fechas fue">Fue</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot"></td><td class="dp-tot dp-tot-t" colspan="2" title="Dijeron que sí · ya convocados (o fueron, si la fecha pasó)">Sí · convocados</td><td class="dp-tot" colspan="5"></td>${pie}</tr></tfoot></table></div>
   <div class="dp-ley"><span><span class="pl-ley pl-conv"></span> convocada, sin responder</span><span><span class="pl-ley pl-conf"></span> confirmó</span><span><span class="pl-ley pl-no"></span> dijo que no</span><span><span class="pl-ley pl-fue"></span> fue (fecha pasada)</span><span>Tocá una celda para convocarla ese día (o sacárselo) · tocá el apellido para ver la ficha</span></div>`;
 }
 // Pintar: convocarla al show de ese día; si ya está pintada, sacarle el día.
