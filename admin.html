@@ -9518,14 +9518,29 @@ function vivoConvId() {
   const det = document.getElementById('cv-detail');
   return currentConvId && det && det.style.display !== 'none' ? currentConvId : null;
 }
+// La memoria y la pantalla tienen que decir siempre lo mismo (20-dic: con la memoria al día y la lista vieja, el botón
+// «Vino» sacaba un presente). Sólo se trae lo nuevo si todo lo que está a la vista se puede redibujar en el momento; con
+// una ventana abierta que no se redibuja sola, o mientras se escribe o se eligen filas, queda para la vuelta siguiente.
+function vivoPuede(id) {
+  const act = document.activeElement;
+  const escribe = m => !!(act && m.contains(act) && (/^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName) || act.isContentEditable));
+  for (const m of document.querySelectorAll('.modal-bg')) {
+    if (m.style.display === 'none') continue;
+    if (m.id === 'mGestionar') { if (escribe(m) || m.querySelector('.gcb:checked')) return false; }
+    else if (m.id === 'mLista') { if (listaDrag) return false; }
+    else if (m.id === 'mTurnosAcr') { const pop = document.getElementById('tgPop'); if (tgConvId !== id || tgVista !== 'presentismo' || (pop && pop.style.display !== 'none') || escribe(m)) return false; }
+    else return false;
+  }
+  return true;
+}
 async function vivoRefrescar() {
   if (document.hidden || vivoAndando) return;
-  const id = vivoConvId(); if (!id) return;
+  const id = vivoConvId(); if (!id || !vivoPuede(id)) return;
   vivoAndando = true;
   try {
     const t0 = Date.now();
     const { data, error } = await sb.from('postulaciones').select('*').eq('conv_id', id);
-    if (error || !Array.isArray(data) || vivoConvId() !== id) return;
+    if (error || !Array.isArray(data) || vivoConvId() !== id || !vivoPuede(id)) return;
     const norm = (k, v) => k === 'backup' ? !!v : (k === 'asignaciones' || k === 'presentes') ? JSON.stringify(v && typeof v === 'object' ? v : {}) : (v == null ? '' : String(v));
     let cambio = false;
     const porId = new Map(posts.map(x => [x.id, x])), personaDe = new Map((people || []).map(p => [p.id, p]));
@@ -9548,14 +9563,14 @@ async function vivoRefrescar() {
     });
     if (!cambio) return;
     try { tgIdx = null; } catch (_) {}
-    if (document.body.classList.contains('pl-modo')) { try { plRender(); } catch (_) {} return; }
-    try { renderDetStats(); renderPuestos(); renderCalFijo(); } catch (_) {}
-    // La lista de presentismo y la ventana de turnos, si están abiertas: que se vea lo que marcó la app (sin esto, la
-    // pantalla quedaba vieja y la memoria nueva).
-    try { const ml = document.getElementById('mLista'); if (ml && ml.style.display !== 'none' && !listaDrag) renderLista(); } catch (_) {}
-    try { const mt = document.getElementById('mTurnosAcr'), pop = document.getElementById('tgPop'); if (mt && mt.style.display !== 'none' && tgConvId === id && tgVista === 'presentismo' && !(pop && pop.style.display !== 'none') && !(document.activeElement && mt.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) renderTurnosAcr(); } catch (_) {}
-    const mg = document.getElementById('mGestionar'), act = document.activeElement;
-    if (mg && mg.style.display !== 'none' && !(act && mg.contains(act) && (act.tagName === 'INPUT' || act.tagName === 'TEXTAREA' || act.tagName === 'SELECT' || act.isContentEditable))) { try { renderGestList(); } catch (_) {} }
+    if (document.body.classList.contains('pl-modo')) { try { plRender(); } catch (_) {} }
+    else { try { renderDetStats(); renderPuestos(); renderCalFijo(); } catch (_) {} }
+    // Las ventanas abiertas (vivoPuede ya vio que se pueden redibujar): la lista de presentismo, el presentismo de Turnos
+    // y la lista del puesto, para que se vea lo que marcó la app o lo que cambió solo.
+    const abierta = mid => { const m = document.getElementById(mid); return !!m && m.style.display !== 'none'; };
+    if (abierta('mLista')) { try { renderLista(); } catch (_) {} }
+    if (abierta('mTurnosAcr')) { try { renderTurnosAcr(); } catch (_) {} }
+    if (abierta('mGestionar')) { try { renderGestList(); } catch (_) {} }
   } catch (_) {} finally { vivoAndando = false; }
 }
 // Los números de arriba. "En revisión" faltaba: una convocatoria con 61
@@ -15673,7 +15688,7 @@ function renderGestList() {
     const asistBadge = !marcas.length
       ? `<span style="background:#f3f4f6;color:#9ca3af;border-radius:4px;font-size:11px;padding:2px 8px" title="Todavía no se pasó lista">—</span>`
       : `<span style="background:${vino ? '#d1fae5' : '#fee2e2'};color:${vino ? '#065f46' : '#991b1b'};border-radius:4px;font-size:11px;padding:2px 8px;font-weight:600" title="${vino} presente(s)${falto ? ', ' + falto + ' falta(s)' : ''} de ${totalTurnos} turno(s)">${vino}/${totalTurnos}</span>`;
-    return `${x === primerBk ? sepBk : ''}<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn"><div class="g-nom" title="${e(nombrePropio(x.nombre || ''))}">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}</div><div class="g-sub">${x.backup ? '<span class="bk-chip" style="font-size:10px;padding:1px 7px">Back-up</span>' : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó${diasNoDePost(x).length ? ' · no puede el ' + e(diasNoDePost(x).map(d => fechaDMA(d).slice(0, 5)).join(', ')) : ''}</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gDiaSel && x.estado !== 'rechazado' && gCatDia(c, x, gDiaSel) === 'no' ? ' <span class="gm-est reb">No puede este día</span>' : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</div></td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}${conBackups && (x.backup || p.backups) && x.estado !== 'rechazado' ? `<button class="btn btn-sec btn-xs" onclick="gBackupCambiar('${x.id}')" title="${x.backup ? 'Pasarla a titular (ocupa un lugar del cupo)' : 'Dejarla como back-up (libera su lugar del cupo)'}">${x.backup ? '↑ Titular' : '↓ Back-up'}</button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
+    return `${x === primerBk ? sepBk : ''}<tr><td><input type="checkbox" class="cb gcb" data-id="${x.id}" onchange="checkGestBulk()"></td><td class="cn"><div class="g-nom" title="${e(nombrePropio(x.nombre || ''))}">${eN(x.nombre)}${pers?.out_flag ? ` <button class="out-badge" onclick="openOutModal('${pers.id}')" title="${e(pers.out_categoria || '')}"><i class="ic ic-prohibido"></i> OUT</button>` : ''}</div><div class="g-sub">${x.backup ? '<span class="bk-chip" style="font-size:10px;padding:1px 7px">Back-up</span>' : ''}${x.confirmacion === 'si' ? ` <span style="background:#d1fae5;color:#065f46;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600"><i class="ic ic-tilde-circ"></i> Confirmó${diasNoDePost(x).length ? ' · no puede el ' + e(diasNoDePost(x).map(d => fechaDMA(d).slice(0, 5)).join(', ')) : ''}</span>` : x.confirmacion === 'no' ? ` <span style="background:#fee2e2;color:#991b1b;border-radius:4px;font-size:10px;padding:2px 6px;font-weight:600">✕ No viene</span>` : ''}${gDiaSel && x.estado !== 'rechazado' && gCatDia(c, x, gDiaSel) === 'no' ? ' <span class="gm-est reb">No puede este día</span>' : ''}${gFaltaResp(x) ? gFaltaHTML(x, c) : ''}</div></td><td><select class="ssp ${rotulo(x.estado)}" data-id="${x.id}" onchange="changePostSt('${x.id}',this)"><option value="pendiente" ${x.estado === 'pendiente' ? 'selected' : ''}>Pendiente</option><option value="en_revision" ${x.estado === 'en_revision' ? 'selected' : ''}>En revisión</option><option value="aprobado" ${x.estado === 'aprobado' ? 'selected' : ''}>Aprobado</option><option value="confirmado" ${x.estado === 'confirmado' ? 'selected' : ''}>Confirmado</option><option value="rechazado" ${x.estado === 'rechazado' ? 'selected' : ''}>${x.confirmacion === 'no' ? 'No viene' : 'Rechazado'}</option></select></td><td class="gm-td">${gmCelda(x)}</td><td>${gDiasCelda(c, x, diasPu)}</td><td>${x.personaId ? '<span class="badge-fromnom">Nómina</span>' : '<span style="font-size:11px;color:#9ca3af">Externo</span>'}</td><td>${asistBadge}</td><td class="cm" title="${e(x.notas || '')}">${e(x.notas || '')}</td><td style="white-space:nowrap">${getPersonaEmail(x) ? `<button class="btn btn-xs" style="background:#e0f2fe;color:#0369a1" onclick="openMailModalFromPost('${x.id}')" title="Enviar confirmación"><i class="ic ic-sobre"></i></button> ` : ''}${conBackups && (x.backup || p.backups) && x.estado !== 'rechazado' ? `<button class="btn btn-sec btn-xs" onclick="gBackupCambiar('${x.id}',${x.backup ? 'false' : 'true'})" title="${x.backup ? 'Pasarla a titular (ocupa un lugar del cupo)' : 'Dejarla como back-up (libera su lugar del cupo)'}">${x.backup ? '↑ Titular' : '↓ Back-up'}</button> ` : ''}<button class="btn btn-danger btn-xs" onclick="delPost('${x.id}')">✕</button></td></tr>`;
   }).join('');
 }
 
@@ -16169,12 +16184,16 @@ function lugaresDe(convId, p) {
   return { tit, bk, total: tit + bk };
 }
 // Titular ↔ back-up, desde la lista del puesto.
-async function gBackupCambiar(id) {
+// aBackup: cómo la deja el botón que se tocó (lo que decía la pantalla). Si mientras tanto ya quedó así (un back-up que
+// subió solo), no se da vuelta.
+async function gBackupCambiar(id, aBackup) {
   const x = posts.find(y => y.id === id); if (!x) return;
   if (!conBackups) { toast('Para usar los back-ups falta correr back-ups.sql en Supabase'); return; }
   const c = convs.find(y => y.id === x.convId), p = ((c && c.puestos) || []).find(y => y.id === x.puestoId); if (!p) return;
+  if (aBackup === undefined) aBackup = !x.backup;
+  if (!!x.backup === !!aBackup) { [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} }); toast(nombrePropio(x.nombre || '') + (x.backup ? ' ya estaba como back-up' : ' ya había pasado a titular')); return; }
   if (x.backup && !lugaresDe(c.id, p).tit) { toast('El cupo está completo: para pasarla a titular, liberá un lugar o subí el cupo'); return; }
-  x.backup = !x.backup;
+  x.backup = !!aBackup;
   [renderGestList, renderPuestos, renderDetStats].forEach(f => { try { f(); } catch (_) {} });
   try { await sbUpdate('postulaciones', id, { backup: x.backup }); toast('✓ ' + nombrePropio(x.nombre || '') + (x.backup ? ' quedó como back-up' : ' pasó a titular')); if (!x.backup) checkCupoLleno(c.id, p.id); } catch (_) { return; }
   // 11-dic (consulta: «cuando pongo pasar a titular, ¿se le manda el mail?»): si todavía no lo tenía, se abre para mandárselo,
