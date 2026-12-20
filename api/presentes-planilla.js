@@ -103,6 +103,8 @@ export function fechaLarga(iso) {
   const [a, m, d] = String(iso).split('-').map(Number);
   return new Date(Date.UTC(a, m - 1, d, 12)).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'UTC' }).toUpperCase();
 }
+// Hoy en Buenos Aires, AAAA-MM-DD.
+export function hoyAR(ahora) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora || new Date()); }
 function hoyLarga() { return new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).toUpperCase(); }
 // "23 de noviembre" (para el mail).
 function fechaMail(iso) { const [a, m, d] = String(iso).split('-').map(Number); return new Date(Date.UTC(a, m - 1, d, 12)).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); }
@@ -506,6 +508,18 @@ export default async function handler(req, res) {
   const lugar = String(cuerpo.lugar || '').trim().slice(0, 120);
   const tarifas = ext ? (Array.isArray(cuerpo.tarifas) ? cuerpo.tarifas : []).slice(0, 40)
     .map(t => ({ puesto: String((t && t.puesto) || '').trim().slice(0, 60), monto: t && t.monto })).filter(t => t.puesto && montoANumero(t.monto) > 0) : [];
+
+  // 20-dic-2026 (Arena, show del 21/12): la planilla del show de mañana se arma copiando la del show anterior, que trae
+  // las «P» de todos. Apenas le cambiaron la fecha, y antes de que borraran las «P», la vuelta de cada 5 minutos la leyó:
+  // salieron contratos con la fecha de mañana, también a gente que no estaba convocada. El presente de un show que
+  // todavía no fue no vale: hasta ese día (hora de Buenos Aires) una «P» no arma ni manda nada, y tampoco se guarda ni
+  // se anula nada. Si la planilla trae alguna «P» se contesta con «problemas», para que el script vuelva a mandarla en
+  // cada vuelta y salgan solas el día del show. «Revisar» (simular) sigue andando antes del show: para eso está.
+  if (!ext && !cuerpo.simular && fecha > hoyAR()) {
+    const conP = filas.filter(f => f.marca === 'P').length;
+    return res.status(200).json({ ok: true, fecha, show, filas: filas.length, enviados: 0, anulados: 0, pendientes: 0, problemas: conP, porGoogle: 0, borradas: 0,
+      antes_del_show: true, detalle: conP ? 'El show todavía no fue: ' + conP + ' «P» sin mandar (los contratos salen el día del show)' : 'El show todavía no fue' });
+  }
 
   // Lo que ya hay de esa fecha: los contratos de la planilla (los no anulados) y lo último que dijo.
   const colsPres = 'cuil,marca,resultado,persona_id,contrato_id';
