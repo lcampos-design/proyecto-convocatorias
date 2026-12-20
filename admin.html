@@ -2433,6 +2433,12 @@ body.vidrio .puesto-cupo.pc-dias{flex:0 1 auto;max-width:46%;flex-direction:row;
 .pc-chip i{width:7px;height:7px;border-radius:50%;background:#1a7f43;flex-shrink:0}.pc-chip.falta i{background:#c2410c}
 .pc-chip b{font-weight:700;color:#18181b;font-variant-numeric:tabular-nums}.pc-chip em{font-style:normal;color:#9a3412;font-weight:500}.pc-chip em+em{color:#63636b}
 .pc-chip em.pc-bk{color:#3f3f46}
+/* 20-dic: datos incompletos (Mercedes). */
+.p-faltan{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:9px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;font-size:12.5px;line-height:1.4}
+.p-faltan .pf-t{font-weight:600}
+.p-faltan .btn{margin-left:auto}
+.inc-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:10.5px;font-weight:600;white-space:nowrap}
+.inc-falta{font-size:11.5px;color:#9a3412;margin-top:3px}
 body.vidrio .pu-del{color:#71717a}body.vidrio .pu-del:hover{color:#b91c1c;border-color:#fca5a5;background:#fef2f2}
 body.vidrio .pu-lista{background:#fff;border:1px solid #e2e2df;border-radius:16px;overflow:hidden}
 body.vidrio .pu-lista .puesto-card{border:0;border-bottom:1px solid #ececea;border-radius:0;margin:0;padding:11px 18px;gap:18px;box-shadow:none!important;background:none}
@@ -3256,6 +3262,9 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     <div class="nf-g"><div class="nf-t">Datos y orden</div><div class="nf-r">
       <button class="btn btn-sec" id="docFilterBtn" onclick="toggleDocFilter();contarFiltrosNom()" title="Ver sólo a quienes tienen el documento mal cargado"><i class="ic ic-aviso"></i> Documento <span id="docFilterCount" style="font-size:10px;background:#fed7aa;color:#9a3412;border-radius:999px;padding:1px 5px;margin-left:2px">0</span></button>
       <button class="btn btn-sec" id="cvFilterBtn" onclick="toggleCvFilter();contarFiltrosNom()"><i class="ic ic-doc"></i> Con CV <span id="cvFilterCount" style="font-size:10px;background:#bae6fd;color:#0369a1;border-radius:999px;padding:1px 5px;margin-left:2px">0</span></button>
+      <select class="filt" id="nomFaltaFilter" onchange="nomFaltaCambio()" title="A quién le falta información: CUIL, mail, teléfono, fecha de nacimiento, inscripción o CBU">
+      <option value="">Datos: todos</option><option value="inc">Datos incompletos</option><option value="cuil">Sin CUIL</option><option value="mail">Sin mail</option><option value="tel">Sin teléfono</option><option value="nac">Sin fecha de nacimiento</option><option value="insc">Sin inscripción (sin datos bancarios)</option><option value="cbu">Sin CBU</option><option value="ok">Datos completos</option>
+    </select>
       <select class="filt" id="nomOrden" onchange="nomFilter()" title="Cómo se ordena la lista">
       <option value="">Orden por defecto</option>
       <option value="semaforo">Mejor evaluados primero</option>
@@ -3279,6 +3288,8 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     <span style="color:#c4b5fd">|</span> Etiqueta:
     <select class="filt" id="bulkTag" style="font-size:12px;padding:4px 8px"><option value="">— etiqueta —</option></select>
     <button class="btn btn-sm btn-primary" onclick="applyBulkTag()">+ Etiquetar</button>
+    <span style="color:#c4b5fd">|</span>
+    <button class="btn btn-sm btn-sec" onclick="invitarCompletarSel()" title="A los seleccionados les llega el link para completar sus datos (pregunta antes de mandar)">✉ Link para completar datos</button>
     <span style="color:#c4b5fd">|</span>
     <button class="btn btn-sm btn-primary" onclick="nomEventoAbrir()" title="Suma a los seleccionados a un puesto de un evento, sin mandarles nada">+ Sumar a un evento</button>
     <span style="color:#c4b5fd">|</span>
@@ -3701,6 +3712,7 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
 <div class="modal-bg" id="mPerson" style="display:none" onclick="bgClose('mPerson',event)">
   <div class="modal">
     <div class="modal-title"><span id="mPersonTitle">Agregar persona</span><button class="mclose" onclick="closeM('mPerson')">✕</button></div>
+    <div id="pFaltan" class="p-faltan" style="display:none"></div>
     <div class="fg"><label>Nombre completo *</label><input type="text" class="fi" id="pNombre" placeholder="Ej: Juan Pérez"></div>
     <div class="frow">
       <div class="fg"><label>Área *</label><select class="fi" id="pArea" onchange="pAreaCambio()"><option value="movistar_arena">Movistar Arena</option><option value="externos">Externos</option><option value="espana">España</option></select></div>
@@ -3713,9 +3725,11 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     <div class="fg"><label>CUIT / CUIL</label><input type="text" class="fi" id="pCuit" placeholder="20-12345678-9"></div>
     <!-- 18-dic (Mercedes): la fecha de nacimiento y el CV con foto, obligatorios; el Instagram, opcional. Como en el formulario.
          19-dic (Mercedes: «si una persona es agregada por un administrador nuestro, que nos deje más allá del CV con la foto»):
-         el CV pasó a opcional (en el panel sólo entran administradores); la fecha de nacimiento sigue obligatoria. -->
+         el CV pasó a opcional (en el panel sólo entran administradores); la fecha de nacimiento sigue obligatoria.
+         20-dic (Mercedes: «que los administradores podamos cargar personas sin las restricciones de campos obligatorios del
+         formulario; crear una ficha únicamente con nombre y apellido»): sólo el nombre es obligatorio. -->
     <div class="frow">
-      <div class="fg"><label>Fecha de nacimiento *</label><input type="date" class="fi" id="pNacimiento"></div>
+      <div class="fg"><label>Fecha de nacimiento</label><input type="date" class="fi" id="pNacimiento"></div>
       <div class="fg"><label>Instagram</label><input type="text" class="fi" id="pInstagram" placeholder="@usuario" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     </div>
     <div class="fg"><label>CV con foto</label>
@@ -6708,6 +6722,7 @@ function nomApply() {
   const valorDe = id => { const x = document.getElementById(id); return x && x.value ? String(x.value) : ''; };
   const edadMin = valorDe('nomEdadDe'), edadMax = valorDe('nomEdadA'), estF = valorDe('nomEstFilter'), idiF = valorDe('nomIdiomaFilter');
   const expF = valorDe('nomExpFilter'), dispF = valorDe('nomDispFilter'), dispFecha = valorDe('nomDispFecha');
+  const faltaF = valorDe('nomFaltaFilter');
   if (typeof nomLlenarFiltrosPerfil === 'function') nomLlenarFiltrosPerfil(people.filter(p => nomEnPestana(p) && (!st || p.estado === st)));
   const eventos = expF === 'sbs' || expF === 'sbs5' || expF === 'nunca' ? eventosConNosotros() : null;
   // A probar (30-nov): en su pestaña, el rol y el servicio elegidos en el resumen.
@@ -6737,6 +6752,7 @@ function nomApply() {
     if (enProbar && (nomProbarRol || nomProbarServ) && !aProbarItems(p).some(x => (!nomProbarRol || x.rol === nomProbarRol) && (!nomProbarServ || x.servicio === nomProbarServ))) return false;
     if (cvFilterOn && !p.cv && !solConCv(p)) return false;
     if (docFilterOn && !docDudoso(p)) return false;
+    if (faltaF && !nomPasaFalta(p, faltaF)) return false;
     if (zonaF === '_sin' && zonaDe(p)) return false;
     if (zonaF && zonaF !== '_sin' && zonaDe(p) !== zonaF) return false;
     if (posF === '_sin' && posicionesDe(p).length) return false;
@@ -7024,6 +7040,7 @@ function renderNomTable() {
   const verEtiquetas = !!(document.getElementById('nomTagFilter') || {}).value;
   // Buscando en el CV: debajo del nombre, dónde coincidió y el pedazo con la palabra resaltada.
   const terminosCv = nomBuscaEnCv() ? cvTerminos(document.getElementById('nomSrch').value) : [];
+  const verFalta = !!((document.getElementById('nomFaltaFilter') || {}).value);
   const verProbar = nomAreaTab === 'probar' || /^probar:/.test((document.getElementById('nomPosFilter') || {}).value || '');
   const sl = nomFiltered.slice((nomPage - 1) * PS, nomPage * PS);
   if (!sl.length) {
@@ -7043,9 +7060,11 @@ function renderNomTable() {
   <button class="rec-star${p.recomendado ? ' on' : ''}" onclick="toggleRecomendado('${p.id}',event)" title="${p.recomendado ? 'Está en Recomendados. Clic para sacarla.' : 'Ponerla en Recomendados, para tenerla a mano al convocar.'}">★</button>
   ${p.out_flag ? `<button class="out-badge" onclick="openOutModal('${p.id}')" title="${e(p.out_nota||p.out_categoria||'')}"><i class="ic ic-prohibido"></i> ${nomAreaTab === 'out' && p.out_categoria ? e(frase(p.out_categoria)) : 'OUT'}</button>` : ''}
   ${rot.excede ? `<span class="rot-badge" title="${rot.count} eventos en ${rotacionConfig.dias_periodo} días">⚠ Rot.</span>` : ''}
+  ${nomIncompleta(p) ? `<span class="inc-badge" title="Falta: ${e(faltanDatosDe(p, true).join(', '))}">Datos incompletos</span>` : ''}
   ${aus.penalizado ? `<span class="rot-badge" style="background:#fee2e2;color:#991b1b" title="Faltó — no reconvocar hasta ${aus.hasta ? aus.hasta.toLocaleDateString('es-AR') : ''} · ${aus.ausencias} ausencia(s)"><i class="ic ic-prohibido"></i> Faltó</span>` : ''}
   ${(p.cv || solicitudDe(p) || cuantosFb(p.id)) ? `<button class="cv-tag" onclick="viewCv('${p.id}')" title="CV, lo que cargó al inscribirse y los datos bancarios"><i class="ic ic-doc"></i> ${p.cv || solConCv(p) ? 'Ver CV' : 'Ver datos'}</button>` : ''}${tieneCv(p) ? `<button class="cv-ojo" onclick="cvRapidaOrigen='nom';cvRapida('${p.id}')" title="Vista rápida del CV, al costado (con las flechas pasás al siguiente)" aria-label="Vista rápida del CV"><i class="ic ic-ojo"></i></button>` : ''}${nomDondeChips(p)}</div>
   ${''/* 24-nov: las etiquetas (promedio, posición, ocupó, le interesa, a probar, zona) ya no van en la lista: se filtran arriba y se ven en la ficha. */}
+  ${verFalta && faltanDatosDe(p, true).length ? `<div class="inc-falta">Falta: ${e(faltanDatosDe(p, true).join(' · '))}</div>` : ''}
   ${verEtiquetas && p.etiquetas && p.etiquetas.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${p.etiquetas.map(nm => etqChip(nm)).join('')}</div>` : ''}
   ${verProbar && aProbarDe(p).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${aProbarItems(p).map(x => `<span class="pos-chip probar">A probar: ${e(x.rol)} · ${e(x.servicio)}</span>`).join('')}</div>` : ''}
   ${terminosCv.length && nomCvHits.has(p.id) ? (() => { const en = nomCvHits.get(p.id); return `<div class="cv-hit"><span class="cv-hit-en">${e(cvDondeTxt(en))}</span>${cvFragmento(p, en[0], terminosCv).html}</div>`; })() : ''}
@@ -7811,8 +7830,8 @@ function togglePos(x) {
   renderFormPos();
 }
 
-function openAddPerson() { editPersonId = null; document.getElementById('mPersonTitle').textContent = 'Agregar persona'; ['pNombre','pEmail','pTel','pCuit','pNotas'].forEach(i => document.getElementById(i).value = ''); document.getElementById('pArea').value = nomAreaTab !== 'all' ? nomAreaTab : 'movistar_arena'; document.getElementById('pEstado').value = 'pendiente'; formEtiquetas = []; renderFormEtq(); formAProbar = []; ponerServProbar(null); renderFormProbar(); formPosiciones = []; renderFormPos(); pintarPosInfo(null); document.getElementById('pLocalidad').value = ''; document.getElementById('pRecom').checked = false; document.getElementById('pContratosBlock').style.display = 'none'; prepararBancoPersona(null); showM('mPerson'); setTimeout(() => document.getElementById('pNombre').focus(), 50); }
-function openEditPerson(id) { const p = people.find(x => x.id === id); if (!p) return; editPersonId = id; document.getElementById('mPersonTitle').textContent = 'Editar persona'; document.getElementById('pNombre').value = p.nombre; document.getElementById('pArea').value = p.area; document.getElementById('pEstado').value = p.estado; document.getElementById('pEmail').value = p.email || ''; document.getElementById('pTel').value = p.tel || ''; document.getElementById('pCuit').value = p.cuit || ''; document.getElementById('pNotas').value = p.notas || ''; formEtiquetas = etiquetasSinProbar(p); renderFormEtq(); formAProbar = aProbarDe(p); ponerServProbar(p); renderFormProbar(); formPosiciones = posicionesDe(p).slice(); renderFormPos(); pintarPosInfo(p); document.getElementById('pLocalidad').value = p.localidad || ''; document.getElementById('pRecom').checked = !!p.recomendado; renderPersonContratos(p); prepararBancoPersona(p); showM('mPerson'); }
+function openAddPerson() { editPersonId = null; document.getElementById('mPersonTitle').textContent = 'Agregar persona'; ['pNombre','pEmail','pTel','pCuit','pNotas'].forEach(i => document.getElementById(i).value = ''); document.getElementById('pArea').value = nomAreaTab !== 'all' ? nomAreaTab : 'movistar_arena'; document.getElementById('pEstado').value = 'pendiente'; formEtiquetas = []; renderFormEtq(); formAProbar = []; ponerServProbar(null); renderFormProbar(); formPosiciones = []; renderFormPos(); pintarPosInfo(null); document.getElementById('pLocalidad').value = ''; document.getElementById('pRecom').checked = false; document.getElementById('pContratosBlock').style.display = 'none'; prepararBancoPersona(null); pintarFaltan(null); showM('mPerson'); setTimeout(() => document.getElementById('pNombre').focus(), 50); }
+function openEditPerson(id) { const p = people.find(x => x.id === id); if (!p) return; editPersonId = id; document.getElementById('mPersonTitle').textContent = 'Editar persona'; document.getElementById('pNombre').value = p.nombre; document.getElementById('pArea').value = p.area; document.getElementById('pEstado').value = p.estado; document.getElementById('pEmail').value = p.email || ''; document.getElementById('pTel').value = p.tel || ''; document.getElementById('pCuit').value = p.cuit || ''; document.getElementById('pNotas').value = p.notas || ''; formEtiquetas = etiquetasSinProbar(p); renderFormEtq(); formAProbar = aProbarDe(p); ponerServProbar(p); renderFormProbar(); formPosiciones = posicionesDe(p).slice(); renderFormPos(); pintarPosInfo(p); document.getElementById('pLocalidad').value = p.localidad || ''; document.getElementById('pRecom').checked = !!p.recomendado; renderPersonContratos(p); prepararBancoPersona(p); pintarFaltan(p); showM('mPerson'); }
 
 async function savePerson() {
   const nom = document.getElementById('pNombre').value.trim(); if (!nom) { toast('El nombre es obligatorio'); return; }
@@ -7827,6 +7846,11 @@ async function savePerson() {
     const dup = people.find(p => p.cuit && p.cuit === cuit && p.id !== editPersonId);
     if (dup && !confirm(`⚠ El CUIT ${cuit} ya existe para "${dup.nombre}". ¿Continuar de todas formas?`)) return;
   }
+  // Sin CUIL (20-dic), el nombre es lo único que avisa de una ficha repetida.
+  if (!cuit && !editPersonId) {
+    const mismo = people.find(p => hiNorm(p.nombre || '') === hiNorm(nom));
+    if (mismo && !confirm('⚠ Ya hay una ficha con ese nombre: «' + mismo.nombre + '»' + (mismo.cuit ? ' (CUIL ' + mismo.cuit + ')' : '') + '.\n\n¿Agregar otra igual?')) return;
+  }
   const cambioBanco = leerBancoPersona();
   if (cambioBanco === false) return;
   // El CV con foto (18-dic): se guarda si se sube uno. Desde el 19-dic es opcional (lo cargan los administradores).
@@ -7839,12 +7863,23 @@ async function savePerson() {
     if (pEdit) { try { const { data } = await sb.from('personas').select('cv').eq('id', pEdit.id).single(); if (data && data.cv) cv = Object.assign({}, data.cv); } catch (_) {} }
     d.cv = Object.assign(cv, { archivo: cvNuevo, fechaEnvio: cv.fechaEnvio || hoyLocalISO() });
   }
+  // Sin CUIL no hay inscripción (20-dic): la fecha de nacimiento y el Instagram quedan en la ficha (personas.cv) y pasan a la
+  // inscripción cuando se le cargue el CUIL. El CV entero se trae de la base para no pisar el archivo.
+  if (cambioBanco && cambioBanco.enFicha) {
+    let cv = d.cv || Object.assign({}, (pEdit && pEdit.cv) || {}), ok = true;
+    if (pEdit && !d.cv) { try { const { data, error } = await sb.from('personas').select('cv').eq('id', pEdit.id).single(); if (error) ok = false; else if (data && data.cv) cv = Object.assign({}, data.cv); } catch (_) { ok = false; } }
+    if (ok) {
+      if ('fecha_nacimiento' in cambioBanco.d) cv.fechaNacimiento = cambioBanco.d.fecha_nacimiento || '';
+      if ('instagram' in cambioBanco.d) cv.instagram = cambioBanco.d.instagram || '';
+      d.cv = cv;
+    } else toast('No se pudo guardar la fecha de nacimiento: probá de nuevo');
+  }
   if (editPersonId) { const i = people.findIndex(x => x.id === editPersonId); if (i >= 0) people[i] = { ...people[i], ...d }; pIdxLista = null; }
   else people.push(d);
   nomRefresh(); closeM('mPerson');
   try { const db = document.getElementById('dispBody'); if (db && db.offsetParent !== null && dispRows.length) renderDispBody(); } catch (_) {}
   try { await sbUpsert('personas', d); toast(editPersonId ? 'Actualizada' : 'Persona agregada'); } catch (_) {}
-  if (cambioBanco) await guardarBancoPersona(cambioBanco, d);
+  if (cambioBanco && !cambioBanco.enFicha) await guardarBancoPersona(cambioBanco, d);
 }
 
 // Los datos bancarios están en la inscripción, no en la persona, y la lista no
@@ -7893,6 +7928,8 @@ async function prepararBancoPersona(p) {
     bancoPersona = { personaId: p ? p.id : null, doc: p ? docNucleo(p.cuit) : null, esEs, antes: {}, nueva: true };
     nota.textContent = p ? 'No llenó el formulario de inscripción: al guardar se le arma con estos datos (hace falta el CUIL). Así cobra igual que los demás.'
       : 'Al guardar se le arma la inscripción con estos datos (hace falta el CUIL). Así cobra igual que los que llenaron el formulario.';
+    // La fecha de nacimiento y el Instagram que se cargaron en la ficha sin CUIL (20-dic).
+    if (p && p.cv) { document.getElementById('pNacimiento').value = String(p.cv.fechaNacimiento || '').slice(0, 10); document.getElementById('pInstagram').value = p.cv.instagram || ''; }
     return;
   }
   nota.textContent = 'Trayendo los datos bancarios…';
@@ -7965,11 +8002,16 @@ function leerBancoPersona() {
   // La fecha de nacimiento es obligatoria al agregar a alguien, al armarle la inscripción y si ya la tenía (no se borra).
   const p = editPersonId ? people.find(x => x.id === editPersonId) : null, armar = b.nueva && (!editPersonId || cambios.length);
   const hoy = hoyLocalISO();
-  if (!d.fecha_nacimiento && (!editPersonId || armar || b.antes.fecha_nacimiento)) { toast('Falta la fecha de nacimiento'); document.getElementById('pNacimiento').focus(); return false; }
+  // 20-dic (Mercedes): al cargar a alguien a mano ya no es obligatoria; la que ya tenía no se borra.
+  if (!d.fecha_nacimiento && b.antes.fecha_nacimiento) { toast('La fecha de nacimiento no se puede borrar: si está mal, corregila'); document.getElementById('pNacimiento').focus(); return false; }
   if (d.fecha_nacimiento && (d.fecha_nacimiento > hoy || d.fecha_nacimiento < '1900-01-01')) { toast('Revisá la fecha de nacimiento'); return false; }
   if (!cambios.length) return null;
-  if (armar) {
-    if (!docNucleo(v('pCuit'))) { toast('Falta el CUIL: con él se le arma la inscripción (fecha de nacimiento y datos bancarios)'); document.getElementById('pCuit').focus(); return false; }
+  // Sin CUIL no se le puede armar la inscripción (20-dic): la fecha de nacimiento y el Instagram quedan en la ficha; los
+  // datos bancarios sí lo necesitan (con eso se paga), como en el formulario.
+  if (armar && !docNucleo(v('pCuit'))) {
+    if (cambios.some(k => k !== 'fecha_nacimiento' && k !== 'instagram')) { toast('Para guardar los datos bancarios hace falta el CUIL'); document.getElementById('pCuit').focus(); return false; }
+    const enFicha = {}; cambios.forEach(k => { enFicha[k] = d[k] || ''; });
+    return { b, d: enFicha, enFicha: true };
   }
   if (b.esEs) {
     if (d.iban && !ibanValido(d.iban)) { toast('El IBAN no es válido: revisalo'); return false; }
@@ -8165,13 +8207,13 @@ function contarFiltrosNom() {
   const n = puesto('nomStFilter') + puesto('nomOrden') + puesto('nomDecFilter') + puesto('nomTagFilter') + puesto('nomRotFilter')
           + (puesto('nomEdadDe') || puesto('nomEdadA')) + puesto('nomEstFilter') + puesto('nomIdiomaFilter')
           + puesto('nomExpFilter') + puesto('nomDispFilter') + puesto('nomDispFecha')
-          + (docFilterOn ? 1 : 0) + (cvFilterOn ? 1 : 0);
+          + puesto('nomFaltaFilter') + (docFilterOn ? 1 : 0) + (cvFilterOn ? 1 : 0);
   const b = document.getElementById('nomFiltrosBadge'); if (!b) return;
   b.textContent = n; b.style.display = n ? '' : 'none';
 }
 function limpiarFiltrosNom() {
   ['nomSrch', 'nomStFilter', 'nomSemFilter', 'nomZonaFilter', 'nomOcupoFilter', 'nomPuestoFilter', 'nomPosFilter', 'nomOrden', 'nomDecFilter', 'nomTagFilter', 'nomRotFilter',
-   'nomEdadDe', 'nomEdadA', 'nomEstFilter', 'nomIdiomaFilter', 'nomExpFilter', 'nomDispFilter', 'nomDispFecha']
+   'nomEdadDe', 'nomEdadA', 'nomEstFilter', 'nomIdiomaFilter', 'nomExpFilter', 'nomDispFilter', 'nomDispFecha', 'nomFaltaFilter']
     .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   if (docFilterOn) toggleDocFilter();
   if (cvFilterOn) toggleCvFilter();
@@ -8684,6 +8726,103 @@ async function pintarCambiosDatos(contenedorId, p) {
   } catch (_) {}
 }
 // Mandarle a alguien el link para que actualice sus datos (le llega al mail que tiene cargado).
+// ── DATOS INCOMPLETOS (20-dic, Mercedes: «que los administradores podamos cargar personas manualmente sin las restricciones
+// de campos obligatorios… un indicador de "Datos incompletos" para identificar a quienes les falta información, y que se
+// les mande un aviso para que lo completen, o que lo podamos elegir nosotros… que al cargarlos manualmente no se les envíe
+// ningún mail automático, salvo que lo decidamos, pero que nos pregunte») ──
+// «Datos incompletos» (la etiqueta de la lista y el filtro) es lo que hace falta para convocar, contratar y pagar: CUIL,
+// mail, teléfono y la inscripción (con ella, los datos bancarios). La fecha de nacimiento y el CBU se ven en la ficha y
+// se filtran aparte: muchos de los que se inscribieron antes de octubre no tienen la fecha, y el CBU se lee aparte.
+function faltanDatosDe(p, todo) {
+  if (!p) return [];
+  const l = [], sol = solicitudDe(p);
+  if (!docNucleo(p.cuit)) l.push('CUIL');
+  if (!/@/.test(String(p.email || ''))) l.push('mail');
+  if (String(p.tel || '').replace(/\D/g, '').length < 8) l.push('teléfono');
+  if (todo && !nacimientoDe(p)) l.push('fecha de nacimiento');
+  if (!sol) l.push('datos bancarios');
+  else if (todo && datosBancarios && p.area !== 'espana') { const b = datosBancarios.get(docNucleo(p.cuit)); if (!(b && String(b.cbu || '').replace(/\D/g, '').length === 22)) l.push('CBU'); }
+  return l;
+}
+const nomIncompleta = p => faltanDatosDe(p).length > 0;
+const FALTA_CLAVE = { cuil: 'CUIL', mail: 'mail', tel: 'teléfono', nac: 'fecha de nacimiento', insc: 'datos bancarios', cbu: 'CBU' };
+function nomPasaFalta(p, f) {
+  if (f === 'inc') return nomIncompleta(p);
+  if (f === 'ok') return !nomIncompleta(p);
+  if (f === 'cbu' && !datosBancarios) return true;   // todavía se están trayendo
+  return faltanDatosDe(p, true).includes(FALTA_CLAVE[f]);
+}
+async function nomFaltaCambio() {
+  const v = (document.getElementById('nomFaltaFilter') || {}).value || '';
+  contarFiltrosNom(); nomFilter();
+  if (v === 'cbu' && !datosBancarios) { toast('Trayendo los datos bancarios…'); await cargarDatosBancarios(); nomFilter(); }
+}
+// Arriba de la ficha, qué le falta y el link para que lo complete.
+function pintarFaltan(p) {
+  const box = document.getElementById('pFaltan'); if (!box) return;
+  const l = p ? faltanDatosDe(p, true) : [];
+  if (!l.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const txt = l.length === 1 ? l[0] : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1];
+  box.style.display = '';
+  box.innerHTML = '<span><span class="pf-t">Datos incompletos</span> · falta ' + e(txt) + '</span>'
+    + (p.area === 'espana' ? '' : '<button type="button" class="btn btn-sec btn-xs" onclick="invitarCompletar(\'' + p.id + '\')" title="Pregunta antes de mandar. Con CUIL y mail, el link de Mis datos; sin CUIL, el del formulario de inscripción (al aprobarla se une a esta ficha)">✉ Mandarle el link para completar</button>');
+}
+// El link para completar: con CUIL y mail, el de Mis datos (ve lo suyo y completa la inscripción por su CUIL, sin otra
+// ficha); con mail y sin CUIL, el del formulario de inscripción, pidiéndole que use ese mismo mail (al aprobarla, se une a
+// esta ficha por el mail). Nada de esto sale solo: se manda desde acá o desde la selección, y siempre pregunta.
+const SITIO_PUBLICO = 'https://convocatorias.show-bs.com';
+function linkInscripcionDe(p) { return SITIO_PUBLICO + '/candidato?area=' + (p && p.area === 'movistar_arena' ? 'movistar_arena' : 'externos'); }
+async function invitarCompletarUno(p) {
+  const cuit = String(p.cuit || '').replace(/\D/g, ''), mail = String(p.email || '').trim();
+  if (p.area === 'espana') return { ok: false, motivo: 'espana' };
+  if (!/@/.test(mail)) return { ok: false, motivo: 'sin_mail' };
+  try {
+    if (cuit.length === 11) {
+      const res = await fetch('/api/mis-datos', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ cuit, invitar: true }) });
+      const r = await res.json().catch(() => ({}));
+      return res.ok && r.ok ? { ok: true, email: r.email } : { ok: false, error: r.error || 'No se pudo mandar el link' };
+    }
+    const arena = p.area === 'movistar_arena', from = arena ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
+    const texto = 'Hola ' + (String(p.nombre || '').trim().split(/\s+/)[0] || '') + ':\n\nPara poder convocarte nos faltan algunos datos tuyos (el CUIL, la cuenta para pagarte y otros). Completá tu inscripción desde este link, te lleva unos minutos:\n' + linkInscripcionDe(p) + '\n\nUsá este mismo mail (' + mail + ') al inscribirte: así tus datos quedan en tu ficha.\n\nShow Business Solutions';
+    const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ from, to: [mail], subject: 'Completá tu inscripción — Show Business Solutions', text: texto, html: renderEmailHtml(texto, from, arena ? 'movistar' : 'externos') }) });
+    if (res.ok) return { ok: true };
+    const r = await res.json().catch(() => ({}));
+    return { ok: false, error: (r && (r.error || r.message)) || 'No se pudo mandar el mail', cuota: !!(r && r.cuota) };
+  } catch (_) { return { ok: false, error: 'No se pudo mandar el link' }; }
+}
+async function invitarCompletar(id) {
+  const p = people.find(x => x.id === id); if (!p) return;
+  if (p.area === 'espana') { toast('Por ahora el link es para Argentina (Movistar Arena y Externos)'); return; }
+  const cuit = String(p.cuit || '').replace(/\D/g, ''), mail = String(p.email || '').trim();
+  if (!/@/.test(mail)) {
+    if (confirm('No tiene mail: no se le puede mandar.\n\n¿Copiar el link del formulario de inscripción para mandárselo por WhatsApp? Que se inscriba con el mismo nombre: al aprobarla se une a esta ficha.')) {
+      try { await navigator.clipboard.writeText(linkInscripcionDe(p)); toast('✓ Link copiado'); } catch (_) { prompt('Copiá el link:', linkInscripcionDe(p)); }
+    }
+    return;
+  }
+  const via = cuit.length === 11 ? 'el link de Mis datos: con su CUIL ve sus datos y completa lo que falta' : 'el link del formulario de inscripción (no tiene CUIL): al aprobar su inscripción se une a esta ficha por el mail';
+  if (!confirm('¿Mandarle a ' + p.nombre + ' ' + via + '?\n\nLe llega a ' + mail + '.')) return;
+  const r = await invitarCompletarUno(p);
+  toast(r.ok ? '✓ Le mandamos el link' + (r.email ? ' a ' + r.email : '') : (r.error || 'No se pudo mandar el link'));
+}
+async function invitarCompletarSel() {
+  const l = selIds().map(id => people.find(p => p.id === id)).filter(Boolean);
+  const arg = l.filter(p => p.area !== 'espana'), conMail = arg.filter(p => /@/.test(String(p.email || ''))), sinMail = arg.length - conMail.length;
+  const conCuil = conMail.filter(p => String(p.cuit || '').replace(/\D/g, '').length === 11).length;
+  if (!conMail.length) { toast(l.length ? 'Ninguno de los seleccionados tiene mail cargado' : 'Elegí a quién'); return; }
+  if (conMail.length > 150) { toast('De a 150 como máximo: elegí menos'); return; }
+  if (!confirm('¿Mandarles el link para completar sus datos a ' + conMail.length + (conMail.length === 1 ? ' persona' : ' personas') + '?\n\n'
+    + (conCuil ? conCuil + ' con CUIL: el link de Mis datos.\n' : '') + (conMail.length - conCuil ? (conMail.length - conCuil) + ' sin CUIL: el del formulario de inscripción.\n' : '')
+    + (sinMail ? '\n' + sinMail + ' sin mail: a ésos no les llega.' : '') + (l.length - arg.length ? '\n' + (l.length - arg.length) + ' de España: por ahora no.' : ''))) return;
+  let ok = 0, mal = 0;
+  for (let i = 0; i < conMail.length; i++) {
+    toast('Mandando ' + (i + 1) + ' de ' + conMail.length + '…');
+    const r = await invitarCompletarUno(conMail[i]);
+    if (r.ok) ok++; else { mal++; if (r.cuota) break; }
+    await new Promise(z => setTimeout(z, 600));   // Resend: 2 por segundo
+  }
+  toast('✓ Link mandado a ' + ok + (mal ? ' · ' + mal + ' no salieron' : ''));
+}
 async function invitarMisDatos() {
   const p = people.find(x => x.id === editPersonId); if (!p) return;
   const cuit = String(p.cuit || '').replace(/\D/g, '');
@@ -23224,8 +23363,14 @@ async function singleSolSt(id, estado) {
     // es el documento; el nombre, no. Sin documento se cae al nombre, pero sólo
     // dentro de la misma área.
     const docSol = docNucleo(s.cuit);
+    // 20-dic (Mercedes: «que se les envíe el link para que terminen de completar su registro, sin que se genere una ficha
+    // duplicada»): si no está por el documento, la ficha que RR. HH. cargó a mano sin CUIL, por el mismo mail o, si no, por
+    // el mismo nombre en su área. Al encontrarla se le completa lo que le falta (CUIL, mail, teléfono, localidad).
+    const mailSol = String(s.email || '').trim().toLowerCase(), sinDoc = p => !docNucleo(p.cuit);
     const existe = docSol
-      ? people.find(p => docNucleo(p.cuit) === docSol)
+      ? (people.find(p => docNucleo(p.cuit) === docSol)
+         || (mailSol && people.find(p => sinDoc(p) && String(p.email || '').trim().toLowerCase() === mailSol))
+         || people.find(p => sinDoc(p) && p.area === s.area && hiNorm(p.nombre || '') === hiNorm(s.nombre || '')))
       : people.find(p => p.area === s.area && (p.nombre || '').toLowerCase().trim() === (s.nombre || '').toLowerCase().trim());
     let personaId;
     if (!existe) {
@@ -23242,6 +23387,12 @@ async function singleSolSt(id, estado) {
       if (out.out_flag) { Object.assign(np, out); if (Array.isArray(solOutLote)) solOutLote.push(np); else alert(solOutTexto([np])); }
     } else {
       personaId = existe.id;
+      const falta = {};
+      if (!docNucleo(existe.cuit) && s.cuit) falta.cuit = s.cuit;
+      if (!/@/.test(String(existe.email || '')) && s.email) falta.email = s.email;
+      if (!String(existe.tel || '').trim() && s.tel) falta.tel = s.tel;
+      if (!String(existe.localidad || '').trim() && s.localidad) falta.localidad = s.localidad;
+      if (Object.keys(falta).length) { Object.assign(existe, falta); try { await sbUpdate('personas', existe.id, falta); } catch (_) {} try { indexarSolicitudes(); } catch (_) {} }
     }
     // Si la solicitud viene de un puesto específico, asignar automáticamente
     if (s.conv_id && s.puesto_id) {
