@@ -771,6 +771,11 @@ textarea.fi{height:64px;resize:vertical}
 .picker-item:last-child{border-bottom:none}.picker-item:hover{background:#fafaf8}.picker-item.sel{background:#f0eeff}
 .picker-empty{text-align:center;padding:20px;color:#9ca3af;font-size:12px}
 .post-table-wrap{max-height:320px;overflow-y:auto}
+/* Historial de presentes (20-dic): ancho, con la tabla ocupando el alto que haya */
+#mPresHist .modal{max-width:1040px;display:flex;flex-direction:column;max-height:calc(100vh - 32px);overflow:hidden}
+#mPresHist .post-table-wrap{flex:1 1 auto;min-height:200px;max-height:none;overflow:auto}
+#mPresHist td{white-space:nowrap}
+#mPresHist td.cn{white-space:normal}
 .badge-fromnom{background:#ede9fe;color:#5b21b6;font-size:10px;padding:1px 5px;border-radius:3px;font-weight:500}
 .cupo-bar{display:flex;align-items:center;gap:8px;padding:10px 16px;background:#fafafa;border-top:1px solid #f3f4f6}
 .no-convs{padding:60px 24px;text-align:center;color:#9ca3af}
@@ -4707,6 +4712,7 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     <div class="modal-title">
       <span id="listaTitle">Pasar lista</span>
       <div style="display:flex;gap:6px;align-items:center">
+        <button class="btn btn-sec btn-sm" onclick="openPresHist()" title="Quién marcó, cambió o sacó cada presente, y a qué hora">Historial</button>
         <button class="btn btn-sec btn-sm" onclick="exportPresentes()">↓ Bajar presentes</button>
         <button class="mclose" onclick="closeM('mLista')">✕</button>
       </div>
@@ -4735,6 +4741,33 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     <div class="post-table-wrap"><table>
       <thead><tr><th>Nombre</th><th style="width:150px">Puesto</th><th style="width:170px" id="listaThTurno">Turno · horario</th><th style="width:210px">Este día</th></tr></thead>
       <tbody id="listaTbody"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<!-- Modal: Historial de presentes (20-dic) -->
+<div class="modal-bg" id="mPresHist" style="display:none" onclick="bgClose('mPresHist',event)">
+  <div class="modal modal-xl">
+    <div class="modal-title">
+      <span>Historial de presentes</span>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button class="btn btn-sec btn-sm" onclick="phCargar()">Actualizar</button>
+        <button class="mclose" onclick="closeM('mPresHist')">✕</button>
+      </div>
+    </div>
+    <div style="padding:2px 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" class="srch" id="phSrch" placeholder="Buscar por persona o por quién lo hizo..." oninput="phRender()" style="flex:1;min-width:160px">
+      <select class="filt" id="phFiltro" onchange="phRender()" style="font-size:12px;padding:5px 8px">
+        <option value="">Todos los cambios</option>
+        <option value="sacados">Presentes que se sacaron</option>
+        <option value="presente">Marcados presentes</option>
+        <option value="ausente">Marcados «faltó»</option>
+      </select>
+      <span id="phCuenta" style="font-size:12px;color:#6b7280"></span>
+    </div>
+    <div class="post-table-wrap"><table>
+      <thead><tr><th style="width:118px">Cuándo</th><th>Persona</th><th style="width:150px">Puesto</th><th style="width:125px">Día · turno</th><th style="width:185px">Qué pasó</th><th style="width:215px">Quién</th></tr></thead>
+      <tbody id="phTbody"></tbody>
     </table></div>
   </div>
 </div>
@@ -16047,6 +16080,73 @@ async function listaTodosPresentes() {
   const donde = listaPuestoId ? ' de ' + (listaPuestoId === '_sin' ? 'sin puesto' : (((c?.puestos || []).find(p => p.id === listaPuestoId) || {}).nombre || '')) : '';
   if (!confirm(`¿Marcar presentes a ${sinMarcar.length}${donde} que todavía no tienen marca en este día?`)) return;
   if (await listaGuardarMarcas(sinMarcar, 'presente')) toast(sinMarcar.length + ' marcados presentes');
+}
+
+// ── HISTORIAL DE PRESENTES (20-dic, Mercedes: «que nos quede visible el historial de quién marca, modifica o elimina un
+// presente, con usuario, fecha y hora») ── Lo anota la base sola al guardar (presentes-historial.sql), venga de la app o
+// del panel; acá sólo se lee, lo del evento abierto, lo último primero.
+let phFilas = [], phEstado = '';
+async function openPresHist() {
+  if (!convs.find(x => x.id === currentConvId)) return;
+  document.getElementById('phSrch').value = ''; document.getElementById('phFiltro').value = '';
+  phFilas = []; phEstado = 'cargando'; phRender(); showM('mPresHist');
+  await phCargar();
+}
+async function phCargar() {
+  const id = currentConvId; if (!id) return;
+  phEstado = 'cargando'; phRender();
+  try {
+    const todas = [];
+    for (let i = 0; i < 10; i++) {   // de a 1.000 (el tope de cada pedido)
+      const { data, error } = await sb.from('presentes_historial').select('id,fecha,post_id,puesto_id,nombre,turno,antes,despues,quien,desde,detalle').eq('conv_id', id).order('id', { ascending: false }).range(i * 1000, i * 1000 + 999);
+      if (error) { if (currentConvId !== id) return; phFilas = []; phEstado = /presentes_historial|PGRST205|42P01|schema cache/i.test((error.code || '') + ' ' + (error.message || '')) ? 'falta' : 'error'; phRender(); return; }
+      todas.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    if (currentConvId !== id) return;
+    phFilas = todas; phEstado = '';
+  } catch (_) { phFilas = []; phEstado = 'error'; }
+  phRender();
+}
+function phQue(x) {
+  const a = x.antes || '', d = x.despues || '';
+  if (a === 'presente' && !d) return 'Se sacó el presente';
+  if (a === 'presente' && d === 'ausente') return 'De presente a faltó';
+  if (a === 'ausente' && d === 'presente') return 'De faltó a presente';
+  if (a === 'ausente' && !d) return 'Se sacó el «faltó»';
+  if (!a && d === 'presente') return 'Presente';
+  if (!a && d === 'ausente') return 'Faltó';
+  return (a || 'sin marca') + ' → ' + (d || 'sin marca');
+}
+function phTurno(c, k) {
+  const s = c && (slotsDe(c).find(z => z.id === k) || tgTurnos(c).find(z => z.id === k));
+  if (s && s.fecha) return tgDia(s.fecha) + (s.nombre ? ' · ' + s.nombre : s.horario ? ' · ' + s.horario : '');
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(k || '')) ? tgDia(k) : String(k || '');
+}
+function phCuando(iso) { const d = new Date(iso); if (isNaN(d)) return ''; const p = v => String(v).padStart(2, '0'); return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
+function phRender() {
+  const tb = document.getElementById('phTbody'), cu = document.getElementById('phCuenta'); if (!tb) return;
+  const vacio = txt => { tb.innerHTML = '<tr><td colspan="6"><div class="empty">' + txt + '</div></td></tr>'; if (cu) cu.textContent = ''; };
+  if (phEstado === 'cargando') return vacio('Cargando…');
+  if (phEstado === 'falta') return vacio('Para que quede el historial falta correr presentes-historial.sql en Supabase. Desde ese momento se anota cada cambio.');
+  if (phEstado === 'error') return vacio('No se pudo traer el historial. Probá con «Actualizar».');
+  if (!phFilas.length) return vacio('Todavía no hay cambios anotados en este evento.');
+  const c = convs.find(x => x.id === currentConvId);
+  const puestoDe = id => (((c && c.puestos) || []).find(p => p.id === id) || {}).nombre || '';
+  const q = nomPelar(document.getElementById('phSrch').value).trim(), fl = document.getElementById('phFiltro').value;
+  const filas = phFilas.filter(x => {
+    if (fl === 'sacados' ? !(x.antes === 'presente' && x.despues !== 'presente') : fl && x.despues !== fl) return false;
+    return !q || nomPelar((x.nombre || '') + ' ' + (x.quien || '')).indexOf(q) >= 0;
+  });
+  if (cu) cu.textContent = filas.length === phFilas.length ? phFilas.length + (phFilas.length === 1 ? ' cambio' : ' cambios') : filas.length + ' de ' + phFilas.length;
+  if (!filas.length) { tb.innerHTML = '<tr><td colspan="6"><div class="empty">Sin resultados para este filtro.</div></td></tr>'; return; }
+  const DESDE = { app: 'App', panel: 'Panel', servidor: 'Automático' };
+  tb.innerHTML = filas.slice(0, 1500).map(x => {
+    const saco = x.antes === 'presente' && x.despues !== 'presente';
+    return '<tr><td class="cm" style="white-space:nowrap">' + e(phCuando(x.fecha)) + '</td><td class="cn">' + eN(x.nombre || '') + '</td><td class="cm">' + e(puestoDe(x.puesto_id)) + '</td><td class="cm">' + e(phTurno(c, x.turno)) + '</td>'
+      + '<td' + (saco ? ' style="color:#b91c1c"' : '') + '>' + e(phQue(x)) + (x.detalle ? '<div style="font-size:11px;color:#9ca3af">' + e(x.detalle) + '</div>' : '') + '</td>'
+      + '<td class="cm">' + e(x.quien || '') + (DESDE[x.desde] ? ' <span style="font-size:11px;color:#9ca3af">· ' + DESDE[x.desde] + '</span>' : '') + '</td></tr>';
+  }).join('') + (filas.length > 1500 ? '<tr><td colspan="6"><div class="empty" style="padding:14px">Se muestran los últimos 1.500: buscá por persona para ver el resto.</div></td></tr>' : '');
 }
 
 // El Excel para los supervisores: los que van (aprobados y confirmados), con si confirmaron.
