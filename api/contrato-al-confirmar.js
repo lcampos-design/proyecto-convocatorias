@@ -500,6 +500,16 @@ export default async function handler(req, res) {
     try { const r = await pasadaDatos({ servicio, resend, convId: String(cuerpo.conv) }); return res.status(200).json({ ok: !!r.ok, enviados: r.enviados || 0, esperan_datos: r.esperan_datos || 0 }); }
     catch (_) { return res.status(200).json({ ok: false }); }
   }
+  // 19-dic (Mercedes: «¿hay alguna manera de reenviar únicamente ese segundo mail en caso de que alguien no lo reciba?»):
+  // desde el panel, el segundo mail (punto de encuentro y grupo) a las postulaciones elegidas, aunque ya lo hayan recibido.
+  if (cuerpo.accion === 'reenviar_datos') {
+    const quien = await quienLlama(req);
+    if (!quien || !ROLES_PANEL.includes(quien.rol)) return res.status(401).json({ error: 'Hace falta la sesión del panel' });
+    const lista = (Array.isArray(cuerpo.posts) ? cuerpo.posts : []).map(String).filter(x => UUID.test(x)).slice(0, 100);
+    if (!lista.length) return res.status(400).json({ error: 'Datos inválidos' });
+    try { const r = await pasadaDatos({ servicio, resend, postIds: lista, por: quienMarco(quien, cuerpo.por) + ' · reenvío' }); return res.status(200).json(r); }
+    catch (e) { return res.status(500).json({ ok: false, error: String((e && e.message) || e).slice(0, 200) }); }
+  }
   // La revisión desde el panel (todos los eventos o uno) o desde la app (sólo un evento que la cuenta tenga asignado).
   if (cuerpo.accion === 'revisar') {
     const quien = await quienLlama(req);

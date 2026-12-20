@@ -2979,6 +2979,8 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
 #mGestionar .post-table-wrap td{padding-top:7px;padding-bottom:7px}
 #mGestionar .post-table-wrap th:last-child,#mGestionar .post-table-wrap td:last-child{padding-right:14px;text-align:right}
 #mGestionar .gm-td .gm-est+.gm-det{display:inline;margin-left:6px}
+.gm-reenv{display:block;margin-top:3px;border:0;background:none;padding:0;font:inherit;font-size:11.5px;color:#52525b;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.gm-reenv:hover{color:#18181b}
 /* Las columnas que en ese puesto no dicen nada no se muestran (renderGestList pone las clases). */
 #mGestionar table.sin-dias th:nth-child(5),#mGestionar table.sin-dias tr:not(.g-bk-sep)>td:nth-child(5),
 #mGestionar table.sin-origen th:nth-child(6),#mGestionar table.sin-origen tr:not(.g-bk-sep)>td:nth-child(6),
@@ -3703,12 +3705,14 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
       <div class="fg"><label>Teléfono</label><input type="text" class="fi" id="pTel" placeholder="+54 11..."></div>
     </div>
     <div class="fg"><label>CUIT / CUIL</label><input type="text" class="fi" id="pCuit" placeholder="20-12345678-9"></div>
-    <!-- 18-dic (Mercedes): la fecha de nacimiento y el CV con foto, obligatorios; el Instagram, opcional. Como en el formulario. -->
+    <!-- 18-dic (Mercedes): la fecha de nacimiento y el CV con foto, obligatorios; el Instagram, opcional. Como en el formulario.
+         19-dic (Mercedes: «si una persona es agregada por un administrador nuestro, que nos deje más allá del CV con la foto»):
+         el CV pasó a opcional (en el panel sólo entran administradores); la fecha de nacimiento sigue obligatoria. -->
     <div class="frow">
       <div class="fg"><label>Fecha de nacimiento *</label><input type="date" class="fi" id="pNacimiento"></div>
       <div class="fg"><label>Instagram</label><input type="text" class="fi" id="pInstagram" placeholder="@usuario" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     </div>
-    <div class="fg"><label>CV con foto *</label>
+    <div class="fg"><label>CV con foto</label>
       <div id="pCvActual" style="font-size:12px;color:#6b7280;margin-bottom:4px"></div>
       <input type="file" id="pCvFile" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" style="font-size:12px" onchange="pCvElegir()">
       <div id="pCvEstado" style="font-size:12px;color:#9ca3af;margin-top:4px"></div>
@@ -7815,9 +7819,8 @@ async function savePerson() {
   }
   const cambioBanco = leerBancoPersona();
   if (cambioBanco === false) return;
-  // El CV con foto (18-dic): obligatorio al agregar a alguien; al editar, si se sube otro.
+  // El CV con foto (18-dic): se guarda si se sube uno. Desde el 19-dic es opcional (lo cargan los administradores).
   const pEdit = editPersonId ? people.find(x => x.id === editPersonId) : null;
-  if (!editPersonId && !pCvNuevo) { toast('Falta el CV con foto'); return; }
   const d = { id: editPersonId || uid(), nombre: nom, area: document.getElementById('pArea').value, estado: document.getElementById('pEstado').value, email: document.getElementById('pEmail').value.trim() || null, tel: document.getElementById('pTel').value.trim() || null, cuit, notas: document.getElementById('pNotas').value.trim() || null, etiquetas: formEtiquetas.filter(t => !esProbar(t)).concat(formAProbar.map(x => etiquetaProbar(x, (document.getElementById('pProbarServ') || {}).value || ''))), posiciones: formPosiciones.slice(), localidad: document.getElementById('pLocalidad').value.trim() || null, recomendado: document.getElementById('pRecom').checked };
   // El CV nuevo va a su ficha (personas.cv), sin tocar lo demás que tenga (los otros archivos, el perfil).
   const cvNuevo = pCvNuevo;
@@ -7957,7 +7960,6 @@ function leerBancoPersona() {
   if (!cambios.length) return null;
   if (armar) {
     if (!docNucleo(v('pCuit'))) { toast('Falta el CUIL: con él se le arma la inscripción (fecha de nacimiento y datos bancarios)'); document.getElementById('pCuit').focus(); return false; }
-    if (editPersonId && !tieneCv(p) && !pCvNuevo) { toast('Falta el CV con foto: con eso se le arma la inscripción'); return false; }
   }
   if (b.esEs) {
     if (d.iban && !ibanValido(d.iban)) { toast('El IBAN no es válido: revisalo'); return false; }
@@ -15145,7 +15147,26 @@ function gmCelda(x) {
   const s = gmEstadoDe(x);
   const dat = gm.convId === currentConvId && gm.filas.find(f => f.postulacion_id === x.id && f.tipo === 'datos' && gmClave(f.estado) !== 'fallo');
   return '<span class="gm-est ' + s.k + '" title="' + e(s.t) + '">' + GM_EST[s.k] + '</span>' + (s.det ? '<span class="gm-det">' + e(s.det) + '</span>' : '')
-    + (dat ? '<span class="gm-det" title="Al confirmar le llegó el segundo mail, con el punto de encuentro y el grupo de WhatsApp">+ Datos al confirmar · ' + e(tgFechaHora(dat.fecha)) + '</span>' : '');
+    + (dat ? '<span class="gm-det" title="Al confirmar le llegó el segundo mail, con el punto de encuentro y el grupo de WhatsApp">+ Datos al confirmar · ' + e(tgFechaHora(dat.fecha)) + '</span>' : '')
+    + (gmPuedeDatos(x) ? '<button type="button" class="gm-reenv" onclick="gmReenviarDatos(\'' + x.id + '\')" title="Sólo el segundo mail (punto de encuentro y grupo de WhatsApp), sin volver a mandar la convocatoria">' + (dat ? 'Reenviar el 2.º mail' : 'Mandar el 2.º mail') + '</button>' : '');
+}
+// El segundo mail (punto de encuentro y grupo), a mano (19-dic, Mercedes: «¿hay alguna manera de reenviar únicamente ese
+// segundo mail en caso de que alguien no lo reciba, sin volver a mandarle la convocatoria?»). Solo sale solo, cada 5 minutos,
+// a quien confirmó y está en el cupo; acá se manda en el momento o se repite. Sólo en Externos (el Arena no lo usa).
+function gmPuedeDatos(x) {
+  const c = convs.find(y => y.id === x.convId);
+  return !!c && preavisoDe(c) && !x.backup && x.estado !== 'rechazado' && esConfirmado(x) && gmEstadoDe(x).k !== 'sin';
+}
+async function gmReenviarDatos(id) {
+  const x = posts.find(y => y.id === id); if (!x) return;
+  if (!confirm('¿Mandarle a ' + nombrePropio(x.nombre || '') + ' sólo el segundo mail, con el punto de encuentro y el grupo de WhatsApp?\n\nLa convocatoria no se le vuelve a mandar.')) return;
+  try {
+    const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ accion: 'reenviar_datos', posts: [id], por: currentUserName || '' }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) { toast('No se pudo mandar: ' + (j.error || 'el servidor contestó ' + r.status)); return; }
+    toast(j.enviados ? '✓ Le salió el segundo mail' : j.no_confirmaron ? 'No salió: todavía no confirmó o es back-up' : j.esperan_datos ? 'No salió: el puesto no tiene cargado el punto de encuentro ni el grupo' : j.sin_mail ? 'No salió: no tiene mail' : j.problemas ? 'No salió: Resend no lo aceptó, probá en un rato' : 'No salió: el evento ya pasó');
+    if (j.enviados) gmCargar(currentConvId);
+  } catch (err) { toast('No se pudo mandar: ' + ((err && err.message) || err)); }
 }
 // Falta responder: sólo quien ya tiene (o puede tener) el mail. A quien no se le mandó, no le falta responder.
 function gFaltaResp(x) { return gSinResponder(x) && gmEstadoDe(x).k !== 'sin'; }
@@ -27114,28 +27135,117 @@ function openDedup() {
 }
 
 // Sólo el id en el botón: el CUIL lo cargó quien se inscribió y no va adentro del onclick.
+// 19-dic (Mercedes: «me figura dos veces… con el mismo CUIL… tiene 6 jornadas en un registro y 4 en el otro, con
+// confirmaciones, mails enviados y contratos ya firmados. ¿Puedo usar deduplicar por CUIT para que quede todo unificado
+// sin perder las confirmaciones, el historial de mails ni los contratos firmados?»). Antes se cortaba a la mitad cuando el
+// duplicado tenía contratos (la base no deja borrar una ficha con contratos) y los dos lugares en el mismo evento seguían
+// siendo dos filas. Ahora: los contratos pasan a la ficha que queda, y el CV y los datos que le falten también; y si quedó
+// dos veces en el mismo puesto de un evento, los dos lugares se unen en uno (días, turnos, presentes, mails y contratos).
+// Nada se borra hasta que todo lo suyo pasó al que queda; un contrato firmado no se toca (sólo a qué ficha apunta).
 async function keepAsMaster(masterId) {
   const master = people.find(p => p.id === masterId); if (!master) return;
   const cuit = master.cuit;
   const dups = people.filter(p => p.cuit === cuit && p.id !== masterId);
   if (!dups.length) return;
-  if (!confirm(`¿Fusionar ${dups.length} registro(s) duplicado(s) en este? Esta acción no se puede deshacer.`)) return;
-  setLoad(true, 'Fusionando duplicados...', 30);
+  if (!confirm('¿Unir ' + (dups.length === 1 ? 'el otro registro' : 'los otros ' + dups.length + ' registros') + ' en este?\n\nPasan a este sus eventos, feedbacks, historial y contratos. Si quedó dos veces en el mismo puesto de un evento, los dos lugares se unen en uno, con todos sus días, mails y contratos.\n\nNo se puede deshacer.')) return;
+  setLoad(true, 'Uniendo los registros...', 30);
+  const chk = (r, que) => { if (r && r.error) throw new Error(que + ': ' + (r.error.message || r.error)); return r; };
   try {
+    // Si van a quedar dos lugares en el mismo puesto de un evento, primero se prueba que la base deje pasar sus mails al
+    // que queda (dedup-lugares.sql). Si no deja, no se toca nada: si no, la ficha se unía y el lugar quedaba repetido.
+    const deEllos = new Set([masterId].concat(dups.map(d => d.id))), vistos = new Set();
+    const repetido = posts.filter(x => deEllos.has(x.personaId) && x.estado !== 'rechazado').find(x => { const k = x.convId + '|' + x.puestoId; if (vistos.has(k)) return true; vistos.add(k); return false; });
+    if (repetido) { const pr = await sb.from('turnos_mails').update({ postulacion_id: repetido.id }).eq('postulacion_id', repetido.id).select('id'); if (pr && pr.error) throw new Error('está dos veces en un mismo puesto y la base todavía no deja pasar sus mails: falta correr dedup-lugares.sql en Supabase. No se tocó nada'); }
+    // El CV y los datos que le falten a la ficha que queda.
+    const { data: filas } = await sb.from('personas').select('id,cv,email,tel,localidad').in('id', [masterId].concat(dups.map(d => d.id)));
+    const fila = id => (filas || []).find(x => x.id === id) || {}, m = fila(masterId), otras = dups.map(x => fila(x.id));
+    const conCv = x => !!(x && x.cv && x.cv.archivo), cambios = {};
+    if (!conCv(m)) { const o = otras.find(conCv); if (o) cambios.cv = o.cv; }
+    ['email', 'tel', 'localidad'].forEach(k => { if (!m[k]) { const o = otras.find(x => x[k]); if (o) cambios[k] = o[k]; } });
+    if (Object.keys(cambios).length) { chk(await sb.from('personas').update(cambios).eq('id', masterId), 'La ficha'); Object.assign(master, cambios); }
     for (const dup of dups) {
-      await sb.from('postulaciones').update({ persona_id: masterId }).eq('persona_id', dup.id);
-      await sb.from('feedbacks').update({ persona_id: masterId }).eq('persona_id', dup.id);
+      chk(await sb.from('postulaciones').update({ persona_id: masterId }).eq('persona_id', dup.id), 'Los eventos');
+      chk(await sb.from('feedbacks').update({ persona_id: masterId }).eq('persona_id', dup.id), 'Los feedbacks');
+      chk(await sb.from('contratos').update({ persona_id: masterId }).eq('persona_id', dup.id), 'Los contratos');
       // El historial cargado (22-nov) pasa a la ficha que queda.
       if (!historialFalta) { try { await sb.from('historial_shows').update({ persona_id: masterId }).eq('persona_id', dup.id); historialShows = historialShows.map(h => h.persona_id === dup.id ? Object.assign({}, h, { persona_id: masterId }) : h); } catch (_) {} }
       posts.filter(x => x.personaId === dup.id).forEach(x => x.personaId = masterId);
       feedbacks.filter(x => x.persona_id === dup.id).forEach(x => x.persona_id = masterId);
-      await sbDelete('personas', dup.id);
+      contratos.forEach(ct => { if (ct.persona_id === dup.id) ct.persona_id = masterId; });
+      // Sin sbDelete: no se borran los archivos de su CV (pueden haber pasado a la ficha que queda).
+      chk(await sb.from('personas').delete().eq('id', dup.id), 'Borrar el duplicado');
       people = people.filter(x => x.id !== dup.id);
     }
-    toast(`✓ ${dups.length} duplicado(s) fusionados`);
+    const u = await dedupUnirLugares(masterId);
+    toast('✓ Registros unidos' + (u.n ? ' · ' + (u.n === 1 ? 'un lugar repetido unido' : u.n + ' lugares repetidos unidos') : '') + (u.falta ? ' · ' + u.falta : ''));
     nomRefresh(); openDedup();
-  } catch (err) { toast('Error al fusionar: ' + err.message); }
+    try { renderPuestos(); renderDetStats(); renderCalFijo(); } catch (_) {}
+  } catch (err) { toast('Error al unir: ' + err.message); }
   setLoad(false);
+}
+// Los lugares repetidos de una persona: dos postulaciones (no rechazadas) en el mismo puesto del mismo evento. Queda la
+// más firme (confirmada, con más días o turnos, la más vieja) y se le suma la otra.
+const DD_EST = { confirmado: 4, aprobado: 3, en_revision: 2, pendiente: 1, rechazado: 0 }, DD_ASIG = { confirmado: 3, avisado: 2, propuesto: 1, rechazado: 0 };
+async function dedupUnirLugares(personaId) {
+  const grupos = new Map();
+  posts.filter(x => x.personaId === personaId && x.estado !== 'rechazado').forEach(x => { const k = x.convId + '|' + x.puestoId; grupos.set(k, (grupos.get(k) || []).concat(x)); });
+  const peso = x => (DD_EST[x.estado] || 0) * 1000 + Object.keys(asignacionesDe(x)).length * 10 + String(x.dias || '').split(',').filter(Boolean).length;
+  let n = 0;
+  for (const l of grupos.values()) {
+    if (l.length < 2) continue;
+    const ord = l.slice().sort((a, b) => peso(b) - peso(a) || String(a.creado || '').localeCompare(String(b.creado || '')));
+    for (const otro of ord.slice(1)) { const falta = await dedupUnirPost(ord[0], otro); if (falta) return { n, falta }; n++; }
+  }
+  return { n, falta: '' };
+}
+async function dedupUnirPost(pri, otro) {
+  const chk = (r, que) => { if (r && r.error) throw new Error(que + ': ' + (r.error.message || r.error)); return r; };
+  // 1) Los mails: si la base no deja pasarlos al lugar que queda, no se une (se perdería el registro de mails).
+  const { data: mm, error: em } = await sb.from('turnos_mails').select('id').eq('postulacion_id', otro.id);
+  if (em) throw new Error('Los mails: ' + em.message);
+  if ((mm || []).length) {
+    const r = await sb.from('turnos_mails').update({ postulacion_id: pri.id }).eq('postulacion_id', otro.id).select('id');
+    if (r.error || (r.data || []).length < mm.length) return 'el lugar repetido en el evento queda separado: falta correr dedup-lugares.sql en Supabase';
+    gm.filas.forEach(f => { if (f.postulacion_id === otro.id) f.postulacion_id = pri.id; });
+  }
+  // 2) Los contratos (firmados o no): sólo cambia a qué lugar apuntan.
+  chk(await sb.from('contratos').update({ postulacion_id: pri.id }).eq('postulacion_id', otro.id), 'Los contratos');
+  contratos.forEach(ct => { if (ct.postulacion_id === otro.id) ct.postulacion_id = pri.id; });
+  // 3) Lo del otro lugar, sumado al que queda.
+  const mz = dedupMezcla(pri, otro);
+  if (Object.keys(mz.db).length) chk(await sb.from('postulaciones').update(mz.db).eq('id', pri.id), 'El lugar que queda');
+  Object.assign(pri, mz.local);
+  // 4) Recién ahora se borra el repetido (y su lugar en la cola de back-ups, si tenía).
+  try { await sb.from('backups_cola').delete().eq('postulacion_id', otro.id); } catch (_) {}
+  chk(await sb.from('postulaciones').delete().eq('id', otro.id), 'Borrar el lugar repetido');
+  posts = posts.filter(x => x.id !== otro.id); tgIdx = null;
+  return '';
+}
+// Pura: lo que queda en el lugar «a» al sumarle el «b». local: con los nombres del panel; db: con los de la base, sólo lo que cambia.
+function dedupMezcla(a, b) {
+  const local = {}, db = {}, txt = v => JSON.stringify(v === undefined ? null : v);
+  const pon = (k, col, v, antes) => { if (txt(v) !== txt(antes)) { local[k] = v; db[col] = v; } };
+  const asig = Object.assign({}, asignacionesDe(b));
+  Object.entries(asignacionesDe(a)).forEach(([t, s]) => { if (!(t in asig) || (DD_ASIG[s] || 0) >= (DD_ASIG[asig[t]] || 0)) asig[t] = s; });
+  pon('asignaciones', 'asignaciones', asig, asignacionesDe(a));
+  const pres = Object.assign({}, presentesDe(b));
+  Object.entries(presentesDe(a)).forEach(([k, v]) => { pres[k] = v === 'presente' || pres[k] === 'presente' ? 'presente' : v; });
+  pon('presentes', 'presentes', pres, presentesDe(a));
+  [['presentesHora', 'presentes_hora'], ['elementos', 'elementos'], ['uniforme', 'uniforme']].forEach(([k, col]) => pon(k, col, Object.assign({}, b[k] || {}, a[k] || {}), a[k] || {}));
+  pon('estado', 'estado', (DD_EST[b.estado] || 0) > (DD_EST[a.estado] || 0) ? b.estado : a.estado, a.estado);
+  pon('confirmacion', 'confirmacion', a.confirmacion === 'si' || b.confirmacion === 'si' ? 'si' : (a.confirmacion || b.confirmacion || null), a.confirmacion || null);
+  if (!a.confirmacion_at && b.confirmacion_at) pon('confirmacion_at', 'confirmacion_at', b.confirmacion_at, null);
+  if (!a.asistencia && b.asistencia) pon('asistencia', 'asistencia', b.asistencia, null);
+  // Los días: vacío es «todos los del puesto». Un «no» de uno queda sólo si el otro tampoco iba ese día.
+  const lista = s => String(s || '').split(',').map(t => t.trim()).filter(Boolean);
+  const dias = !a.dias || !b.dias ? '' : [...new Set(lista(a.dias).concat(lista(b.dias)))].sort().join(',');
+  pon('dias', 'dias', dias, a.dias || '');
+  const cubre = (p, d) => (p.dias ? lista(p.dias).includes(d) : true) && !lista(p.diasNo).includes(d);
+  pon('diasNo', 'dias_no', [...new Set(lista(a.diasNo).filter(d => !cubre(b, d)).concat(lista(b.diasNo).filter(d => !cubre(a, d))))].sort().join(','), a.diasNo || '');
+  pon('backup', 'backup', !!(a.backup && b.backup), !!a.backup);
+  const notas = [...new Set([a.notas, b.notas].map(x => String(x || '').trim()).filter(Boolean))].join(' · ');
+  if (notas !== String(a.notas || '').trim()) { local.notas = notas; db.notas = notas || null; }
+  return { local, db };
 }
 
 // ── OUTS ──

@@ -72,30 +72,41 @@ async function mandar(resend, mail) {
 }
 
 // convId: sólo ese evento (la página de confirmación). simular: dice qué haría, sin mandar nada.
-export async function pasadaDatos({ servicio, resend, convId, simular }) {
+// postIds (19-dic, Mercedes: «¿hay alguna manera de reenviar únicamente ese segundo mail en caso de que alguien no lo
+// reciba, sin volver a mandarle la convocatoria?»): sólo a esas postulaciones, aunque ya lo hayan recibido (lo pide el
+// panel). Igual tienen que haber confirmado y estar en el cupo. por: quién lo mandó, para el registro de mails.
+export async function pasadaDatos({ servicio, resend, convId, simular, postIds, por }) {
   const total = { ok: true, enviados: 0, esperan_datos: 0, sin_mail: 0, problemas: 0 };
-  const desde = new Date(Date.now() - DIAS_ATRAS * 864e5).toISOString();
-  const deConv = convId ? `&conv_id=eq.${encodeURIComponent(convId)}` : '';
-  // De a mil (el tope de la base por pedido).
-  let todas = [];
-  for (let desdeFila = 0; desdeFila < 30000; desdeFila += 1000) {
-    const rm = await sbJson(servicio, `turnos_mails?select=postulacion_id,conv_id,tipo,estado&tipo=in.(confirmacion,recordatorio,datos)&fecha=gte.${encodeURIComponent(desde)}${deConv}&or=(tipo.eq.datos,turnos.cs.${encodeURIComponent('["' + MARCA + '"]')})&order=fecha.asc&limit=1000&offset=${desdeFila}`);
-    if (!rm.ok) return { ok: false, error: 'No se pudo leer el registro de mails', detalle: (rm.data && rm.data.message) || '' };
-    todas = todas.concat(rm.data || []);
-    if ((rm.data || []).length < 1000) break;
-  }
-  const filas = todas.filter(f => !FALLO.includes(String(f.estado || '').toLowerCase()));
-  const yaTienen = new Set(filas.filter(f => f.tipo === 'datos').map(f => f.postulacion_id));
-  const conPreaviso = [...new Set(filas.filter(f => f.tipo !== 'datos' && !yaTienen.has(f.postulacion_id)).map(f => f.postulacion_id))];
-  if (!conPreaviso.length) return total;
-
-  let posts = [];
-  for (let i = 0; i < conPreaviso.length; i += 100) {
-    const r = await sbJson(servicio, `postulaciones?select=id,conv_id,puesto_id,persona_id,nombre,estado,confirmacion,backup,asignaciones&id=in.(${ids(conPreaviso.slice(i, i + 100))})`);
+  const elegidas = Array.isArray(postIds) && postIds.length ? postIds.slice(0, 100) : null;
+  let posts = [], yaTienen = new Set();
+  if (elegidas) {
+    const r = await sbJson(servicio, `postulaciones?select=id,conv_id,puesto_id,persona_id,nombre,estado,confirmacion,backup,asignaciones&id=in.(${ids(elegidas)})`);
     if (!r.ok) return { ok: false, error: 'No se pudieron leer las postulaciones' };
-    posts = posts.concat(r.data || []);
+    posts = r.data || [];
+  } else {
+    const desde = new Date(Date.now() - DIAS_ATRAS * 864e5).toISOString();
+    const deConv = convId ? `&conv_id=eq.${encodeURIComponent(convId)}` : '';
+    // De a mil (el tope de la base por pedido).
+    let todas = [];
+    for (let desdeFila = 0; desdeFila < 30000; desdeFila += 1000) {
+      const rm = await sbJson(servicio, `turnos_mails?select=postulacion_id,conv_id,tipo,estado&tipo=in.(confirmacion,recordatorio,datos)&fecha=gte.${encodeURIComponent(desde)}${deConv}&or=(tipo.eq.datos,turnos.cs.${encodeURIComponent('["' + MARCA + '"]')})&order=fecha.asc&limit=1000&offset=${desdeFila}`);
+      if (!rm.ok) return { ok: false, error: 'No se pudo leer el registro de mails', detalle: (rm.data && rm.data.message) || '' };
+      todas = todas.concat(rm.data || []);
+      if ((rm.data || []).length < 1000) break;
+    }
+    const filas = todas.filter(f => !FALLO.includes(String(f.estado || '').toLowerCase()));
+    yaTienen = new Set(filas.filter(f => f.tipo === 'datos').map(f => f.postulacion_id));
+    const conPreaviso = [...new Set(filas.filter(f => f.tipo !== 'datos' && !yaTienen.has(f.postulacion_id)).map(f => f.postulacion_id))];
+    if (!conPreaviso.length) return total;
+
+    for (let i = 0; i < conPreaviso.length; i += 100) {
+      const r = await sbJson(servicio, `postulaciones?select=id,conv_id,puesto_id,persona_id,nombre,estado,confirmacion,backup,asignaciones&id=in.(${ids(conPreaviso.slice(i, i + 100))})`);
+      if (!r.ok) return { ok: false, error: 'No se pudieron leer las postulaciones' };
+      posts = posts.concat(r.data || []);
+    }
   }
   const listos = aQuienes(posts, [...yaTienen]);
+  if (elegidas) total.no_confirmaron = posts.length - listos.length;
   if (!listos.length) return total;
 
   const convIds = [...new Set(listos.map(p => p.conv_id))], puestoIds = [...new Set(listos.map(p => p.puesto_id).filter(Boolean))];
@@ -121,7 +132,7 @@ export async function pasadaDatos({ servicio, resend, convId, simular }) {
     const conv = convDe.get(p.conv_id), puesto = puestoDe.get(p.puesto_id) || null;
     if (!conv || !esExterno(conv.area) || archivadas.has(String(conv.id))) continue;
     const pl = plantillas[conv.id] || {};
-    if (pl.preaviso === false) continue;   // el evento lo tiene apagado
+    if (pl.preaviso === false && !elegidas) continue;   // el evento lo tiene apagado (pedido a mano, sale igual)
     const fechas = String(conv.fecha || '').split(',').map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
     if (fechas.length && fechas[fechas.length - 1] < hoy) continue;   // ya pasó
     const d = datosDe(conv, puesto, pl);
@@ -134,7 +145,7 @@ export async function pasadaDatos({ servicio, resend, convId, simular }) {
     const envio = await mandar(resend, { from: m.from, to: [email], subject: m.subject, text: m.text, html: m.html });
     if (!envio.ok) { total.problemas++; if (envio.tope) break; continue; }
     total.enviados++; quedan--;
-    await sbFetch(servicio, 'turnos_mails', { method: 'POST', body: { conv_id: conv.id, postulacion_id: p.id, persona_id: p.persona_id || null, email, turnos: [], tipo: 'datos', enviado_por: 'Automático (al confirmar)', resend_id: envio.id, estado: 'sent' } });
+    await sbFetch(servicio, 'turnos_mails', { method: 'POST', body: { conv_id: conv.id, postulacion_id: p.id, persona_id: p.persona_id || null, email, turnos: [], tipo: 'datos', enviado_por: por || 'Automático (al confirmar)', resend_id: envio.id, estado: 'sent' } });
     await espera(550);
   }
   return total;
