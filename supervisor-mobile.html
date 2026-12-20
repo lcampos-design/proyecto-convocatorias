@@ -651,6 +651,7 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
 .sv-sec-f{flex:none;width:9px;height:9px;margin:-4px 2px 0 0;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);font-size:0;opacity:.75}
 .sv-sec.on .sv-sec-b{font-weight:600}
 .sv-sec-p{position:absolute;top:calc(100% + 6px);left:0;right:0;min-width:220px;z-index:40;background:var(--tarjeta,#fff);border:1px solid color-mix(in srgb,var(--tinta) 16%,transparent);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px;max-height:60vh;overflow-y:auto}
+.sv-sec-fondo{position:fixed;inset:0;z-index:39;background:transparent;-webkit-tap-highlight-color:transparent;cursor:default}
 .sv-sec-o{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;border-radius:10px;background:transparent;font:15px var(--inc-fuente);color:var(--tinta);text-align:left;cursor:pointer}
 .sv-sec-o:hover{background:color-mix(in srgb,var(--tinta) 6%,transparent)}
 .sv-sec-o input{flex:none;width:20px;height:20px;margin:0;accent-color:#3f3f46}
@@ -980,7 +981,7 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
     <div class="lista-barra">
     <div class="lista-en-barra" id="listaTurnos"></div>
     <select id="listaSector" hidden></select>
-    <div class="lista-sector sv-sec" id="listaSectorM"><button type="button" class="sv-sec-b" onclick="svSecAbrir(event)" aria-haspopup="listbox"><span id="listaSectorTxt">Todos los sectores</span><span class="sv-sec-f" aria-hidden="true"></span></button><div class="sv-sec-p" id="listaSectorP" hidden></div></div>
+    <div class="lista-sector sv-sec" id="listaSectorM"><button type="button" class="sv-sec-b" onclick="svSecAbrir(event)" aria-haspopup="listbox"><span id="listaSectorTxt">Todos los sectores</span><span class="sv-sec-f" aria-hidden="true"></span></button><div class="sv-sec-fondo" id="listaSectorF" hidden onclick="svSecCerrar(event)"></div><div class="sv-sec-p" id="listaSectorP" hidden></div></div>
     <select class="lista-sector" id="listaEquipo" onchange="svTmFiltro=this.value;renderLista()" hidden></select>
     <div class="lista-en-barra" id="listaEstado"></div>
     <input type="search" class="lista-sector" id="listaBuscar" placeholder="Buscar por nombre o apellido" autocomplete="off" oninput="renderLista()" hidden>
@@ -2646,6 +2647,7 @@ let svSecs = new Set(), svSecLista = [];
 const svSecPasa = x => !svSecs.size || svSecs.has(x.puesto_id);
 const svSecTodos = () => SV_APP_EXT ? 'Todas las áreas' : 'Todos los sectores';
 function svSecPintar(ps) {
+  if (ps) svSecMostrar(false);
   svSecLista = ps || svSecLista;
   const sel = document.getElementById('listaSector');
   if (sel) sel.innerHTML = '<option value="">' + svSecTodos() + '</option>' + svSecLista.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
@@ -2660,11 +2662,16 @@ function svSecRotulo() {
   t.textContent = !el.length ? svSecTodos() : el.length === 1 ? el[0].nombre : el.length + (SV_APP_EXT ? ' áreas' : ' sectores');
   const b = t.closest('.sv-sec'); if (b) { b.classList.toggle('on', el.length > 0); b.title = el.map(x => x.nombre).join(' · '); }
 }
-function svSecAbrir(ev) { if (ev) ev.stopPropagation(); const p = document.getElementById('listaSectorP'); if (p) p.hidden = !p.hidden; }
+function svSecAbrir(ev) { if (ev) ev.stopPropagation(); const p = document.getElementById('listaSectorP'); if (p) svSecMostrar(p.hidden); }
+function svSecMostrar(si) { const p = document.getElementById('listaSectorP'), fo = document.getElementById('listaSectorF'); if (p) p.hidden = !si; if (fo) fo.hidden = !si; }
+function svSecCerrar(ev) { if (ev) { ev.preventDefault(); ev.stopPropagation(); } svSecMostrar(false); }
 function svSecTocar(cb) { if (cb.checked) svSecs.add(cb.value); else svSecs.delete(cb.value); svSecPintarSinCerrar(); renderLista(); }
 function svSecTodosClick() { svSecs = new Set(); svSecPintarSinCerrar(); renderLista(); }
-function svSecPintarSinCerrar() { const p = document.getElementById('listaSectorP'), abierto = p && !p.hidden; svSecPintar(); if (p) p.hidden = !abierto; }
-document.addEventListener('click', ev => { const p = document.getElementById('listaSectorP'); if (p && !p.hidden && !(ev.target && ev.target.closest && ev.target.closest('#listaSectorM'))) p.hidden = true; });
+function svSecPintarSinCerrar() { const p = document.getElementById('listaSectorP'), abierto = !!(p && !p.hidden); svSecPintar(); svSecMostrar(abierto); }
+// Tocar afuera sólo cierra el selector: el toque no le llega a lo que está debajo (20-dic: al cerrarlo tocando la lista se
+// apretaba el «Presente» de esa fila y, si la persona ya lo tenía, se lo sacaba). El fondo recibe el toque; y por si algo
+// queda fuera del fondo, acá se frena antes de que llegue al botón.
+document.addEventListener('click', ev => { const p = document.getElementById('listaSectorP'); if (p && !p.hidden && !(ev.target && ev.target.closest && ev.target.closest('#listaSectorM'))) { svSecMostrar(false); ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
 // Los servicios fijos (Teatro Colón y los demás): su área empieza con «fijo_» (o es una de las tres primeras).
 function svEsFijo(c) { const a = String((c && c.area) || '').trim().toLowerCase(); return /^fijo_/.test(a) || /^(campo_polo|colon_fabrica|mafalda_inmersivo)$/.test(a); }
 function elegirParte(k) {
