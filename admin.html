@@ -9523,6 +9523,7 @@ async function vivoRefrescar() {
   const id = vivoConvId(); if (!id) return;
   vivoAndando = true;
   try {
+    const t0 = Date.now();
     const { data, error } = await sb.from('postulaciones').select('*').eq('conv_id', id);
     if (error || !Array.isArray(data) || vivoConvId() !== id) return;
     const norm = (k, v) => k === 'backup' ? !!v : (k === 'asignaciones' || k === 'presentes') ? JSON.stringify(v && typeof v === 'object' ? v : {}) : (v == null ? '' : String(v));
@@ -9535,8 +9536,11 @@ async function vivoRefrescar() {
         posts.push({ id: r.id, convId: r.conv_id, puestoId: r.puesto_id, personaId: r.persona_id, nombre: r.nombre, estado: r.estado, notas: r.notas || '', asistencia: r.asistencia || null, presentes: (r.presentes && typeof r.presentes === 'object') ? r.presentes : {}, asignaciones: (r.asignaciones && typeof r.asignaciones === 'object') ? r.asignaciones : {}, turnosVisto: r.turnos_visto || null, elementos: (r.elementos && typeof r.elementos === 'object') ? r.elementos : {}, presentesHora: (r.presentes_hora && typeof r.presentes_hora === 'object') ? r.presentes_hora : {}, cuit: (persona && persona.cuit) || r.cuit || null, confirmacion: r.confirmacion || null, confirmacion_at: r.confirmacion_at || null, creado: r.created_at || null, diasNo: r.dias_no || '', dias: r.dias || '', backup: !!r.backup, uniforme: (r.uniforme && typeof r.uniforme === 'object') ? r.uniforme : {} });
         cambio = true; return;
       }
+      // Una marca que se acaba de cambiar desde acá no se pisa con lo que se pidió antes de guardarla.
+      const recien = (presLocal.get(r.id) || 0) > t0 - 2000;
       Object.entries(VIVO_CAMPOS).forEach(([col, k]) => {
         if (!(col in r)) return;
+        if (recien && (col === 'presentes' || col === 'asistencia')) return;
         if (norm(col, r[col]) === norm(col, x[k])) return;
         x[k] = col === 'backup' ? !!r[col] : (col === 'asignaciones' || col === 'presentes') ? ((r[col] && typeof r[col] === 'object') ? r[col] : {}) : (col === 'dias' || col === 'dias_no') ? (r[col] || '') : (r[col] == null ? null : r[col]);
         cambio = true;
@@ -9546,6 +9550,10 @@ async function vivoRefrescar() {
     try { tgIdx = null; } catch (_) {}
     if (document.body.classList.contains('pl-modo')) { try { plRender(); } catch (_) {} return; }
     try { renderDetStats(); renderPuestos(); renderCalFijo(); } catch (_) {}
+    // La lista de presentismo y la ventana de turnos, si están abiertas: que se vea lo que marcó la app (sin esto, la
+    // pantalla quedaba vieja y la memoria nueva).
+    try { const ml = document.getElementById('mLista'); if (ml && ml.style.display !== 'none' && !listaDrag) renderLista(); } catch (_) {}
+    try { const mt = document.getElementById('mTurnosAcr'), pop = document.getElementById('tgPop'); if (mt && mt.style.display !== 'none' && tgConvId === id && tgVista === 'presentismo' && !(pop && pop.style.display !== 'none') && !(document.activeElement && mt.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) renderTurnosAcr(); } catch (_) {}
     const mg = document.getElementById('mGestionar'), act = document.activeElement;
     if (mg && mg.style.display !== 'none' && !(act && mg.contains(act) && (act.tagName === 'INPUT' || act.tagName === 'TEXTAREA' || act.tagName === 'SELECT' || act.isContentEditable))) { try { renderGestList(); } catch (_) {} }
   } catch (_) {} finally { vivoAndando = false; }
@@ -15910,8 +15918,8 @@ function renderLista() {
 <td class="cm">${e(puestoDe(x.puestoId))}</td>
 <td class="cm">${turno}</td>
 <td style="white-space:nowrap">
-  <button class="pl-btn pl-p${marca === 'presente' ? ' on' : ''}" onclick="setPresente('${x.id}','${e(t.id)}','presente')">Vino</button>
-  <button class="pl-btn pl-a${marca === 'ausente' ? ' on' : ''}" onclick="setPresente('${x.id}','${e(t.id)}','ausente')">Faltó</button>
+  <button class="pl-btn pl-p${marca === 'presente' ? ' on' : ''}" onclick="setPresente('${x.id}','${e(t.id)}','presente','${marca}')">Vino</button>
+  <button class="pl-btn pl-a${marca === 'ausente' ? ' on' : ''}" onclick="setPresente('${x.id}','${e(t.id)}','ausente','${marca}')">Faltó</button>
 </td></tr>`;
   }).join('');
   listaSelBar();
@@ -15945,8 +15953,38 @@ function listaSelBar() {
   bar.style.display = listaSel.size ? 'flex' : 'none';
   const n = document.getElementById('listaSelN'); if (n) n.textContent = listaSel.size;
 }
+// ── QUE NO SE PIERDA UN PRESENTE (20-dic, Boca: 9 presentes de Acomodadores aparecieron sin la marca) ──
+// Dos cosas del panel podían sacar un presente sin que nadie lo quisiera:
+//   · El botón «Vino» de la lista prende y apaga. Decidía según lo que había en memoria, no según lo que se veía: desde
+//     que el panel se pone al día solo (vivoRefrescar, 20-dic), la memoria podía tener ya el presente que marcó un
+//     supervisor desde la app y la lista seguir mostrando a la persona sin marcar. Tocar «Vino» ahí lo sacaba.
+//   · Cada cambio guardaba todas las marcas de la persona como estaban en la memoria del panel: con la memoria vieja, pisaba
+//     lo que hubiera marcado la app mientras tanto.
+// Ahora: (1) el botón hace lo que mostraba la pantalla («Vino» sobre alguien que ya lo tiene lo deja como está); (2) antes
+// de guardar una marca se relee lo que hay en la base; (3) sacar un presente siempre pregunta (Mercedes y Martina: «que
+// cuando sacan un presente les aparezca un mensaje de aviso: ¿estás seguro que querés sacar este presente?»); (4) la lista
+// se redibuja cuando el panel trae cambios.
+const presLocal = new Map();   // postulación → cuándo se le cambió una marca desde acá (para que el refresco no la pise)
+async function presentesAlDia(lista) {
+  const ids = [...new Set((lista || []).filter(Boolean).map(x => x.id))]; if (!ids.length) return false;
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await sb.from('postulaciones').select('id,presentes').in('id', ids.slice(i, i + 100));
+      if (error) return false;
+      (data || []).forEach(r => { const x = posts.find(p => p.id === r.id); if (x) x.presentes = (r.presentes && typeof r.presentes === 'object') ? r.presentes : {}; });
+    }
+    return true;
+  } catch (_) { return false; }
+}
+function presNombre(x) { return String((x && x.nombre) || 'esta persona').trim(); }
 // Guarda las marcas de varias filas (persona + turno) y, en los turnos de la grilla, manda o anula el contrato de la jornada.
 async function listaGuardarMarcas(entradas, valor) {
+  await presentesAlDia(entradas.map(en => en.x));
+  if (valor !== 'presente') {
+    const conP = entradas.filter(en => presentesDe(en.x)[en.t.id] === 'presente');
+    if (conP.length && !confirm((conP.length === 1 ? presNombre(conP[0].x) + ' tiene el presente' : conP.length + ' de los elegidos tienen el presente') + '. ¿' + (valor === 'ausente' ? 'Pasar a «Faltó»' : 'Sacar la marca') + ' igual?\n\n' + conP.slice(0, 12).map(en => '• ' + presNombre(en.x)).join('\n') + (conP.length > 12 ? '\n…' : ''))) { renderLista(); return false; }
+  }
+  entradas.forEach(en => presLocal.set(en.x.id, Date.now()));
   const porPost = new Map();
   entradas.forEach(en => { const pr = porPost.get(en.x.id) || Object.assign({}, presentesDe(en.x)); if (valor) pr[en.t.id] = valor; else delete pr[en.t.id]; porPost.set(en.x.id, pr); });
   const filas = [];
@@ -15965,16 +16003,23 @@ async function listaMarcarSel(valor) {
   if (await listaGuardarMarcas(elegidos, valor)) toast(elegidos.length + (valor === 'presente' ? ' marcados presentes' : valor === 'ausente' ? ' marcados como que faltaron' : ' sin marca'));
 }
 
-async function setPresente(postId, slotId, valor) {
+// mostrada: la marca que se veía en la fila al tocar el botón. Tocar el botón prendido la saca; tocar el otro, la pone.
+async function setPresente(postId, slotId, valor, mostrada) {
   const post = posts.filter(x => x.id === postId)[0];
   if (!post || !slotId) return;
-  const pr = Object.assign({}, presentesDe(post)), antes = pr[slotId] || '';
-  // Volver a tocar el mismo botón lo deja sin marcar: equivocarse tiene vuelta atrás.
-  if (pr[slotId] === valor) delete pr[slotId]; else pr[slotId] = valor;
+  if (mostrada === undefined) mostrada = presentesDe(post)[slotId] || '';
+  await presentesAlDia([post]);
+  const pr = Object.assign({}, presentesDe(post)), antes = pr[slotId] || '', sacar = mostrada === valor;
+  // Ya está como se lo quiere dejar (lo marcó otro mientras tanto): no se toca nada, sólo se redibuja.
+  if (sacar ? antes !== valor : antes === valor) { renderLista(); return; }
+  if (antes === 'presente' && !confirm(sacar ? '¿Sacarle el presente a ' + presNombre(post) + '?' : presNombre(post) + ' tiene el presente. ¿Pasarlo a «Faltó»?')) { renderLista(); return; }
+  if (sacar) delete pr[slotId]; else pr[slotId] = valor;
+  presLocal.set(postId, Date.now());
   post.presentes = pr;
   post.asistencia = resumenAsistencia(pr);
   renderLista();
   try { await sbUpdate('postulaciones', postId, { presentes: pr, asistencia: post.asistencia }); } catch (_) { return; }
+  presLocal.set(postId, Date.now());
   // Un turno de la grilla de turnos: con la P sale el contrato de esa jornada (y sin la P, el que no firmó se anula).
   if (antes === 'presente' || pr[slotId] === 'presente') await tgContrato(post, slotId);
 }
@@ -16832,6 +16877,7 @@ async function tgBorrarTurnos(c, ids, titulo) {
     if (String(r || '').trim().toUpperCase() !== 'BORRAR') { if (r !== null) toast('No se borró nada: había que escribir BORRAR'); return false; }
   } else if (!confirm(msg)) return false;
   for (const x of afect) {
+    await presentesAlDia([x]);
     const a = Object.assign({}, asignacionesDe(x)), pr = Object.assign({}, presentesDe(x));
     const suyos = borrados.filter(z => a[z.id] || pr[z.id]);
     ids.forEach(k => { delete a[k]; delete pr[k]; });
@@ -17337,6 +17383,7 @@ async function tgEstado(postId, slotId, est) {
   if (await tgGuardarAsig(x, Object.assign({}, asignacionesDe(x), { [slotId]: est }))) { if (est === 'confirmado') tgRecien = { post: postId, slot: slotId }; renderTurnosAcr(); }
 }
 async function tgQuitar(x, slotId) {
+  await presentesAlDia([x]);
   const a = Object.assign({}, asignacionesDe(x)); delete a[slotId];
   const pr = Object.assign({}, presentesDe(x)), teniaP = pr[slotId] === 'presente'; delete pr[slotId];
   try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
@@ -17366,6 +17413,7 @@ async function tgSacar(postId, slotId) {
 // Cambiar por otra persona (9-dic): la que estaba queda como «no puede» en ese turno (no se borra), así no vuelve a salir
 // como disponible para ese turno. Para sacarla sin marca está «Sacar del turno».
 async function tgNoPuede(x, slotId) {
+  await presentesAlDia([x]);
   const a = Object.assign({}, asignacionesDe(x), { [slotId]: 'rechazado' });
   const pr = Object.assign({}, presentesDe(x)), teniaP = pr[slotId] === 'presente'; delete pr[slotId];
   try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
@@ -17421,9 +17469,13 @@ async function tgEmpresa(v) { await cambiarEmpresaContrato(tgConvId, v); renderT
 async function tgPresente(postId, slotId, valor) {
   const x = posts.find(p => p.id === postId); if (!x) return;
   tgCerrarPop();
+  await presentesAlDia([x]);
   const pr = Object.assign({}, presentesDe(x)), antes = pr[slotId] || '';
   if (valor) pr[slotId] = valor; else delete pr[slotId];
-  if ((pr[slotId] || '') === antes) return;
+  if ((pr[slotId] || '') === antes) { renderTurnosAcr(); return; }
+  // Sacar un presente pregunta antes (20-dic, Mercedes y Martina).
+  if (antes === 'presente' && valor !== 'presente' && !confirm('¿Sacarle el presente a ' + presNombre(x) + '?')) { renderTurnosAcr(); return; }
+  presLocal.set(postId, Date.now());
   x.presentes = pr; x.asistencia = resumenAsistencia(pr); delete tgErrores[postId + '|' + slotId];
   const kS = postId + '|' + slotId; if (valor === 'presente') tgSaliendo[kS] = 1;
   renderTurnosAcr();
