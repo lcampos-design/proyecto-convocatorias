@@ -3011,6 +3011,11 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
 #mMasiva .mas-fila span{color:#71717a;flex:none}
 #mMasiva .mas-fila select{flex:1;min-width:0;border:0;background:transparent;padding:7px 2px;font:inherit;font-weight:500;color:#18181b;text-align:right;cursor:pointer}
 #mMasiva .mas-filtros .mas-fila{align-items:center!important;padding:0 4px 0 10px}
+#mMasiva .mas-edad{cursor:default}
+#mMasiva .mas-edad span:first-child{margin-right:auto}
+#mMasiva .mas-edad input{width:58px;min-width:0;border:0;background:transparent;padding:7px 2px;font:inherit;font-weight:500;color:#18181b;text-align:center;-moz-appearance:textfield}
+#mMasiva .mas-edad input::-webkit-outer-spin-button,#mMasiva .mas-edad input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#mMasiva .mas-edad input:focus{outline:none;background:#f4f4f5;border-radius:6px}
 #mMasiva .mas-cb{display:flex!important;align-items:flex-start;gap:8px;font-size:12.5px;color:#3f3f46;padding:4px 2px}
 #mMasiva .mas-cb input{margin-top:2px}
 #mMasiva .tge-resumen{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:12.5px;color:#52525b}
@@ -4073,6 +4078,9 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
       <select class="filt" id="masOcuF" title="El puesto que ya ocupó"></select>
       <select class="filt" id="masSacarF" title="Dejar afuera a los que ya ocuparon ese puesto (por ejemplo, buscando acomodadores, sacar a los supervisores)"></select>
       <select class="filt" id="masZonaF" title="La zona de su localidad"></select>
+      <!-- 20-dic (Mercedes: «este filtro de búsqueda está espectacular; me falta sólo una cosa, la edad, para poder poner
+           rangos de edad para algunos eventos»): de y hasta, como en la Nómina. -->
+      <label class="mas-fila mas-edad" title="Rango de edad: quedan sólo los que tienen cargada la fecha de nacimiento"><span>Edad</span><input type="number" id="masEdadDe" min="14" max="99" placeholder="de" inputmode="numeric" oninput="masBuscar()" aria-label="Edad desde"><span>a</span><input type="number" id="masEdadA" min="14" max="99" placeholder="hasta" inputmode="numeric" oninput="masBuscar()" aria-label="Edad hasta"></label>
       <select class="filt" id="masTagF" title="Las etiquetas de la nómina (basta con tener una de las tildadas)"></select>
       <select class="filt" id="masShowsF" title="Cuántos shows hizo (cada fecha trabajada cuenta como un show)"><option value="">Shows: todos</option><option value="0">Ninguno todavía</option><option value="1-4">De 1 a 4</option><option value="5+">5 o más</option><option value="10+">10 o más</option><option value="20+">20 o más</option><option value="50+">50 o más</option></select>
       <select class="filt" id="masTrabF" title="Los shows y eventos en los que trabajó"></select>
@@ -6712,7 +6720,7 @@ function nomApply() {
     if (st && p.estado !== st) return false;
     if (puF && !puestosDeSol(puestoDePersona(p)).includes(puF)) return false;
     if (edadMin || edadMax) {
-      const edad = edadDe((solicitudDe(p) || {}).fecha_nacimiento);
+      const edad = edadDe(nacimientoDe(p));
       if (edad === '' || (edadMin && edad < Number(edadMin)) || (edadMax && edad > Number(edadMax))) return false;
     }
     if (estF && (estF === '_sin' ? !!(solicitudDe(p) || {}).estudios : (solicitudDe(p) || {}).estudios !== estF)) return false;
@@ -8482,6 +8490,9 @@ async function saveCvEntry() {
 
 // ── LA PLANILLA QUE COMPLETÓ LA PERSONA, EN LA NÓMINA ─────────
 // Los años que tiene hoy alguien nacido el día iso ('' si no hay fecha).
+// La fecha de nacimiento: la de su inscripción o, si se cargó en la ficha sin inscripción (sin CUIL), la de la ficha.
+function nacimientoDe(p) { return ((solicitudDe(p) || {}).fecha_nacimiento) || (p && p.cv && p.cv.fechaNacimiento) || ''; }
+const masEdadActiva = () => !!(((document.getElementById('masEdadDe') || {}).value || '') + ((document.getElementById('masEdadA') || {}).value || ''));
 function edadDe(iso, hoy) {
   const [y, m, d] = String(iso || '').slice(0, 10).split('-').map(Number); if (!y || !m || !d) return '';
   const h = hoy || new Date(), cumplio = h.getMonth() + 1 > m || (h.getMonth() + 1 === m && h.getDate() >= d);
@@ -19123,6 +19134,7 @@ function openMasiva() { const c = convs.find(x => x.id === currentConvId); const
   if (typeof llenarOpcionesPuesto === 'function') { llenarOpcionesPuesto('masIntF', people.map(puestoDePersona), 'Le interesa: todos'); document.getElementById('masIntF').value = ''; }
   document.getElementById('masOrden').value = 'dispo'; mselUnoArmar('masOrden'); document.getElementById('masTitulo').textContent = 'Agregar personas a ' + (p.nombre || 'el puesto');
   document.getElementById('masRecF').checked = false; document.getElementById('masShowsF').value = '';
+  document.getElementById('masEdadDe').value = ''; document.getElementById('masEdadA').value = '';
   // La dispo de este evento (y de las generales de sus días), para decir quién la marcó; mientras llega, la lista igual.
   document.getElementById('masConDispoF').checked = false;
   const atr = x => e(x).replace(/"/g, '&quot;');
@@ -19270,6 +19282,7 @@ function masivaFiltrados() {
   masParte = masParteFb(c); masFb = masIndiceFb(masParte); fbTituloColumna('masFbTh', masParte);
   const v = id => (document.getElementById(id) || {}).value || '';
   const shows = showsPorPersona(), showsF = mselVals('masShowsF'), trabF = mselVals('masTrabF');
+  const edMin = Number(v('masEdadDe')) || 0, edMax = Number(v('masEdadA')) || 0;
   const af = mselVals('masAreaF'), sf = mselVals('masStF'), q = v('masNomF').toLowerCase().trim(), semF = mselVals('masSemF'), intF = mselVals('masIntF'), ocuF = mselVals('masOcuF'), sacF = mselVals('masSacarF'), posF = '', zonaF = mselVals('masZonaF'), tagF = mselVals('masTagF').map(t => String(t).toLowerCase()), rec = !!(document.getElementById('masRecF') || {}).checked;
   const pasaSem = (x, s) => { const r = masFb.get(x.id); return /^[123]$/.test(s) ? String(masParte ? masSemDe(x.id) : semDe(x)) === s : s === 'con' ? !!r : s === 'sin' ? !r : s === 'p4' ? !!(r && r.k && r.s / r.k >= 4) : true; };
   const alreadyIn = new Set(posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId).map(x => x.personaId).filter(Boolean));
@@ -19292,6 +19305,7 @@ function masivaFiltrados() {
     if (rec && !x.recomendado) return false;
     if (showsF.length && !showsF.some(f => pasaShows(shows.get(x.id) || 0, f))) return false;
     if (trabF.length && !trabF.some(k => { const s = masTrabIdx.get(k); return !!(s && s.has(x.id)); })) return false;
+    if (edMin || edMax) { const ed = edadDe(nacimientoDe(x)); if (ed === '' || (edMin && ed < edMin) || (edMax && ed > edMax)) return false; }
     return true;
   }).sort((a, b) => ((b.recomendado ? 1 : 0) - (a.recomendado ? 1 : 0)) || ((masPromDe(b.id) ?? -1) - (masPromDe(a.id) ?? -1)) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
 }
@@ -19345,7 +19359,7 @@ function updateMasivaPreview(desdeBusca) {
     const d = dispoDe.get(x.id) || [], fb = fbCeldaHTML(x.id, masParte);
     const no = dijoNo.get(x.id), eo = enOtro.get(x.id);
     const chips = (eo ? `<span class="pos-chip en-otro" title="Ya está en otro evento alguno de estos días: no se la suma con «Agregar a todos»">Ya está en: ${e(textoOcupado(eo))}</span>` : '') + (no ? `<span class="pos-chip dijo-no" title="Ya respondió en este evento: no se la suma con «Agregar a todos»">${e(rechazoTxt(no))}</span>` : '') + (x.recomendado ? '<span class="pos-chip" title="Está en Recomendados">★ Recomendado</span>' : '') + (aProbarDe(x).length ? `<span class="pos-chip probar">A probar: ${e(aProbarDe(x).join(', '))}</span>` : '') + posicionesDe(x).map(z => `<span class="pos-chip">${e(z)}</span>`).join('');
-    return `<tr${no || eo ? ' class="fila-dijo-no"' : ''}><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${e(x.cuit || '')} · <span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span></div></td>
+    return `<tr${no || eo ? ' class="fila-dijo-no"' : ''}><td><button class="disp-nom" onclick="dispVerPersona('${x.id}')" title="Ver la ficha: CV, datos y feedback">${eN(x.nombre)}</button>${chips ? '<div class="disp-datos">' + chips + '</div>' : ''}<div class="dp-cuil">${x.cuit ? e(x.cuit) + ' · ' : ''}<span class="tge-shows">${showsTxt(shM.get(x.id) || 0)}</span>${masEdadActiva() ? ' · ' + edadDe(nacimientoDe(x)) + ' años' : ''}</div></td>
       <td><div class="mas-fb">${fb}${tieneCv(x) ? ` <button class="cv-ojo" onclick="cvRapidaOrigen='disp';cvRapida('${x.id}')" title="Vista rápida del CV" aria-label="Ver el CV"><i class="ic ic-ojo"></i></button>` : ''}</div></td>
       <td style="font-size:12.5px">${!masDispoLista ? '<span class="lr-n">…</span>' : d.length ? '<b>Marcó dispo</b>: ' + d.map(f => e(tgDia(f))).join(' · ') : masOtrasTxt(x) || '<span class="lr-n">Sin dispo para este evento</span>'}</td>
       <td><button type="button" class="tg-asig" onclick="masSumarUno('${x.id}')"${libres ? '' : ' disabled style="opacity:.45;cursor:not-allowed" title="El puesto ya está completo"'}>Agregar</button></td></tr>`;
