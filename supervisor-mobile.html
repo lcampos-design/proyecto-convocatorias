@@ -644,6 +644,23 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
 .wrap .persona-lista{margin-top:0}
 .lista-dia-sel{width:auto;min-width:210px;max-width:100%;min-height:42px;margin:0;padding:0 16px;border:1px solid color-mix(in srgb,var(--tinta) 16%,transparent);border-radius:999px;background:var(--tarjeta);font-weight:600}
 .lista-area{border-bottom:1px solid color-mix(in srgb,var(--tinta) 10%,transparent)}
+/* 20-dic: los sectores, uno o varios (Martina), y los turnos sin confirmar de los fijos, con los colores del panel (Mercedes). */
+.lista-sector.sv-sec{position:relative;display:flex;padding:0!important;font:400 16px var(--inc-fuente);color:var(--tinta)}
+.sv-sec-b{flex:1;display:flex;align-items:center;gap:8px;min-height:42px;min-width:0;padding:0 16px;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:999px}
+.sv-sec-b span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-sec-f{flex:none;width:9px;height:9px;margin:-4px 2px 0 0;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);font-size:0;opacity:.75}
+.sv-sec.on .sv-sec-b{font-weight:600}
+.sv-sec-p{position:absolute;top:calc(100% + 6px);left:0;right:0;min-width:220px;z-index:40;background:var(--tarjeta,#fff);border:1px solid color-mix(in srgb,var(--tinta) 16%,transparent);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px;max-height:60vh;overflow-y:auto}
+.sv-sec-o{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;border-radius:10px;background:transparent;font:15px var(--inc-fuente);color:var(--tinta);text-align:left;cursor:pointer}
+.sv-sec-o:hover{background:color-mix(in srgb,var(--tinta) 6%,transparent)}
+.sv-sec-o input{flex:none;width:20px;height:20px;margin:0;accent-color:#3f3f46}
+.sv-sec-todos{border-bottom:1px solid color-mix(in srgb,var(--tinta) 10%,transparent);border-radius:10px 10px 0 0}
+.sv-sec-todos.on{font-weight:600}
+.pl-pend{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font:600 11px var(--inc-fuente);vertical-align:2px;white-space:nowrap}
+.pl-pend.av{background:#FBE6C9;color:#7A4A12}
+.pl-pend.sm{background:#fff;color:#374151;box-shadow:inset 0 0 0 1.5px #9CA3AF}
+.lista-pend{margin-top:10px}
+.lista-pend span:first-child{color:#7A4A12}
 /* Presentismo como la Nómina, segunda vuelta (16-dic): el título con sus acciones a la derecha, los días en pastillas y una sola barra
    con todo lo que filtra (turno, área, estado con sus cuentas, buscador y chalecos o uniformes). */
 .lista-cab{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -962,7 +979,8 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
     <div class="lista-turnos" id="listaDias"></div>
     <div class="lista-barra">
     <div class="lista-en-barra" id="listaTurnos"></div>
-    <select class="lista-sector" id="listaSector" onchange="renderLista()"></select>
+    <select id="listaSector" hidden></select>
+    <div class="lista-sector sv-sec" id="listaSectorM"><button type="button" class="sv-sec-b" onclick="svSecAbrir(event)" aria-haspopup="listbox"><span id="listaSectorTxt">Todos los sectores</span><span class="sv-sec-f" aria-hidden="true"></span></button><div class="sv-sec-p" id="listaSectorP" hidden></div></div>
     <select class="lista-sector" id="listaEquipo" onchange="svTmFiltro=this.value;renderLista()" hidden></select>
     <div class="lista-en-barra" id="listaEstado"></div>
     <input type="search" class="lista-sector" id="listaBuscar" placeholder="Buscar por nombre o apellido" autocomplete="off" oninput="renderLista()" hidden>
@@ -2542,10 +2560,10 @@ async function openLista() {
   listaSlotId = (slots.find(s => s.fecha === listaDia) || slots[0]).id;
   document.getElementById('listaSub').textContent = c.nombre;
   { const d = document.getElementById('listaDibujo'), si = svEsKit(); d.hidden = !si; d.innerHTML = si ? SV_KIT_DIBUJO : ''; document.getElementById('listaBody').classList.toggle('con-kit', si); svKitFiltro = ''; svKitAbre = null; }
-  document.getElementById('listaSector').innerHTML = '<option value="">' + (SV_APP_EXT ? 'Todas las áreas' : 'Todos los sectores') + '</option>' +
-    (c.puestos || []).map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
-  // Arranca en el área que eligió al entrar (3-dic); con el selector pasa a otra o a todas.
-  { const t = svTurnoDe(currentConvId); if (t && t.area && (c.puestos || []).some(p => p.id === t.area)) document.getElementById('listaSector').value = t.area; }
+  // Arranca en el área que eligió al entrar (3-dic); con el selector pasa a otra, a varias o a todas.
+  svSecs = new Set();
+  { const t = svTurnoDe(currentConvId); if (t && t.area && (c.puestos || []).some(p => p.id === t.area)) svSecs = new Set([t.area]); }
+  svSecPintar(c.puestos || []);
   document.getElementById('listaBody').innerHTML = '<div class="empty-state"><div class="empty-title">Cargando...</div></div>';
   document.getElementById('listaBuscar').value = '';
   showScreen('screenLista');
@@ -2615,12 +2633,40 @@ function svFijarDia(c) {
 }
 // Las áreas del selector: las de la parte.
 function svLlenarSectores(c) {
-  const sel = document.getElementById('listaSector'), antes = sel.value;
   const ids = new Set(svDeParte(c).map(x => x.puesto_id));
   const ps = (c.puestos || []).filter(p => !svParte || ids.has(p.id));
-  sel.innerHTML = '<option value="">' + (SV_APP_EXT ? 'Todas las áreas' : 'Todos los sectores') + '</option>' + ps.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
-  sel.value = ps.some(p => p.id === antes) ? antes : '';
+  svSecs = new Set([...svSecs].filter(id => ps.some(p => p.id === id)));
+  svSecPintar(ps);
 }
+// ── Los sectores de la lista, uno o varios (20-dic, Martina: «que en los presentes se pueda filtrar y me dé el total por
+// servicio y no por evento; tipo total sólo de acomodadores y que no me cuente a los del pañol») ──
+// Se tildan los sectores (o áreas) que se quieren ver; la lista y también las cuentas de arriba (presentes, ausentes, sin
+// marcar, los chalecos) son sólo de esos. Sin ninguno tildado, todos.
+let svSecs = new Set(), svSecLista = [];
+const svSecPasa = x => !svSecs.size || svSecs.has(x.puesto_id);
+const svSecTodos = () => SV_APP_EXT ? 'Todas las áreas' : 'Todos los sectores';
+function svSecPintar(ps) {
+  svSecLista = ps || svSecLista;
+  const sel = document.getElementById('listaSector');
+  if (sel) sel.innerHTML = '<option value="">' + svSecTodos() + '</option>' + svSecLista.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
+  const p = document.getElementById('listaSectorP');
+  if (p) p.innerHTML = '<button type="button" class="sv-sec-o sv-sec-todos' + (svSecs.size ? '' : ' on') + '" onclick="svSecTodosClick()">' + svSecTodos() + '</button>'
+    + svSecLista.map(x => '<label class="sv-sec-o"><input type="checkbox" value="' + esc(x.id) + '"' + (svSecs.has(x.id) ? ' checked' : '') + ' onchange="svSecTocar(this)"><span>' + esc(x.nombre) + '</span></label>').join('');
+  svSecRotulo();
+}
+function svSecRotulo() {
+  const t = document.getElementById('listaSectorTxt'); if (!t) return;
+  const el = svSecLista.filter(x => svSecs.has(x.id));
+  t.textContent = !el.length ? svSecTodos() : el.length === 1 ? el[0].nombre : el.length + (SV_APP_EXT ? ' áreas' : ' sectores');
+  const b = t.closest('.sv-sec'); if (b) { b.classList.toggle('on', el.length > 0); b.title = el.map(x => x.nombre).join(' · '); }
+}
+function svSecAbrir(ev) { if (ev) ev.stopPropagation(); const p = document.getElementById('listaSectorP'); if (p) p.hidden = !p.hidden; }
+function svSecTocar(cb) { if (cb.checked) svSecs.add(cb.value); else svSecs.delete(cb.value); svSecPintarSinCerrar(); renderLista(); }
+function svSecTodosClick() { svSecs = new Set(); svSecPintarSinCerrar(); renderLista(); }
+function svSecPintarSinCerrar() { const p = document.getElementById('listaSectorP'), abierto = p && !p.hidden; svSecPintar(); if (p) p.hidden = !abierto; }
+document.addEventListener('click', ev => { const p = document.getElementById('listaSectorP'); if (p && !p.hidden && !(ev.target && ev.target.closest && ev.target.closest('#listaSectorM'))) p.hidden = true; });
+// Los servicios fijos (Teatro Colón y los demás): su área empieza con «fijo_» (o es una de las tres primeras).
+function svEsFijo(c) { const a = String((c && c.area) || '').trim().toLowerCase(); return /^fijo_/.test(a) || /^(campo_polo|colon_fabrica|mafalda_inmersivo)$/.test(a); }
 function elegirParte(k) {
   const c = convs.find(x => x.id === currentConvId); if (!c || !SV_PARTES[k]) return;
   svParte = k; listaSlotId = null; listaTodos = true; svFijarDia(c); svLlenarSectores(c); renderLista();
@@ -3199,7 +3245,9 @@ function renderLista() {
   // En «Todos los turnos», una fila por persona y turno (quien tiene dos turnos ese día sale en los dos); cada fila
   // lleva su turno (_sl) y todo lo suyo (presente, hora, contrato, chaleco, comentarios) se lee con ese turno.
   const sl = todos ? null : svSlotDeLista(c);
-  const base = todos ? turnosDia.flatMap(s => svEnLista(c, s).map(x => Object.assign(Object.create(x), { _sl: s }))) : svEnLista(c);
+  const base0 = todos ? turnosDia.flatMap(s => svEnLista(c, s).map(x => Object.assign(Object.create(x), { _sl: s }))) : svEnLista(c);
+  // Las cuentas, de los sectores elegidos (20-dic, Martina): «el total sólo de acomodadores, que no me cuente a los del pañol».
+  const base = base0.filter(svSecPasa);
   const idDe = x => x._sl ? x._sl.id : listaSlotId, slDe = x => x._sl || sl;
   const conSu = fn => x => { if (!x._sl) return fn(x); const a = listaSlotId; listaSlotId = x._sl.id; try { return fn(x); } finally { listaSlotId = a; } };
   document.getElementById('listaSinTurno').hidden = !(sl && sl.sinTurno);
@@ -3216,15 +3264,26 @@ function renderLista() {
   document.getElementById('listaResumen').innerHTML = SV_APP_EXT ? (svEsKit() ? svKitResumenHTML(base) : svChResumenHTML(base)) : svUniResumenHTML(base);
   document.getElementById('listaAcc').innerHTML = (SV_APP_EXT && base.length ? '<button type="button" class="lista-acc-b" onclick="svReporte()" title="Baja un archivo para Excel con todos los turnos del día: presentes, ' + (svEsKit() ? 'la ropa entregada y lo que falta devolver, ' : svElemUsado ? 'chaleco, gorra, ' : '') + 'contrato y equipo">↓ Reporte</button>' : '')
     + (SV_APP_EXT && svComs !== null && sl && !todos ? (n => '<button type="button" class="lista-acc-b" onclick="svAbrirComentar(null)" title="Un comentario para todo el turno (de feedback o de liquidación) y los de este turno">' + (n ? 'Comentarios · ' + n : '+ Comentario del turno') + '</button>')(svComsDe(listaSlotId).length) : '');
-  const sector = document.getElementById('listaSector').value;
+  const sector = svSecs.size ? 'sí' : '';
   svTmSelect();
   // El buscador (5-dic, Mercedes: «un buscador para escribir y buscar a alguien por nombre o apellido»): sólo en Externos;
   // cada palabra tiene que estar en el nombre, sin importar mayúsculas ni tildes.
   const bq = document.getElementById('listaBuscar'); bq.hidden = !SV_APP_EXT;
   const q = SV_APP_EXT ? incSinTildes(bq.value.trim()).split(/\s+/).filter(Boolean) : [];
-  const filas = base.filter(x => (!sector || x.puesto_id === sector) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && svKitPasa(x) && svUniPasa(x) && svTmPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
+  const filas = base.filter(x => (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && svKitPasa(x) && svUniPasa(x) && svTmPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
   const body = document.getElementById('listaBody');
-  if (!filas.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svMarcaFiltro && base.length ? ({ presente: 'Ningún presente todavía', ausente: 'Ningún ausente', sin: 'No falta marcar a nadie' })[svMarcaFiltro] + (sector ? ' en esta área' : '') : svKitFiltro && base.length ? svKitVacio() + (sector ? ' en esta área' : '') : svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base.length ? 'Nadie en este sector' : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
+  // 20-dic (Mercedes: «que en Presentismo de boletería se vean también los turnos asignados pendientes de envío y de
+  // confirmación, diferenciados por color como en el admin; así Eve puede ver la cobertura real y distinguimos quién está
+  // confirmado y quién todavía no»): en los servicios fijos, debajo de los confirmados, los que tienen el turno asignado y
+  // todavía no confirmaron, con el color del panel: «Sin mail» (todavía no se les mandó) o «Falta confirmar» (el mail ya
+  // salió). No cuentan en los totales; si se les marca el presente o el ausente, pasan arriba como siempre.
+  const pendL = SV_APP_EXT && svEsFijo(c) && !svMarcaFiltro && !svSoloTarde
+    ? (todos ? turnosDia : sl && sl.nombre && !sl.sinTurno ? [sl] : []).flatMap(s => svDeParte(c).filter(x => { const a = (x.asignaciones || {})[s.id]; return (a === 'propuesto' || a === 'avisado') && !(x.presentes || {})[s.id]; })
+        .map(x => Object.assign(Object.create(x), todos ? { _sl: s } : {}, { _pend: (x.asignaciones || {})[s.id] })))
+      .filter(x => svSecPasa(x) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))))
+      .sort((a, b) => (a._pend === b._pend ? 0 : a._pend === 'avisado' ? -1 : 1) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'))
+    : [];
+  if (!filas.length && !pendL.length) { body.innerHTML = `<div class="empty-state"><div class="empty-title">${svMarcaFiltro && base.length ? ({ presente: 'Ningún presente todavía', ausente: 'Ningún ausente', sin: 'No falta marcar a nadie' })[svMarcaFiltro] + (sector ? ' en esta área' : '') : svKitFiltro && base.length ? svKitVacio() + (sector ? ' en esta área' : '') : svChFiltro ? (svChFiltro === 'con' ? 'Todavía no se entregó ningún chaleco' : 'No falta entregar ningún chaleco') + (sector ? ' en esta área' : '') : svSoloTarde && tardes ? 'Nadie llegó tarde' + (sector ? ' en esta área' : '') : q.length && base.length ? 'Nadie con ese nombre' + (sector ? ' en esta área' : '') : base0.length ? (svSecs.size > 1 ? 'Nadie en estos sectores' : 'Nadie en este sector') : sl && sl.nombre ? 'Nadie asignado a este turno' : 'Nadie convocado todavía'}</div></div>`; return; }
   // Dividido por áreas (2-dic): un bloque por puesto, cada uno con cuántos presentes. Primero el área de la cuenta
   // (acreditaciones para las de acreditaciones; los demás servicios para la de servicios).
   const deAcr = n => /acredit|operador/i.test(n || ''), mia = n => (svZona === 'servicios' || svZona === 'supervisores') ? !deAcr(n) : (svZona === 'acreditaciones' || svZona === 'asistente_acreditaciones') ? deAcr(n) : false;
@@ -3243,7 +3302,7 @@ function renderLista() {
     return `<div class="person-row" style="cursor:default"${x._sl ? ' data-slot="' + esc(x._sl.id) + '"' : ''}>
       <div class="person-avatar">${esc(initials)}</div>
       <div style="flex:1;min-width:0">
-        <div class="person-name">${esc(x.nombre)}</div>
+        <div class="person-name">${esc(x.nombre)}${x._pend ? '<span class="pl-pend ' + (x._pend === 'propuesto' ? 'sm' : 'av') + '" title="' + (x._pend === 'propuesto' ? 'Tiene el turno asignado y todavía no se le mandó el mail' : 'Ya le llegó el mail con el turno y todavía no confirmó') + '">' + (x._pend === 'propuesto' ? 'Sin mail' : 'Falta confirmar') + '</span>' : ''}</div>
         ${x._sl ? '<div class="person-meta">' + esc(x._sl.nombre) + (x._sl.horario ? ' · ' + esc(x._sl.horario) : '') + '</div>' : ''}
         ${SV_APP_EXT && x.equipo && svTmNombre(x.equipo) ? '<div class="person-meta">Equipo de ' + esc(svTmNombre(x.equipo)) + '</div>' : ''}
         ${SV_APP_EXT ? svCtDeFila(x, slDe(x)) + svHoraHTML(x, slDe(x), idDe(x)) + '<div class="pl-linea">' + svTelHTML(x.telefono) + extra + '</div>' : ''}
@@ -3259,7 +3318,10 @@ function renderLista() {
   const btnFaltan = faltan ? '<button type="button" class="fb-send sv-ct-faltan" id="svCtFaltanBtn" onclick="svMandarFaltan()">Mandar los contratos que faltan (' + faltan + ')</button>' : '';
   body.innerHTML = btnFaltan + (grupos.length > 1 || (grupos[0] && grupos[0].n !== 'Sin sector')
     ? grupos.map(g => { const v = g.l.filter(x => marca(x) === 'presente').length; return `<div class="lista-area"><span>${esc(g.n)}</span><span>${v} de ${g.l.length} presentes</span></div>${SV_APP_EXT && g.h && !todos && !(sl && sl.nombre) ? '<div class="lista-area-h" onclick="this.classList.toggle(\'on\')" title="Tocá para leerlo entero">' + esc(g.h) + '</div>' : ''}` + g.l.map(fila).join(''); }).join('')
-    : filas.map(fila).join(''));
+    : filas.map(fila).join(''))
+    + (pendL.length ? (filas.length ? '' : '<div class="empty-state"><div class="empty-title">Nadie confirmó todavía</div></div>')
+      + '<div class="lista-area lista-pend"><span>Sin confirmar</span><span>' + [[pendL.filter(x => x._pend === 'avisado').length, 'falta confirmar', 'faltan confirmar'], [pendL.filter(x => x._pend === 'propuesto').length, 'sin mail', 'sin mail']].filter(z => z[0]).map(z => z[0] + ' ' + (z[0] === 1 ? z[1] : z[2])).join(' · ') + '</span></div>'
+      + pendL.map(fila).join('') : '');
 }
 
 // ── Turnos de acreditaciones (6-dic, Mercedes: «no se ve bien la parte de acreditación, ni el schedule de turnos»; «que
