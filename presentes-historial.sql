@@ -96,6 +96,9 @@ create trigger presentes_historial
   after insert or delete or update of presentes on public.postulaciones
   for each row execute function public.presentes_historial_anotar();
 
+-- Que el panel vea la tabla nueva enseguida.
+notify pgrst, 'reload schema';
+
 -- ── CÓMO QUEDÓ ── (tienen que dar true las tres)
 select to_regclass('public.presentes_historial') is not null                                                            as esta_la_tabla,
        exists (select 1 from pg_trigger where tgname = 'presentes_historial' and not tgisinternal)                      as la_base_anota_sola,
