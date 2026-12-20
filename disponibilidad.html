@@ -136,6 +136,14 @@ let eventosMes = [], prevPorConv = {}, prevCuil = '';
 // Dónde ya está: el evento y el puesto (9-dic: la base ahora mira sólo los días que trabaja de verdad).
 function dondeTxt(ch){ return esc(ch.conv) + (ch.puesto ? ' · ' + esc(ch.puesto) : ''); }
 const SI_ERROR = '<div style="margin-top:8px;color:#6b7280">Si no estás convocado/a esos días, avisale a RR. HH. para que lo revise.</div>';
+// 20-dic (Mercedes: «en caso de ser privada, que solamente puedan completarla los CUIL habilitados para ese grupo, aunque
+// les reenvíen el link a otras personas»): una disponibilidad privada sólo la completan los de su lista. La base no la
+// guarda a nadie más (dispo-privada.sql); acá se avisa antes. Sin ese SQL la función no existe y se deja pasar.
+const PRIVADA_TXT = 'Esta disponibilidad es sólo para el grupo al que se la mandaron. Si te llegó y creés que es un error, escribile a RR. HH.';
+async function habilitado(cuil, convId){
+  try { const { data, error } = await sb.rpc('dispo_habilitado', { p_cuit: cuil, p_conv_id: convId }); return error ? true : data !== false; } catch(_) { return true; }
+}
+const esPrivadaErr = er => /dispo_privada/i.test(String((er && er.message) || '') + ' ' + String((er && er.hint) || ''));
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function fmtFecha(f){ try { return new Date(f+'T00:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'2-digit',month:'long'}); } catch(e){ return f; } }
 function show(html){ document.getElementById('content').innerHTML = html; }
@@ -213,7 +221,9 @@ function toggleRow(el){ const cb = el.querySelector('input'); cb.checked = !cb.c
 // fechas»): si algún día marcado choca con un servicio donde ya está, la base no guardaba nada y había que desmarcar y
 // reenviar. Ahora se guardan los demás días y se le dice cuáles quedaron afuera.
 async function guardarDispo(cuil, convId, fechas, slotsConv){
+  if (!(await habilitado(cuil, convId))) return { data: { ok: false, motivo: 'privada' }, error: null };
   const r = await sb.rpc('guardar_disponibilidad', { p_cuit: cuil, p_conv_id: convId, p_fechas: fechas });
+  if (r.error && esPrivadaErr(r.error)) return { data: { ok: false, motivo: 'privada' }, error: null };
   if (r.error || !r.data || r.data.motivo !== 'convocado') return r;
   const ch = r.data.choques || [], dias = new Set(ch.map(x => x.fecha));
   const fechaDe = id => { const s = (slotsConv || []).find(z => String(z.id) === String(id)); return s ? s.fecha : id; };
@@ -239,7 +249,10 @@ async function checkReg(){
   const w = document.getElementById('regWarn'); if (!w || cuil.length !== 11) return;
   try {
     const { data } = await sb.rpc('esta_registrado', { p_cuit: cuil });
-    if (data === true) { w.style.display = 'none'; }
+    if (data === true) {
+      if (CONV && !(await habilitado(cuil, CONV))) { w.textContent = PRIVADA_TXT; w.style.display = 'block'; }
+      else w.style.display = 'none';
+    }
     else { w.innerHTML = 'Este CUIL no está registrado. Para poder enviar tu disponibilidad, <a class="link" href="candidato.html">registrate primero acá</a>.'; w.style.display = 'block'; }
   } catch(_) {}
 }
@@ -283,6 +296,8 @@ async function enviar(){
       const lista = (data.choques || []).map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> — ya estás convocado/a en <strong>${dondeTxt(ch)}</strong></li>`).join('');
       err.innerHTML = `No se guardó: hay fecha(s) en las que ya estás convocado/a para otro servicio.<ul style="margin:8px 0 0 18px;padding:0">${lista}</ul><div style="margin-top:8px">Desmarcá esa(s) fecha(s) y volvé a enviar.</div>${SI_ERROR}`;
       err.style.display = 'block';
+    } else if (data && data.motivo === 'privada') {
+      err.textContent = PRIVADA_TXT; err.style.display = 'block';
     } else if (data && data.motivo === 'cerrada') {
       err.textContent = 'La ronda de disponibilidad se cerró.'; err.style.display = 'block';
     } else {
@@ -338,6 +353,7 @@ async function entrarAcr(cuil, guardado){
     pantallaCuilAcr('No encontramos tu registro con ese CUIL. Primero tenés que <a class="link" href="candidato.html">registrarte acá</a>.');
     return;
   }
+  if (!(await habilitado(cuil, CONV))) { pantallaCuilAcr(PRIVADA_TXT); return; }
   // El nombre de pila, para el saludo (dispo-hola.sql); si todavía no está, el que quedó guardado en el celular.
   const g = leerGuardado();
   let nombre = g && g.cuil === cuil ? g.nombre || '' : '';
@@ -380,6 +396,7 @@ async function enviarAcr(){
     }
     if (data && data.motivo === 'no_registrado') return listo('No encontramos tu registro con ese CUIL. Primero tenés que <a class="link" href="candidato.html">registrarte acá</a>.');
     if (data && data.motivo === 'convocado') return listo('No se guardó: ya estás convocado/a para otro servicio en:<ul style="margin:8px 0 0 18px;padding:0">' + (data.choques || []).map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> (${dondeTxt(ch)})</li>`).join('') + '</ul><div style="margin-top:8px">Desmarcá esos días y volvé a enviar.</div>' + SI_ERROR);
+    if (data && data.motivo === 'privada') return listo(PRIVADA_TXT);
     if (data && data.motivo === 'cerrada') return listo('La ronda de disponibilidad se cerró.');
     listo('No se pudo guardar. Probá de nuevo.');
   } catch (e) { listo('Hubo un error. Probá de nuevo.'); }
@@ -452,7 +469,7 @@ async function enviarMes(){
     // días de otros meses de ese mismo evento no se los toca.
     const aMandar = eventosMes.filter(ev => marcados[ev.conv.id].length || (prevPorConv[ev.conv.id] || []).length);
     if (!aMandar.length) { err.textContent = 'Marcá al menos un día.'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Enviar disponibilidad'; return; }
-    const guardados = [], choques = [], cerrados = [], fallidos = [], salteados = [];
+    const guardados = [], choques = [], cerrados = [], fallidos = [], salteados = [], privadas = [];
     let nombre = '';
     for (const ev of aMandar) {
       const deEsteMes = new Set(ev.slots.map(s => s.id));
@@ -466,10 +483,11 @@ async function enviarMes(){
       }
       if (data && data.motivo === 'convocado') (data.choques || []).forEach(ch => choques.push({ evento: ev.conv.nombre, fecha: ch.fecha, conv: ch.conv, puesto: ch.puesto }));
       else if (data && data.motivo === 'cerrada') cerrados.push(ev.conv.nombre);
+      else if (data && data.motivo === 'privada') privadas.push(ev.conv.nombre);
       else fallidos.push(ev.conv.nombre);
     }
     prevCuil = '';   // la próxima vez se vuelve a leer lo guardado
-    if (!choques.length && !cerrados.length && !fallidos.length) {
+    if (!choques.length && !cerrados.length && !fallidos.length && !privadas.length) {
       show(`<div class="card"><div style="font-size:46px;text-align:center;margin-bottom:10px">✅</div>
         <div class="conv-name" style="text-align:center">¡Gracias${nombre ? ', ' + esc(String(nombre).split(' ')[0]) : ''}!</div>
         <div class="center" style="padding:12px 0 0">Registramos tu disponibilidad de ${esc(nombreMes(MES))}:</div>
@@ -483,6 +501,7 @@ async function enviarMes(){
     if (guardados.length) h += `<div>Se guardó: ${guardados.map(g => '<strong>' + esc(g.nombre) + '</strong>').join(', ')}.</div>`;
     if (choques.length) h += `<div style="margin-top:8px">No se guardó lo de abajo: ya estás convocado/a esos días para otro servicio. Desmarcalos y volvé a enviar.</div><ul class="res">${choques.map(ch => `<li><strong>${esc(fmtFecha(ch.fecha))}</strong> (${esc(ch.evento)}) — ya estás en <strong>${dondeTxt(ch)}</strong></li>`).join('')}</ul>${SI_ERROR}`;
     if (cerrados.length) h += `<div style="margin-top:8px">Ya se cerró la ronda de: ${cerrados.map(esc).join(', ')}.</div>`;
+    if (privadas.length) h += `<div style="margin-top:8px">Sólo para el grupo al que se la mandaron: ${privadas.map(esc).join(', ')}.</div>`;
     if (fallidos.length) h += `<div style="margin-top:8px">No se pudo guardar: ${fallidos.map(esc).join(', ')}. Probá de nuevo.</div>`;
     err.innerHTML = h; err.style.display = 'block';
   } catch (e) {
