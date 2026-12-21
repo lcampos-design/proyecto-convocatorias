@@ -2534,6 +2534,12 @@ button.cu-chip{cursor:pointer;color:#52525b;border:1px dashed #c4c4c8}button.cu-
 .lg-numc.lg-toca{cursor:pointer}.lg-numc.lg-toca:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
 .lg-pt{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
 .lg-ct-todos{float:right;margin-top:-34px}
+/* Legajo: los recibos de sueldo (están en Drive; acá, la lista) */
+.lg-recs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:32px}
+.lg-rec{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;min-width:0;font-size:var(--letra-3);color:var(--r-ink)}
+.lg-rec:nth-child(n+4){border-top:1px solid var(--r-line)}
+.lg-rec a.btn,.lg-tabla a.btn{text-decoration:none;flex:0 0 auto}
+@media(max-width:1100px){.lg-recs{grid-template-columns:minmax(0,1fr)}.lg-rec:nth-child(n+2){border-top:1px solid var(--r-line)}}
 /* Historial de una persona: los números de arriba */
 #mHistStats{display:block!important}
 .hs-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
@@ -26117,6 +26123,7 @@ const LG_VISTAS = [['shows', 'Con shows'], ['activos', 'Activos'], ['prox', 'Con
 const LG_MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const LG_COLOR = { 1: '#15803d', 2: '#d97706', 3: '#b91c1c' };
 let lgVista = 'portada', lgArea = '', lgFijo = '', lgId = null, lgTope = 100, lgCache = null, lgMontos = { id: null, m: null, falla: false }, lgFiltro = 'shows', lgShowsTodos = false;
+let lgRecibos = { id: null, l: null, porLeer: 0, falla: false }, lgRecibosHay = null;   // los recibos de sueldo de la persona abierta (ver lgCargarRecibos)
 const lgAreaDe = k => LG_AREAS.find(a => a[0] === k) || LG_AREAS[0];
 const lgFecha = f => { const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1].slice(2) : ''; };
 const lgPl = (n, uno, varios) => n.toLocaleString('es-AR') + ' ' + (n === 1 ? uno : varios);
@@ -26254,6 +26261,7 @@ function lgGrafFeedback(evs) {
 const lgBarraFila = (t, v, txt, ir) => '<div class="lg-med' + (ir ? ' lg-med-ir' : '') + '"' + (ir ? ' role="button" tabindex="0" onclick="' + ir + '"' : '') + '><span title="' + e(t) + '">' + e(t) + '</span><div class="lg-barra"><i style="width:' + (Math.max(0, Math.min(1, v)) * 100).toFixed(1) + '%"></i></div><b>' + e(txt) + '</b></div>';
 
 function lgIr(vista, area, id) {
+  lgRecibos = { id: null, l: null, porLeer: 0, falla: false };   // los recibos de sueldo se piden cada vez que se abre un legajo
   lgVista = vista; if (area != null) { if (area !== lgArea || vista === 'lista') lgFijo = ''; lgArea = area; } lgId = id || null; lgTope = 100; lgShowsTodos = false;
   if (vista === 'lista' && !id && area != null) { lgFiltro = area === 'fijos' ? 'todos' : 'shows'; const s = document.getElementById('lgSrch'); if (s) s.value = ''; ['lgFPerfil', 'lgFPuesto'].forEach(k => { const el = document.getElementById(k); if (el) el.value = ''; }); }
   const sec = document.getElementById('sec-legajos');
@@ -26369,6 +26377,41 @@ async function lgCargarMontos(p, cts) {
   lgMontos.m = m;
   if (lgVista === 'legajo' && lgId === p.id && document.getElementById('sec-legajos').classList.contains('active')) lgPintarLegajo(p);
 }
+// Los recibos de sueldo de la persona (21-dic, Thomas: «que dentro de legajos se puedan incorporar los recibos de sueldo
+// de cada uno que están en Drive… que quede todo en Drive, pero que se pueda hacer visible»). Los PDF no están en la
+// plataforma: el script de Google los lee en Drive y acá queda sólo de quién es cada hoja (recibos.sql). «Ver» abre el
+// archivo en Drive, que lo muestra a quien tiene permiso sobre esa carpeta. Sin el SQL corrido, o mientras el script
+// no haya leído nada, la tarjeta no aparece.
+async function lgCargarRecibos(p) {
+  lgRecibos = { id: p.id, l: null, porLeer: 0, falla: false };
+  let r = null;
+  try { const { data, error } = await sb.rpc('recibos_de', { p_cuil: String(p.cuit || '') }); if (!error && data && Array.isArray(data.recibos)) r = data; } catch (_) {}
+  if (lgRecibos.id !== p.id) return;
+  const antes = lgRecibosHay;
+  if (r) { lgRecibosHay = r.hay === true; lgRecibos.l = r.recibos; lgRecibos.porLeer = Number(r.por_leer) || 0; }
+  else { lgRecibos.falla = true; if (lgRecibosHay == null) lgRecibosHay = false; }
+  if ((lgRecibosHay || antes) && lgVista === 'legajo' && lgId === p.id && document.getElementById('sec-legajos').classList.contains('active')) lgPintarLegajo(p);
+}
+const lgReciboMes = r => /^\d{4}-\d{2}/.test(String(r.periodo || '')) ? hiMesNombre(String(r.periodo).slice(0, 7)) : 'Sin mes';
+const lgReciboHoja = r => r.hojas > 1 ? 'hoja ' + r.hoja + ' de ' + r.hojas : '';
+const lgReciboVer = r => '<a class="btn btn-sec btn-xs" href="https://drive.google.com/file/d/' + encodeURIComponent(r.archivo) + '/view" target="_blank" rel="noopener" title="' + e('Abrir en Drive' + (r.hojas > 1 ? ': es la ' + lgReciboHoja(r) : '')) + '">Ver</a>';
+const lgReciboFila = r => '<div class="lg-rec"><div class="lg-una" title="' + e(r.nombre || '') + '">' + e(lgReciboMes(r)) + ' <span class="lg-sub">' + e([r.empresa || '', lgReciboHoja(r)].filter(Boolean).join(' · ')) + '</span></div>' + lgReciboVer(r) + '</div>';
+// Todos los recibos de la persona, en una ventana, con el nombre del archivo de Drive.
+function lgVerRecibos(id) {
+  const p = personaPorId(id); if (!p || lgRecibos.id !== p.id || !lgRecibos.l) return;
+  let m = document.getElementById('mLgRecibos');
+  if (!m) {
+    m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'mLgRecibos'; m.style.display = 'none';
+    m.addEventListener('click', ev => { if (ev.target === m) closeM('mLgRecibos'); });
+    m.innerHTML = '<div class="modal" style="max-width:820px"><div class="modal-title"><span id="lgRcTit"></span><button class="mclose" onclick="closeM(\'mLgRecibos\')">✕</button></div><div id="lgRcBody" style="max-height:62vh;overflow:auto"></div><div class="ma"><button class="btn btn-sec" onclick="closeM(\'mLgRecibos\')">Cerrar</button></div></div>';
+    document.body.appendChild(m);
+  }
+  const l = lgRecibos.l;
+  document.getElementById('lgRcTit').textContent = 'Recibos de sueldo de ' + nombrePropio(p.nombre || '') + ' · ' + l.length;
+  document.getElementById('lgRcBody').innerHTML = '<table class="lg-tabla lg-lisa lg-fija" style="width:100%"><colgroup><col style="width:22%"><col style="width:13%"><col><col style="width:64px"></colgroup><thead><tr><th>Mes</th><th>Empresa</th><th>Archivo en Drive</th><th></th></tr></thead><tbody>'
+    + l.map(r => '<tr><td style="white-space:nowrap">' + e(lgReciboMes(r)) + '</td><td>' + e(r.empresa || '—') + '</td><td><div class="lg-una" title="' + e(r.nombre || '') + '">' + e(r.nombre || '') + '</div>' + (r.hojas > 1 ? '<div class="lg-sub">' + e(lgReciboHoja(r)) + '</div>' : '') + '</td><td class="lg-num">' + lgReciboVer(r) + '</td></tr>').join('') + '</tbody></table>';
+  showM('mLgRecibos');
+}
 function lgPintarLegajo(p) {
   const cont = document.getElementById('lgContent'), d = lgDatos(p), a = lgAreaDe(LG_AREAS.some(x => x[0] === normArea(p.area)) ? normArea(p.area) : lgArea);
   const montos = lgMontos.id === p.id ? lgMontos.m : null, monto = c => (montos && montos.get(c.id)) || 0;
@@ -26453,7 +26496,16 @@ function lgPintarLegajo(p) {
     + (d.n > TOPE && !lgShowsTodos ? '<div class="lg-pie"><button class="btn btn-sec btn-sm" onclick="lgShowsTodos=true;lgPintarLegajo(personaPorId(\'' + p.id + '\'))">Ver los ' + d.n + ' shows</button></div>' : '')
     : '<div class="lg-vacio">Todavía no trabajó en ningún show</div>', 6);
 
-  cont.innerHTML = '<div class="lg-legajo">' + cab + actividad + perfil + fbC + posic + liq + ctC + showsC + '</div>';
+  // Los recibos de sueldo: los últimos 12 a la vista; el resto, en «Ver todos».
+  if (lgRecibos.id !== p.id) lgCargarRecibos(p);
+  const rec = lgRecibos.id === p.id ? lgRecibos : { l: null, porLeer: 0, falla: false }, recL = rec.l;
+  const recC = lgRecibosHay !== true ? '' : card('Recibos de sueldo', recL && recL.length ? lgPl(recL.length, 'recibo', 'recibos') + ' · en Drive' : '',
+    !recL ? '<div class="lg-vacio">' + (rec.falla ? 'No se pudieron traer los recibos. Volvé a abrir el legajo.' : 'Trayendo los recibos…') + '</div>'
+      : (recL.length ? '<div class="lg-recs">' + recL.slice(0, 12).map(lgReciboFila).join('') + '</div>' : '<div class="lg-vacio">Sin recibos en Drive</div>')
+        + (rec.porLeer ? '<div class="lg-sub" style="margin-top:12px">Todavía se están leyendo archivos de Drive (faltan ' + rec.porLeer.toLocaleString('es-AR') + ').</div>' : ''),
+    6, recL && recL.length > 12 ? '<button class="btn btn-sec btn-xs" onclick="lgVerRecibos(\'' + p.id + '\')">Ver todos (' + recL.length + ')</button>' : '');
+
+  cont.innerHTML = '<div class="lg-legajo">' + cab + actividad + perfil + fbC + posic + liq + ctC + recC + showsC + '</div>';
 }
 
 const HI_FUENTES = { contratos: 'Contratos', convocatoria: 'Convocatoria', planilla: 'Planilla', cargado: 'Cargado a mano' };

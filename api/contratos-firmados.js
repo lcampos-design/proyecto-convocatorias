@@ -22,6 +22,7 @@
 import crypto from 'crypto';
 import { cvsHandler } from './_lib/cvs.js';
 import { bbvaHandler } from './_lib/bbva.js';
+import { recibosHandler } from './_lib/recibos.js';
 import { esFijo } from './_lib/areas.js';
 
 export const config = { maxDuration: 60 };
@@ -87,6 +88,8 @@ export default async function handler(req, res) {
   try { cuerpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (_) { return res.status(400).json({ error: 'El pedido no es JSON' }); }
   // 14-dic: los pedidos de cuenta en el BBVA, para la planilla del banco (api/_lib/bbva.js). Sólo lee.
   if (cuerpo.bbva) return bbvaHandler(cuerpo, servicio, res);
+  // 21-dic: los recibos de sueldo que están en Drive, para el legajo (api/_lib/recibos.js). Guarda sólo el índice.
+  if (cuerpo.recibos) return recibosHandler(cuerpo, servicio, res);
   // El link del Drive de los que el script acaba de guardar (o de encontrar ya guardados). No toca nada más del contrato.
   if (Array.isArray(cuerpo.enlaces)) {
     const validos = cuerpo.enlaces.filter(x => x && /^[\w-]{6,64}$/.test(String(x.id)) && /^https:\/\/drive\.google\.com\/[\w\-./?=&%]+$/.test(String(x.link))).slice(0, 300);

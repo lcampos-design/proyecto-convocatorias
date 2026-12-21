@@ -79,10 +79,25 @@
  *  - "guardar_firmados": los guarda ya (sin esperar los 15 minutos).
  *  - Si el registro dice que falta el permiso del Drive: ejecutar "autorizar" y, en la ventana de Google, tocar
  *    "Seleccionar todo" y "Continuar" (al autorizar se pueden destildar permisos, y el de guardar queda afuera).
+ *
+ *  LOS RECIBOS DE SUELDO, EN EL LEGAJO (21-dic): los PDF de los recibos quedan en Drive; el script los abre ahí, mira
+ *  de quién es cada hoja (el CUIL, el mes y la empresa que trae el recibo) y le pasa a la plataforma sólo eso, con el
+ *  código del archivo. En el legajo de cada persona aparece la lista con "Ver", que abre el archivo en Drive. Sirven
+ *  los PDF de una hoja por persona y los de muchas hojas.
+ *  - Propiedad CARPETA_RECIBOS = el link de la carpeta de los recibos (la que tiene adentro las de cada año y cada
+ *    mes); varias, separadas por coma. La cuenta del script tiene que poder verla (alcanza con "Lector").
+ *  - "leer_recibos": lo primero que hay que ejecutar. Deja programado que siga solo cada hora y lee lo que alcance
+ *    en 4 minutos y medio, empezando por lo último que se subió. Se puede ejecutar las veces que haga falta.
+ *  - Solo: las carpetas de este mes las mira cada 3 horas; las de meses viejos, una vez por semana. Para no gastar
+ *    el tiempo que Google le da por día al script (el de los contratos), trabaja como mucho 20 minutos por día
+ *    (propiedad RECIBOS_MINUTOS para cambiarlo).
+ *  - "leer_recibos_todo": lo mismo, pero antes vuelve a mirar todas las carpetas (para cuando cargaron o movieron
+ *    algo en un mes viejo y no aparece).
+ *  - Para apagarlo: borrar la propiedad CARPETA_RECIBOS. Necesita recibos.sql corrido en Supabase.
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '21-dic, la hora de cada «P»: a la plataforma va también la columna HORARIO de las filas con «P», para que la «P» copiada de otro show no mande el contrato';
+var VERSION = '21-dic noche, los recibos de sueldo: lee los PDF de la carpeta de Drive (CARPETA_RECIBOS) y le pasa a la plataforma de quién es cada hoja, para el legajo';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -1538,4 +1553,337 @@ function pasar_bbva() {
   var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
   if (!clave) throw new Error('Falta la propiedad CLAVE.');
   bbva_(clave, true);
+}
+
+// ── Los recibos de sueldo, en el legajo de cada persona (21-dic) ──
+// Thomas: «que dentro de legajos se puedan incorporar los recibos de sueldo de cada uno que están en Drive… que no
+// estén cargados en el disco, que quede todo en Drive, pero que se pueda hacer visible». Los PDF no salen del Drive:
+// acá se abre cada uno, se mira de quién es cada hoja (el CUIL, el mes y el CUIT de la empresa que trae el recibo) y a
+// la plataforma va sólo eso, con el código del archivo y el número de hoja. El texto y los importes no salen de acá.
+// En el legajo aparece la lista con «Ver», que abre el archivo en Drive: lo ve quien ya tiene permiso sobre la carpeta.
+// Sirven los PDF de una hoja por persona (como se guardaban hasta septiembre) y los de muchas hojas (como llegan de
+// liquidación). Qué carpetas y qué archivos tocan en cada vuelta lo decide la plataforma (api/_lib/recibos.js).
+var RECIBOS_MIN_DIA = 20;   // cuánto trabaja por día cuando corre solo (propiedad RECIBOS_MINUTOS), para no gastar el tiempo de los contratos
+var PDFLIB_URL = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+var PDFLIB_SHA256 = '0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f';
+var MESES_MAY_ = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+
+function pedirRecibos_(clave, cuerpo) {
+  var resp = UrlFetchApp.fetch(URL_FIRMADOS, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-clave': clave }, payload: JSON.stringify(cuerpo) });
+  try { return JSON.parse(resp.getContentText()); } catch (_) { return { ok: false, status: resp.getResponseCode() }; }
+}
+function recibosRaices_() { return String(PropertiesService.getScriptProperties().getProperty('CARPETA_RECIBOS') || '').match(/[-\w]{25,}/g) || []; }
+
+// Lo que corre solo, cada hora (lo deja programado "leer_recibos"). Sin la propiedad CARPETA_RECIBOS no hace nada.
+async function recibos() {
+  var props = PropertiesService.getScriptProperties(), clave = props.getProperty('CLAVE');
+  if (!clave || !recibosRaices_().length) return;
+  var hoy = Utilities.formatDate(new Date(), TZ_AR, 'yyyy-MM-dd'), g = String(props.getProperty('recibos_dia') || '').split('|');
+  var usado = g[0] === hoy ? Number(g[1]) || 0 : 0, tope = (Number(props.getProperty('RECIBOS_MINUTOS')) || RECIBOS_MIN_DIA) * 60000;
+  if (usado >= tope) return;
+  var inicio = Date.now(), r;
+  try { r = await recibosVuelta_(clave, Math.min(240, Math.ceil((tope - usado) / 1000)), ''); }
+  catch (e) { r = { fallas: ['se cortó: ' + e] }; }
+  props.setProperty('recibos_dia', hoy + '|' + (usado + Date.now() - inicio));
+  var txt = recibosResumen_(r);
+  if (txt) Logger.log('Recibos de sueldo → ' + txt);
+}
+// A mano, desde el editor: deja programado que siga solo cada hora y lee ya, hasta 4 minutos y medio (los PDF nuevos
+// primero). Se puede ejecutar las veces que haga falta: sigue desde donde quedó.
+async function leer_recibos() { await recibosAMano_('ya'); }
+// Lo mismo, pero antes vuelve a mirar todas las carpetas, también las de meses viejos (solas se miran una vez por
+// semana): para cuando cargaron o movieron algo ahí y no aparece en el legajo.
+async function leer_recibos_todo() { await recibosAMano_('todo'); }
+async function recibosAMano_(modo) {
+  var props = PropertiesService.getScriptProperties(), clave = props.getProperty('CLAVE');
+  if (!clave) throw new Error('Falta la propiedad CLAVE.');
+  Logger.log('Versión del script: ' + VERSION);
+  if (!recibosRaices_().length) { Logger.log('Falta la propiedad CARPETA_RECIBOS: el link de la carpeta de Drive donde están los recibos (la que tiene adentro las carpetas de cada año). Configuración del proyecto → Propiedades del script.'); return; }
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'recibos'; })) {
+    ScriptApp.newTrigger('recibos').timeBased().everyHours(1).create();
+    Logger.log('Listo: de ahora en más los recibos nuevos se leen solos (las carpetas de este mes se miran cada 3 horas).');
+  }
+  var r = await recibosVuelta_(clave, 270, modo);
+  Logger.log('Recibos de sueldo → ' + (recibosResumen_(r) || 'no había nada nuevo para leer.'));
+}
+function recibosResumen_(r) {
+  if (!r) return '';
+  if (r.ocupado) return 'hay otra lectura de recibos en curso: probar de nuevo en unos minutos';
+  var p = [];
+  if (r.carpetas) p.push('carpetas miradas: ' + r.carpetas + ' (' + r.encontrados + ' PDF)');
+  if (r.leidos) p.push('archivos leídos: ' + r.leidos + ' (' + r.hojas + ' hojas: ' + r.identificadas + ' con su CUIL' + (r.hojas - r.identificadas ? ', ' + (r.hojas - r.identificadas) + ' sin identificar' : '') + ')');
+  if (r.noLeidos) p.push('no se pudieron leer: ' + r.noLeidos);
+  if (r.quedan && (r.quedan.archivos || r.quedan.carpetas)) p.push('quedan ' + (r.quedan.carpetas ? r.quedan.carpetas + ' carpeta(s) por mirar y ' : '') + r.quedan.archivos + ' archivo(s) por leer: sigue solo cada hora, o ejecutar "leer_recibos" otra vez');
+  else if (r.quedan && (r.carpetas || r.leidos)) p.push('está todo leído');
+  if (r.quedan && r.quedan.rotos && (r.carpetas || r.leidos || r.noLeidos)) p.push(r.quedan.rotos + ' archivo(s) no se pueden leer (se intentó 3 veces)');
+  (r.fallas || []).slice(0, 6).forEach(function (f) { p.push(f); });
+  return p.join(' · ');
+}
+
+// Una vuelta: le pregunta a la plataforma qué carpetas mirar y qué archivos leer, y lo hace hasta que no quede nada
+// o se termine el tiempo. modo: '' (solo, cada hora) · 'ya' ("leer_recibos") · 'todo' ("leer_recibos_todo").
+async function recibosVuelta_(clave, segundos, modo) {
+  var props = PropertiesService.getScriptProperties();
+  var res = { carpetas: 0, encontrados: 0, leidos: 0, noLeidos: 0, hojas: 0, identificadas: 0, fallas: [], quedan: null };
+  // Una lectura por vez: si hay otra en curso (empezó hace menos de 6 minutos, lo más que dura una), ésta no hace nada.
+  var ocupado = Number(props.getProperty('recibos_ocupado')) || 0;
+  if (ocupado && Date.now() - ocupado < 360000) { res.ocupado = true; return res; }
+  props.setProperty('recibos_ocupado', String(Date.now()));
+  try { await recibosTrabajar_(clave, segundos, modo, props, res); }
+  finally { props.deleteProperty('recibos_ocupado'); }
+  return res;
+}
+async function recibosTrabajar_(clave, segundos, modo, props, res) {
+  var raices = recibosRaices_();
+  var limite = Date.now() + segundos * 1000, vueltas = 0, lote = [], pesoLote = 0, seguidas = 0, probados = {};
+  var mandarLote = function () {
+    if (!lote.length) return true;
+    var r = pedirRecibos_(clave, { recibos: 'leidos', archivos: lote });
+    lote = []; pesoLote = 0;
+    if (!r || !r.ok) { res.fallas.push('la plataforma no guardó lo leído: ' + JSON.stringify(r).slice(0, 200)); return false; }
+    return true;
+  };
+  // Si la vuelta anterior se cortó leyendo un archivo grande, se avisa: a la tercera, la plataforma lo deja de pedir.
+  var enCurso = props.getProperty('recibos_en_curso');
+  if (enCurso) { props.deleteProperty('recibos_en_curso'); probados[enCurso] = 1; lote.push({ id: enCurso, error: 'la lectura se cortó (¿muy grande?)' }); if (!mandarLote()) return; }
+  while (Date.now() < limite && vueltas++ < 400) {
+    var q = pedirRecibos_(clave, { recibos: 'que', raices: raices, forzar: modo !== '', todo: modo === 'todo' });
+    if (!q || !q.ok) { res.fallas.push('la plataforma no contestó: ' + JSON.stringify(q).slice(0, 300)); break; }
+    res.quedan = q.quedan || null;
+    // Un archivo que ya se intentó en esta vuelta (o que se dejó para la próxima) no se vuelve a intentar ahora.
+    var listar = q.listar || [], leer = (q.leer || []).filter(function (a) { return !probados[a.id]; });
+    if (!listar.length && !leer.length) break;
+    for (var i = 0; i < listar.length && Date.now() < limite; i++) {
+      var c;
+      try { c = recibosListar_(listar[i].id); res.carpetas++; res.encontrados += c.archivos.length; }
+      catch (e) { c = { id: listar[i].id, error: String(e).slice(0, 200) }; res.fallas.push('no pude abrir la carpeta «' + (listar[i].nombre || listar[i].id) + '»: ¿está compartida con esta cuenta? · ' + String(e).slice(0, 120)); }
+      c.recibos = 'carpeta';
+      var rc = pedirRecibos_(clave, c);
+      if (!rc || !rc.ok) { res.fallas.push('la plataforma no guardó la carpeta: ' + JSON.stringify(rc).slice(0, 200)); return; }
+    }
+    // Mientras haya carpetas para mirar no se lee: la lista de archivos se pide de nuevo, ya con lo que apareció.
+    if (listar.length) continue;
+    if (leer.length) { try { pdfLib_(); } catch (e) { res.fallas.push('no se leyó ningún archivo: ' + String((e && e.message) || e).slice(0, 160)); mandarLote(); return; } }
+    for (var j = 0; j < leer.length && Date.now() < limite; j++) {
+      var a = leer[j], grande = Number(a.tam) > 1500000, item;
+      // Un PDF grande tarda: con menos de un minuto por delante queda para la próxima (salvo que sea el primero).
+      if (grande && (res.leidos || res.noLeidos) && Date.now() > limite - 60000) { probados[a.id] = 1; continue; }
+      probados[a.id] = 1;
+      try {
+        if (grande) props.setProperty('recibos_en_curso', a.id);
+        var d = await recibosLeer_(a.id);
+        item = { id: a.id, hojas: d.hojas, filas: d.filas };
+        res.leidos++; res.hojas += d.hojas; res.identificadas += d.filas.filter(function (f) { return f.c; }).length; seguidas = 0;
+      } catch (e) {
+        item = { id: a.id, error: String((e && e.message) || e).slice(0, 200) }; res.noLeidos++; seguidas++;
+        if (res.fallas.length < 4) res.fallas.push('no pude leer «' + (a.nombre || a.id) + '»: ' + item.error);
+      }
+      if (grande) props.deleteProperty('recibos_en_curso');
+      lote.push(item); pesoLote += item.filas ? item.filas.length : 1;
+      if (lote.length >= 25 || pesoLote >= 600) { if (!mandarLote()) return; }
+      if (seguidas >= 5) { res.fallas.push('fallaron 5 archivos seguidos: la vuelta termina acá y sigue en la próxima'); mandarLote(); return; }
+    }
+    if (!mandarLote()) return;
+  }
+  // Cómo quedó, para el resumen.
+  if (res.carpetas || res.leidos || res.noLeidos) { var f = pedirRecibos_(clave, { recibos: 'que', raices: raices, forzar: false, contar: true }); if (f && f.ok) res.quedan = f.quedan || null; }
+}
+// Lo que hay directamente adentro de una carpeta: las subcarpetas y los PDF (sin abrirlos).
+// Lo que está en la papelera no cuenta: Drive lo sigue mostrando adentro de su carpeta hasta que se borra del todo.
+function recibosListar_(id) {
+  var f = DriveApp.getFolderById(id), carpetas = [], archivos = [], it, x;
+  if (f.isTrashed()) throw new Error('está en la papelera');
+  it = f.getFolders();
+  while (it.hasNext()) { x = it.next(); if (!x.isTrashed()) carpetas.push({ id: x.getId(), nombre: x.getName(), creada: x.getDateCreated().toISOString() }); }
+  it = f.getFilesByType('application/pdf');
+  while (it.hasNext() && archivos.length < 12000) { x = it.next(); if (!x.isTrashed()) archivos.push({ id: x.getId(), nombre: x.getName(), tam: x.getSize(), mod: x.getLastUpdated().toISOString(), creada: x.getDateCreated().toISOString() }); }
+  return { id: id, nombre: f.getName(), carpetas: carpetas, archivos: archivos, parcial: it.hasNext() };
+}
+async function recibosLeer_(id) {
+  var f = DriveApp.getFileById(id);
+  if (f.getSize() > 40 * 1048576) throw new Error('pesa más de 40 MB');
+  return await recibosDePdf_(new Uint8Array(f.getBlob().getBytes()));
+}
+
+// La librería que abre los PDF. Se baja en cada vuelta en la que hay algo para leer y sólo se usa si es, byte por
+// byte, la versión esperada.
+function pdfLib_() {
+  var g = (function () { return this; })() || globalThis;
+  if (g.PDFLib && g.PDFLib.PDFDocument) return g.PDFLib;
+  var resp = UrlFetchApp.fetch(PDFLIB_URL, { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) throw new Error('no pude bajar la librería de PDF (' + resp.getResponseCode() + ')');
+  var hex = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, resp.getContent()).map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
+  if (hex !== PDFLIB_SHA256) throw new Error('la librería de PDF que bajó no es la esperada: no se usa');
+  if (typeof g.setTimeout !== 'function') g.setTimeout = function (fn, ms) { if (ms) Utilities.sleep(ms); fn(); };
+  (0, eval)(resp.getContentText('UTF-8'));
+  if (!g.PDFLib || !g.PDFLib.PDFDocument) throw new Error('la librería de PDF no quedó cargada');
+  return g.PDFLib;
+}
+
+// De un PDF, por cada hoja: { h: hoja, c: CUIL de la persona (si hay uno solo), n: cuántos CUIL de persona trae,
+// p: los meses que nombra ('2026-11'), e: el CUIT de la empresa, f: una huella del texto, para reconocer el mismo
+// recibo guardado dos veces }. Nada más sale de acá.
+async function recibosDePdf_(bytes) {
+  var P = pdfLib_();
+  var doc = await P.PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true, parseSpeed: Infinity, throwOnInvalidObject: false });
+  var paginas = doc.getPages(), filas = [], decos = {};
+  for (var i = 0; i < paginas.length; i++) {
+    var t = { runs: [] };
+    try { recibosCorrer_(P, doc.context, recibosBin_(P, doc.context, paginas[i].node.get(P.PDFName.of('Contents'))), paginas[i].node.Resources(), decos, t, 0); } catch (_) {}
+    var fila = recibosDatos_(t.runs); fila.h = i + 1;
+    filas.push(fila);
+  }
+  return { hojas: paginas.length, filas: filas };
+}
+// El contenido de una hoja (o de un formulario), como texto de un byte por letra.
+function recibosBin_(P, ctx, cont) {
+  cont = ctx.lookup(cont);
+  if (!cont) return '';
+  var partes = cont instanceof P.PDFArray ? cont.asArray().map(function (x) { return ctx.lookup(x); }) : [cont], s = '';
+  partes.forEach(function (st) {
+    if (!st || !st.dict) return;
+    var b = st instanceof P.PDFRawStream ? P.decodePDFRawStream(st).decode() : (st.getUnencodedContents ? st.getUnencodedContents() : st.getContents());
+    for (var i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    s += '\n';
+  });
+  return s;
+}
+var RECIBOS_CORTE_ = (function () { var t = {}; [0, 9, 10, 12, 13, 32, 40, 41, 60, 62, 91, 93, 123, 125, 47, 37].forEach(function (c) { t[c] = true; }); return t; })();
+// Recorre el contenido y junta cada tramo de texto que se dibuja (t.runs), ya pasado a letras.
+function recibosCorrer_(P, ctx, s, res, decos, t, nivel) {
+  var N = P.PDFName.of, n = s.length, i = 0, pila = [], deco = null, c, k, x;
+  var fuentes = res ? ctx.lookup(res.get(N('Font'))) : null, xobj = res ? ctx.lookup(res.get(N('XObject'))) : null;
+  while (i < n) {
+    c = s.charCodeAt(i);
+    if (c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0) { i++; continue; }
+    if (c === 37) { while (i < n && s.charCodeAt(i) !== 10 && s.charCodeAt(i) !== 13) i++; continue; }
+    if (c === 40) { x = recibosLiteral_(s, i); pila.push({ t: 's', v: x.v }); i = x.i; continue; }
+    if (c === 60) {
+      if (s.charCodeAt(i + 1) === 60) { i += 2; continue; }
+      k = s.indexOf('>', i); if (k < 0) break;
+      pila.push({ t: 's', v: recibosHex_(s.slice(i + 1, k)) }); i = k + 1; continue;
+    }
+    if (c === 62 || c === 123 || c === 125 || c === 41) { i++; continue; }
+    if (c === 91) { pila.push({ t: '[' }); i++; continue; }
+    if (c === 93) { x = []; while (pila.length && pila[pila.length - 1].t !== '[') x.unshift(pila.pop()); pila.pop(); pila.push({ t: 'a', v: x }); i++; continue; }
+    if (c === 47) { k = i + 1; while (k < n && !RECIBOS_CORTE_[s.charCodeAt(k)]) k++; pila.push({ t: 'n', v: s.slice(i + 1, k) }); i = k; continue; }
+    if ((c >= 48 && c <= 57) || c === 45 || c === 43 || c === 46) {
+      k = i + 1; while (k < n && (((x = s.charCodeAt(k)) >= 48 && x <= 57) || x === 46)) k++;
+      pila.push({ t: 'd', v: parseFloat(s.slice(i, k)) }); i = k; continue;
+    }
+    k = i; while (k < n && !RECIBOS_CORTE_[s.charCodeAt(k)]) k++;
+    var op = s.slice(i, k); i = k;
+    if (op === 'Tf') { x = pila.length >= 2 ? pila[pila.length - 2] : null; deco = x && x.t === 'n' && fuentes && fuentes.get ? recibosDeco_(P, ctx, fuentes.get(N(x.v)), decos) : null; }
+    else if (op === 'Tj' || op === "'" || op === '"') { x = pila[pila.length - 1]; if (x && x.t === 's') t.runs.push(recibosLetras_(deco, x.v)); }
+    else if (op === 'TJ') {
+      x = pila[pila.length - 1];
+      if (x && x.t === 'a') { var run = ''; x.v.forEach(function (y) { if (y.t === 's') run += recibosLetras_(deco, y.v); else if (y.t === 'd' && y.v <= -250) run += ' '; }); t.runs.push(run); }
+    }
+    else if (op === 'Do' && nivel < 4) {
+      x = pila[pila.length - 1];
+      var fo = x && x.t === 'n' && xobj && xobj.get ? ctx.lookup(xobj.get(N(x.v))) : null;
+      if (fo && fo.dict && String(fo.dict.get(N('Subtype'))) === '/Form') recibosCorrer_(P, ctx, recibosBin_(P, ctx, fo), ctx.lookup(fo.dict.get(N('Resources'))) || res, decos, t, nivel + 1);
+    }
+    else if (op === 'BI') { k = s.indexOf('ID', i); if (k < 0) break; x = /[\s]EI(?=[\s\/]|$)/.exec(s.slice(k)); if (!x) break; i = k + x.index + 3; }
+    pila.length = 0;
+  }
+}
+function recibosLiteral_(s, i) {
+  var n = s.length, o = '', prof = 1, c, d;
+  i++;
+  while (i < n) {
+    c = s.charAt(i);
+    if (c === '\\') {
+      d = s.charAt(i + 1);
+      if (d >= '0' && d <= '7') { var oct = d, k = i + 2; while (k < n && oct.length < 3 && s.charAt(k) >= '0' && s.charAt(k) <= '7') oct += s.charAt(k++); o += String.fromCharCode(parseInt(oct, 8) & 255); i = k; continue; }
+      if (d === '\r') { i += s.charAt(i + 2) === '\n' ? 3 : 2; continue; }
+      if (d === '\n') { i += 2; continue; }
+      o += d === 'n' ? '\n' : d === 'r' ? '\r' : d === 't' ? '\t' : d === 'b' ? '\b' : d === 'f' ? '\f' : d;
+      i += 2; continue;
+    }
+    if (c === '(') prof++;
+    else if (c === ')') { prof--; if (!prof) { i++; break; } }
+    o += c; i++;
+  }
+  return { v: o, i: i };
+}
+function recibosHex_(h) {
+  h = h.replace(/[^0-9A-Fa-f]/g, ''); if (h.length % 2) h += '0';
+  var o = '';
+  for (var i = 0; i < h.length; i += 2) o += String.fromCharCode(parseInt(h.substr(i, 2), 16));
+  return o;
+}
+// Cómo pasa cada fuente sus códigos a letras: por su tabla (ToUnicode) o, si no tiene, por la codificación común.
+function recibosDeco_(P, ctx, ref, decos) {
+  var clave = ref && ref.objectNumber !== undefined ? ref.objectNumber + ' ' + ref.generationNumber : null;
+  if (clave && decos[clave]) return decos[clave];
+  var N = P.PDFName.of, f = ctx.lookup(ref), d = { n: 1, m: null };
+  if (f && f.get) {
+    var tu = ctx.lookup(f.get(N('ToUnicode'))), cm = null;
+    if (tu && tu.dict) { try { cm = recibosCMap_(recibosBin_(P, ctx, tu)); } catch (_) {} }
+    if (cm) d = cm;
+    else if (String(f.get(N('Subtype'))) === '/Type0') d = { n: 2, m: {} };
+    else {
+      var enc = ctx.lookup(f.get(N('Encoding'))), dif = enc && enc.get ? ctx.lookup(enc.get(N('Differences'))) : null;
+      if (dif && dif.asArray) {
+        var m = {}, cod = 0;
+        dif.asArray().forEach(function (x) { if (x instanceof P.PDFNumber) cod = x.asNumber(); else { var g = recibosGlifo_(String(x).replace(/^\//, '')); if (g !== null) m[cod] = g; cod++; } });
+        d = { n: 1, m: m };
+      }
+    }
+  }
+  if (clave) decos[clave] = d;
+  return d;
+}
+var RECIBOS_GLIFOS_ = { zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', space: ' ', hyphen: '-', minus: '-', period: '.', comma: ',', slash: '/', colon: ':',
+  Ntilde: 'Ñ', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú' };
+function recibosGlifo_(nombre) { return /^[A-Za-z]$/.test(nombre) ? nombre : (RECIBOS_GLIFOS_.hasOwnProperty(nombre) ? RECIBOS_GLIFOS_[nombre] : null); }
+function recibosCMap_(t) {
+  var m = {}, n = 0, hay = false, r, g;
+  var u = function (h) { h = h.replace(/\s+/g, ''); while (h.length % 4) h = '0' + h; var o = ''; for (var i = 0; i < h.length; i += 4) o += String.fromCharCode(parseInt(h.substr(i, 4), 16)); return o; };
+  var cs = /begincodespacerange([\s\S]*?)endcodespacerange/g;
+  while ((r = cs.exec(t))) { g = /<\s*([0-9A-Fa-f]+)\s*>/.exec(r[1]); if (g) n = Math.max(n, g[1].length / 2); }
+  var bc = /beginbfchar([\s\S]*?)endbfchar/g, par = /<\s*([0-9A-Fa-f]+)\s*>\s*<([0-9A-Fa-f\s]*)>/g;
+  while ((r = bc.exec(t))) { par.lastIndex = 0; while ((g = par.exec(r[1]))) { m[parseInt(g[1], 16)] = u(g[2]); hay = true; if (!n) n = g[1].length / 2; } }
+  var br = /beginbfrange([\s\S]*?)endbfrange/g, tri = /<\s*([0-9A-Fa-f]+)\s*>\s*<\s*([0-9A-Fa-f]+)\s*>\s*(?:<([0-9A-Fa-f\s]*)>|\[([^\]]*)\])/g;
+  while ((r = br.exec(t))) {
+    tri.lastIndex = 0;
+    while ((g = tri.exec(r[1]))) {
+      var lo = parseInt(g[1], 16), hi = parseInt(g[2], 16), k; if (!n) n = g[1].length / 2;
+      if (hi < lo || hi - lo > 65535) continue;
+      if (g[3] !== undefined) { var base = u(g[3]), pre = base.slice(0, -1), ult = base.charCodeAt(base.length - 1) || 0; for (k = lo; k <= hi; k++) m[k] = pre + String.fromCharCode(ult + (k - lo)); }
+      else { var lista = g[4].match(/<[0-9A-Fa-f\s]*>/g) || []; for (k = 0; k < lista.length && lo + k <= hi; k++) m[lo + k] = u(lista[k].slice(1, -1)); }
+      hay = true;
+    }
+  }
+  return hay ? { n: n >= 2 ? 2 : 1, m: m, tabla: true } : null;
+}
+function recibosLetras_(d, v) {
+  var o = '', i, c, x;
+  if (!d) return v;
+  if (d.n === 2) { for (i = 0; i + 1 < v.length; i += 2) { x = d.m[(v.charCodeAt(i) << 8) | v.charCodeAt(i + 1)]; if (x !== undefined) o += x; } return o; }
+  if (!d.m) return v;
+  for (i = 0; i < v.length; i++) { c = v.charCodeAt(i); x = d.m[c]; o += x !== undefined ? x : v.charAt(i); }
+  return o;
+}
+// De los tramos de texto de una hoja, lo único que sale: de quién es, de qué mes, de qué empresa y la huella.
+function recibosDatos_(runs) {
+  var junto = runs.join(' '), pegado = runs.join(''), personas = {}, empresas = {}, meses = {};
+  [junto, pegado].forEach(function (t) {
+    var re = /(^|[^0-9])(\d{2})-?(\d{8})-?(\d)(?![0-9])/g, m;
+    while ((m = re.exec(t))) {
+      var c = m[2] + m[3] + m[4];
+      if (cuilValido_(c)) { if (/^(20|23|24|27)/.test(c)) personas[c] = 1; else if (/^(30|33|34)/.test(c)) empresas[c] = 1; }
+    }
+  });
+  var may = junto.normalize('NFD').replace(TILDES_, '').toUpperCase(), rm = /(ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|SETIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE)\s*(?:DE\s*|\/\s*|-\s*)?(20\d{2})(?![0-9])/g, mm;
+  while ((mm = rm.exec(may))) { var idx = mm[1] === 'SETIEMBRE' ? 8 : MESES_MAY_.indexOf(mm[1]); meses[mm[2] + '-' + ('0' + (idx + 1)).slice(-2)] = 1; }
+  var ps = Object.keys(personas), es = Object.keys(empresas);
+  return { h: 0, c: ps.length === 1 ? ps[0] : null, n: ps.length, p: Object.keys(meses).sort(), e: es.length === 1 ? es[0] : null, f: ps.length === 1 ? recibosHuella_(pegado) : null };
+}
+// Dos sumas de 32 bits del texto sin espacios: el mismo recibo, guardado suelto o dentro de un PDF grande, da lo mismo.
+function recibosHuella_(t) {
+  var a = 0x811c9dc5, b = 5381, c;
+  for (var i = 0; i < t.length; i++) { c = t.charCodeAt(i); if (c === 32 || c === 10 || c === 13 || c === 9) continue; a = Math.imul(a ^ c, 0x01000193) >>> 0; b = (Math.imul(b, 33) + c) >>> 0; }
+  return ('0000000' + a.toString(16)).slice(-8) + ('0000000' + b.toString(16)).slice(-8);
 }
