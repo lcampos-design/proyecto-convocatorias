@@ -1131,7 +1131,7 @@ body:not([data-pantalla="screenLogin"])::before{content:none}
     <select class="l-in" id="svTurnoArea" style="display:none"></select>
     <div class="l-err" id="svTurnoErr"></div>
     <button class="l-btn" id="svTurnoBtn" onclick="svEmpezar()">Empezar</button>
-    <button class="sv-turno-volver" onclick="svTurnoVolver()">Volver a los shows</button>
+    <button class="sv-turno-volver" id="svTurnoVolverBtn" onclick="svTurnoVolver()">Volver a los shows</button>
   </div>
 </div>
 
@@ -1257,21 +1257,30 @@ const svEsExt = z => z === 'servicios' || z === 'acreditaciones' || z === 'asist
 const svSinSector = z => z === 'coordinador' || z === 'corporativo' || svEsExt(z);
 // Corporativo la usan todos en SBS para mirar la app por dentro: no pide nombre (lo que cargue dice "Corporativo").
 const svSinNombre = z => z === 'corporativo' || z === 'corporativo_externos';
-const svQuienTitulo = z => z === 'coordinador' ? '¿Quién coordina hoy?' : z === 'corporativo' ? '¿Quién está en Corporativo hoy?' : svEsExt(z) ? '¿Quién es hoy el ' + SV_ZONAS[z] + '?' : '¿Quién supervisa ' + SV_ZONAS[z] + ' hoy?';
+// 21-dic (Boca: presentes sacados con la cuenta Corporativo, y el historial no podía decir quién): para marcar o sacar un
+// presente sí dice quién es, una vez por evento y por día; entrar y mirar sigue sin nombre. Sólo cuando la base ya firma a
+// Corporativo por celular (corporativo-nombre.sql): sin ese SQL el nombre de uno firmaría lo que carga otro con la misma
+// cuenta, así que no se pide y todo queda como antes.
+let svNombreMarcar = false;
+function svNombreMarcarVer() {
+  if (svNombreMarcar || !svZona || !svSinNombre(svZona)) return;
+  try { sb.rpc('sup_nombre_al_marcar').then(r => { if (r && !r.error && r.data === true) svNombreMarcar = true; }, () => {}); } catch (_) {}
+}
+const svQuienTitulo = z => z === 'coordinador' ? '¿Quién coordina hoy?' : svSinNombre(z) ? '¿Quién está en Corporativo hoy?' : svEsExt(z) ? '¿Quién es hoy el ' + SV_ZONAS[z] + '?' : '¿Quién supervisa ' + SV_ZONAS[z] + ' hoy?';
 // En "¿Dónde pasó?", el piso con el que abre cada zona (después puede elegir otro).
 const SV_ZONA_PISO = { anillo: 'PB', bowl: 'PB', platea_baja: 'P1', vip: 'VIP', platea_alta: 'P3', cortatickets: 'CT', calle: 'EXT' };
 const SV_DOMINIO_ZONAS = 'zonas.show-bs.com';
-let svZona = null, svTurnoConv = null;
+let svZona = null, svTurnoConv = null, svTurnoDespues = null;   // svTurnoDespues: lo que sigue después de poner el nombre (la marca que lo pidió)
 function svUsuarioAMail(u) { u = String(u || '').trim(); return u && !u.includes('@') ? u.toLowerCase().replace(/\s+/g, '') + '@' + SV_DOMINIO_ZONAS : u; }
 // El día de la función: lo de la madrugada (antes de las 6) es del show de la noche anterior.
 function svDiaFuncion(ahora) { const d = new Date((ahora || Date.now()) - 6 * 3600000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function svClaveTurno(convId) { return 'svTurno:' + currentUserId + ':' + convId + ':' + svDiaFuncion(); }
 function svTurnoDe(convId) { try { const t = JSON.parse(localStorage.getItem(svClaveTurno(convId)) || 'null'); return t && t.nombre ? t : null; } catch (_) { return null; } }
-function svPedirTurno(convId, cambio) {
-  svTurnoConv = convId;
-  document.getElementById('svTurnoTitulo').textContent = svQuienTitulo(svZona);
+function svPedirTurno(convId, cambio, despues) {
+  svTurnoConv = convId; svTurnoDespues = despues || null;
+  document.getElementById('svTurnoTitulo').textContent = despues ? '¿Quién pasa lista?' : svQuienTitulo(svZona);
   // El área (3-dic): con una cuenta compartida por muchos supervisores, cada uno elige la suya y ve a su gente.
-  const c = convs.find(x => x.id === convId), pu = (SV_APP_EXT && svEsExt(svZona) && c && c.puestos) || [];
+  const c = convs.find(x => x.id === convId), pu = (SV_APP_EXT && svEsExt(svZona) && !svSinNombre(svZona) && c && c.puestos) || [];   // Corporativo ve a todos: no elige área
   const selA = document.getElementById('svTurnoArea'), conArea = pu.length > 1;
   selA.style.display = document.getElementById('svTurnoAreaL').style.display = conArea ? '' : 'none';
   if (conArea) {
@@ -1279,7 +1288,9 @@ function svPedirTurno(convId, cambio) {
     selA.innerHTML = '<option value="" disabled selected>Elegí tu área</option>' + pu.map(p => '<option value="' + esc(p.id) + '">' + esc(p.nombre) + '</option>').join('') + '<option value="_todas">Todas las áreas</option>';
     if (cambio && t0.area) selA.value = t0.area; else if (cambio && t0.nombre && !t0.area) selA.value = '_todas';
   } else selA.innerHTML = '';
-  document.getElementById('svTurnoSub').textContent = svEsExt(svZona) ? (conArea ? 'Antes de empezar, poné tu nombre y apellido y elegí tu área: queda registrado quién pasó lista y ves a la gente de tu área.' : 'Antes de empezar, poné tu nombre y apellido: queda registrado quién pasó lista en este evento.')
+  document.getElementById('svTurnoBtn').textContent = despues ? 'Seguir' : 'Empezar';
+  document.getElementById('svTurnoVolverBtn').textContent = despues ? 'Cancelar' : 'Volver a los shows';
+  document.getElementById('svTurnoSub').textContent = despues ? 'Poné tu nombre y apellido: queda registrado quién marcó cada presente.' : svEsExt(svZona) ? (conArea ? 'Antes de empezar, poné tu nombre y apellido y elegí tu área: queda registrado quién pasó lista y ves a la gente de tu área.' : 'Antes de empezar, poné tu nombre y apellido: queda registrado quién pasó lista en este evento.')
     : cambio ? 'Poné tu nombre y apellido: desde ahora, lo que cargues va con tu nombre.' : 'Antes de empezar, poné tu nombre y apellido. Va en cada incidencia que cargues.';
   ['svTurnoNombre', 'svTurnoApellido'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('svTurnoErr').style.display = 'none';
@@ -1294,18 +1305,21 @@ async function svEmpezar() {
   const selA = document.getElementById('svTurnoArea'), conArea = selA.style.display !== 'none' && selA.options.length > 0;
   if (conArea && !selA.value) { mal('Elegí tu área.'); return; }
   const area = conArea && selA.value !== '_todas' ? selA.value : '', areaNombre = area ? (selA.options[selA.selectedIndex] || {}).textContent || '' : '';
+  const convId = svTurnoConv, despues = svTurnoDespues;
   btn.disabled = true; btn.textContent = 'Guardando...';
   let r = null;
-  try { r = await sb.rpc('sup_turno', { p_conv_id: svTurnoConv, p_nombre: nombre, p_apellido: apellido }); } catch (_) {}
-  btn.disabled = false; btn.textContent = 'Empezar';
+  try { r = await sb.rpc('sup_turno', { p_conv_id: convId, p_nombre: nombre, p_apellido: apellido }); } catch (_) {}
+  btn.disabled = false; btn.textContent = svTurnoDespues ? 'Seguir' : 'Empezar';
   const data = r && r.data;
   if (!r || r.error || !data || !data.ok) { mal((data && data.error) || 'No se pudo guardar. Revisá la conexión y probá de nuevo.'); return; }
-  try { localStorage.setItem(svClaveTurno(svTurnoConv), JSON.stringify({ nombre: data.nombre, apellido: data.apellido, area, areaNombre })); } catch (_) {}
+  try { localStorage.setItem(svClaveTurno(convId), JSON.stringify({ nombre: data.nombre, apellido: data.apellido, area, areaNombre })); } catch (_) {}
+  if (svTurnoConv !== convId || svTurnoDespues !== despues) return;   // la hoja ya no espera este pedido (la cerraron mientras guardaba, o era un segundo Enter): el nombre quedó; no se sigue
   document.getElementById('svTurno').classList.add('hidden');
-  const id = svTurnoConv; svTurnoConv = null;
-  openShow(id);
+  svTurnoConv = null; svTurnoDespues = null;
+  if (despues) { despues(); return; }   // venía de marcar un presente: sigue con la marca, sin salir de la lista
+  openShow(convId);
 }
-function svTurnoVolver() { document.getElementById('svTurno').classList.add('hidden'); svTurnoConv = null; goHome(); }
+function svTurnoVolver() { document.getElementById('svTurno').classList.add('hidden'); svTurnoConv = null; if (svTurnoDespues) { svTurnoDespues = null; return; } goHome(); }   // al marcar, «Cancelar» deja la lista como estaba (tocar afuera no la cierra: en el celular se toca afuera para bajar el teclado)
 function svNoSoyYo() { svPedirTurno(currentConvId, true); }
 // "Platea baja · Ana López", para las barras.
 // 14-dic (Slayer: con dos personas en la cuenta de Platea alta, lo de una salía firmado por la otra): al abrir el show, la
@@ -1414,6 +1428,7 @@ async function loadData() {
     // ¿Es la cuenta de una zona? (sin cuentas-zona.sql, la función no está: es la de una persona).
     svZona = null;
     try { const { data: z, error: zErr } = await sb.rpc('sup_mi_zona'); if (!zErr && z && SV_ZONAS[z]) svZona = z; } catch (_) {}
+    svNombreMarcar = false; svNombreMarcarVer();
     if (svZona) { currentUserName = (svSinSector(svZona) ? '' : 'Supervisor ') + SV_ZONAS[svZona]; document.getElementById('homeSubtitle').innerHTML = 'Cuenta de <b>' + esc(SV_ZONAS[svZona]) + '</b>'; }
     { const b = document.getElementById('svMiClave'); if (b) b.hidden = !!svZona; }
     // Feedback a cualquiera: sólo los usuarios personales de Externos (sin feedback-libre.sql, la función no está: no se ve).
@@ -2554,6 +2569,7 @@ function svCtDeFila(x, sl) {
 function svHoyISO() { const hoy = new Date(); return hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0'); }
 async function openLista() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  svNombreMarcarVer();
   svSoloTarde = false; svChFiltro = ''; svMarcaFiltro = ''; svComs = null; listaTodos = true; svUni = null; svUniFiltro = '';
   const slots = slotsDe(c);
   if (!slots.length) { toast('Este evento no tiene fechas cargadas'); return; }
@@ -3422,6 +3438,8 @@ async function marcar(postId, valor) {
     const c0 = convs.find(z => z.id === currentConvId), s0 = c0 && svSlotDeLista(c0), f0 = (s0 && s0.fecha) || listaDia || '';
     if (svDiaFuturo(c0, f0, !!(s0 && s0.nombre))) { toast('Todavía no es el ' + Number(f0.slice(8, 10)) + '/' + Number(f0.slice(5, 7)) + ': el presente se marca ese día'); return; }
   }
+  // Corporativo entra a mirar sin nombre; para marcar o sacar un presente dice quién es (21-dic) y sigue con la misma marca.
+  if (svNombreMarcar && svZona && svSinNombre(svZona) && !svTurnoDe(currentConvId)) { svPedirTurno(currentConvId, false, () => marcar(postId, valor)); return; }
   // 20-dic (Mercedes y Martina, después de que en Boca aparecieran presentes sin la marca: «que cuando sacan un presente
   // les aparezca un mensaje de aviso: ¿estás seguro que querés sacar este presente?»): sacarlo pregunta antes.
   if (actual === 'presente' && !confirm(nuevo === 'ausente' ? (x.nombre || 'Esta persona') + ' tiene el presente. ¿Pasarlo a ausente?' : '¿Sacarle el presente a ' + (x.nombre || 'esta persona') + '?')) return;
