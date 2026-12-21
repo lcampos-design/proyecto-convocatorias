@@ -322,6 +322,8 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}body>
 .pl-btn{min-height:40px;font:600 13px var(--inc-fuente);background:var(--tarjeta);border:0;color:var(--tinta);border-radius:999px;padding:0 14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pl-btn:active{transform:scale(.96)}
 .pl-p.on{background:#1F6E43;color:#CFF5DC}
+/* 21-dic: en un día que todavía no llegó el presente no se marca (donde la P manda el contrato): el botón va apagado y, si lo tocan, lo avisa. */
+.pl-futuro .pl-p:not(.on){opacity:.38}
 .pl-a.on{background:var(--grave);color:var(--grave-letra)}
 .pl-ch{position:relative;display:inline-flex;align-items:center;justify-content:center;width:46px;padding:0!important;color:#B8B8B8;--franja:var(--tarjeta)}.pl-ch svg{width:28px;height:28px;display:block}
 .pl-ch.on{background:#FFF1CC;color:#F07F13;--franja:#FFE45C;box-shadow:inset 0 0 0 2px #F07F13}
@@ -2711,6 +2713,17 @@ function svSlotsLista(c) {
 // Un turno de la grilla (con nombre): ahí van los asignados a ese turno; «Sin turno»: los que no tienen ninguno; si no,
 // todos los del evento.
 function svSlotDeLista(c) { return svSlotsLista(c).find(s => s.id === listaSlotId) || null; }
+// 21-dic (Thomas: «quiero que los contratos salgan cuando esté la P puesta, que siga una lógica: si el evento empieza
+// mañana, hoy no pueden salir»). Fuera del Arena, y en los turnos de la grilla en cualquier área, la P manda el contrato de
+// esa jornada, así que el presente de un día que todavía no llegó no se marca (sacar una marca se puede siempre). El día
+// es el del teléfono; en España, también el de allá. El servidor tampoco manda el contrato de un día que no llegó
+// (api/contrato-al-confirmar.js). grilla: el turno es de la grilla (con nombre).
+function svHoyDe(c) {
+  const hoy = svHoyISO();
+  if (svAreaDe(c && c.area) !== 'espana') return hoy;
+  try { const m = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); return m > hoy ? m : hoy; } catch (_) { return hoy; }
+}
+function svDiaFuturo(c, fecha, grilla) { return !!c && (!!grilla || svAreaDe(c.area) !== 'movistar_arena') && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha || '')) && fecha > svHoyDe(c); }
 // 10-dic (Thomas: «en presentismo tiene que estar sólo la que está confirmada, no coincide el número con el panel»): en
 // Externos la lista trae a los mismos que el panel cuenta como confirmados ese día (el cuadro «Por fecha»): en un turno de
 // la grilla, quien confirmó ese turno; en un puesto, quien está aprobado o confirmado. Quien ya tiene presente o ausente
@@ -3279,6 +3292,7 @@ function renderLista() {
   const q = SV_APP_EXT ? incSinTildes(bq.value.trim()).split(/\s+/).filter(Boolean) : [];
   const filas = base.filter(x => (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))) && (!svSoloTarde || !tardes || tardes.has(x)) && svChPasa(x) && svKitPasa(x) && svUniPasa(x) && svTmPasa(x) && (!svMarcaFiltro || (svMarcaFiltro === 'sin' ? !marca(x) : marca(x) === svMarcaFiltro)));
   const body = document.getElementById('listaBody');
+  body.classList.toggle('pl-futuro', svDiaFuturo(c, listaDia, todos || !!(sl && sl.nombre)));
   // 20-dic (Mercedes: «que en Presentismo de boletería se vean también los turnos asignados pendientes de envío y de
   // confirmación, diferenciados por color como en el admin; así Eve puede ver la cobertura real y distinguimos quién está
   // confirmado y quién todavía no»): en los servicios fijos, debajo de los confirmados, los que tienen el turno asignado y
@@ -3403,6 +3417,11 @@ async function marcar(postId, valor) {
   // Volver a tocar el mismo botón lo deja sin marcar: equivocarse tiene vuelta atrás.
   const actual = (x.presentes || {})[listaSlotId];
   const nuevo = actual === valor ? null : valor;
+  // El presente de un día que todavía no llegó no se marca (21-dic); sacarlo o pasarlo a ausente, sí.
+  if (nuevo === 'presente') {
+    const c0 = convs.find(z => z.id === currentConvId), s0 = c0 && svSlotDeLista(c0), f0 = (s0 && s0.fecha) || listaDia || '';
+    if (svDiaFuturo(c0, f0, !!(s0 && s0.nombre))) { toast('Todavía no es el ' + Number(f0.slice(8, 10)) + '/' + Number(f0.slice(5, 7)) + ': el presente se marca ese día'); return; }
+  }
   // 20-dic (Mercedes y Martina, después de que en Boca aparecieran presentes sin la marca: «que cuando sacan un presente
   // les aparezca un mensaje de aviso: ¿estás seguro que querés sacar este presente?»): sacarlo pregunta antes.
   if (actual === 'presente' && !confirm(nuevo === 'ausente' ? (x.nombre || 'Esta persona') + ' tiene el presente. ¿Pasarlo a ausente?' : '¿Sacarle el presente a ' + (x.nombre || 'esta persona') + '?')) return;
@@ -3427,7 +3446,7 @@ async function marcar(postId, valor) {
   }
 }
 function svFaltanCt() {
-  const c = convs.find(z => z.id === currentConvId), sl = c && svSlotDeLista(c); if (!sl || !svCtListo) return [];
+  const c = convs.find(z => z.id === currentConvId), sl = c && svSlotDeLista(c); if (!sl || !svCtListo || svDiaFuturo(c, sl.fecha, !!sl.nombre)) return [];
   return svEnLista(c).filter(x => (x.presentes || {})[listaSlotId] === 'presente' && !svListaCt[(sl.fecha || '') + '|' + svCtClave(x.nombre)]);
 }
 async function svReintentarCt(postId) {
@@ -3455,6 +3474,7 @@ async function svContratoTurno(postId, slotId, quien, sinGrilla, enTanda) {
     else if (!r.ok && !d.error) msj = 'no salió (el servidor contestó ' + r.status + '; avisale a RR. HH.)';
     else if (!r.ok && /Falta|No se pudo/.test(String(d.error || ''))) msj = 'no salió: ' + String(d.error).slice(0, 120) + ' (avisale a RR. HH.)';
     if (msj) {}
+    else if (d.antes_del_dia) msj = 'no sale todavía: ese día no llegó';
     else if (d.enviado) toast(d.periodo ? 'Le salió el contrato del período (por el total) a ' + quien : 'Le salió el contrato de ese día a ' + quien);
     else if (d.porGoogle) toast('Le sale el contrato ' + (d.periodo ? 'del período' : 'de ese día') + ' a ' + quien + ' (Hotmail/Outlook: en unos minutos)');
     else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien);

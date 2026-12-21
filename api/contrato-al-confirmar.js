@@ -143,6 +143,17 @@ export function jornadaSinGrilla(conv, turnoId, turno, puesto) {
   return Object.assign({}, base, { nombre: null, monto, jornada: true });
 }
 const hoyLarga = () => new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).toUpperCase();
+// 21-dic (Thomas: «quiero que los contratos salgan cuando esté la P puesta, que siga una lógica: si el evento empieza
+// mañana, hoy no pueden salir»): el día de hoy donde es el evento (Buenos Aires; los de España, el de allá), AAAA-MM-DD.
+// El presente de un día que todavía no llegó no arma ni manda el contrato (ver procesarTurno).
+const hoyEn = (zona, ahora) => new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora || new Date());
+export function hoyDelEvento(conv, ahora) {
+  const ba = hoyEn('America/Argentina/Buenos_Aires', ahora);
+  if (!/^espa/i.test(String((conv && conv.area) || '').trim())) return ba;
+  const es = hoyEn('Europe/Madrid', ahora);
+  return es > ba ? es : ba;
+}
+export function esDiaFuturo(conv, fecha, ahora) { return FECHA.test(String(fecha || '')) && String(fecha) > hoyDelEvento(conv, ahora); }
 
 const COLS_POST = 'id,conv_id,persona_id,puesto_id,nombre,cuit,presentes,asignaciones,dias';
 async function contratoTurno(req, res, cuerpo, servicio, resend) {
@@ -189,7 +200,8 @@ export const claveFila = nombre => String(nombre == null ? '' : nombre).toLowerC
 const fechasLista = v => String(v || '').split(',').map(f => f.trim()).filter(f => FECHA.test(f));
 // ¿Ese turno se paga por el total del período? Sin efectos. turno: el de la grilla tal como está (antes de completarle
 // el monto) o la jornada sin grilla; puesto: el de la fila o el de la persona ({ id, fechas, remuneracion }) o null;
-// pagoPuestos: config.pago_periodo.puestos. Devuelve null (por jornada) o { clave, dias, presente, monto }.
+// pagoPuestos: config.pago_periodo.puestos. Devuelve null (por jornada) o { clave, dias, presente, diasPresente, monto }
+// (diasPresente: los días que tienen la P).
 export function periodoDe(conv, post, turno, puesto, pagoPuestos) {
   if (!turno) return null;
   const turnos = Array.isArray(conv && conv.turnos) ? conv.turnos : [], pp = pagoPuestos || {};
@@ -202,7 +214,8 @@ export function periodoDe(conv, post, turno, puesto, pagoPuestos) {
     if (!porPeriodo) return null;
     const clave = claveFila(turno.nombre), fila = turnos.filter(t => t && t.nombre && claveFila(t.nombre) === clave && FECHA.test(String(t.fecha || '')));
     const dias = [...new Set(fila.map(t => t.fecha).concat(FECHA.test(String(turno.fecha || '')) ? [turno.fecha] : []))].sort();
-    return { clave: 'periodo:' + clave, dias, presente: fila.some(t => pres[t.id] === 'presente' && tieneAsig(t.id)), monto: propio ? turno.monto : puesto.remuneracion };
+    const conP = fila.filter(t => pres[t.id] === 'presente' && tieneAsig(t.id));
+    return { clave: 'periodo:' + clave, dias, presente: conP.length > 0, diasPresente: [...new Set(conP.map(t => t.fecha))].sort(), monto: propio ? turno.monto : puesto.remuneracion };
   }
   // Sin grilla (Externos): el puesto de la persona, con su monto; los días, los que se le eligieron a ella (8-dic,
   // postulaciones.dias, dias-por-persona.sql: «sólo algunos días»), si no los del puesto o, si no tiene, los del evento.
@@ -218,7 +231,7 @@ export function periodoDe(conv, post, turno, puesto, pagoPuestos) {
     return t ? (t.nombre ? '' : String(t.fecha || '')) : (FECHA.test(id) ? id : '');
   }).filter(f => f && delPuesto.includes(f));
   const dias = [...new Set(elegidos.length ? elegidos.concat(conPresente) : delPuesto)].sort();
-  return { clave: 'periodo:' + puesto.id, dias, presente: conPresente.length > 0, monto: puesto.remuneracion };
+  return { clave: 'periodo:' + puesto.id, dias, presente: conPresente.length > 0, diasPresente: [...new Set(conPresente)].sort(), monto: puesto.remuneracion };
 }
 
 // Los montos de un servicio fijo por horas (11-dic, Thomas, por el Teatro Colón: «necesito 2, 6 hs. y 8 hs.; de lunes a
@@ -278,7 +291,13 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
     if (mf) turno = Object.assign({}, turno, { monto: mf });
     else if (!propio) turno = Object.assign({}, turno, { monto: (pDelMonto && pDelMonto.remuneracion) || (conv && conv.remuneracion) || '' });
   }
-  if (periodo) return procesarPeriodo(servicio, resend, post, conv, turno, periodo, marco);
+  if (periodo) {
+    // El del total sale con la primera P de un día que ya llegó (21-dic): si las únicas P son de días que todavía no
+    // llegaron, no se arma ni se manda (ver más abajo).
+    const conP = periodo.diasPresente || [];
+    if (periodo.presente && conP.length && conP.every(f => esDiaFuturo(conv, f))) periodo.aunNo = conP[0];
+    return procesarPeriodo(servicio, resend, post, conv, turno, periodo, marco);
+  }
   // Lo que manda es lo que dice la base (se guarda antes de llamar): presente y, en la grilla, asignada a ese turno.
   const presente = ((post.presentes || {})[turnoId] === 'presente') && (turno.jornada || Object.prototype.hasOwnProperty.call(post.asignaciones || {}, turnoId));
   const plan = planTurno(presente, rc.data || []), ahora = new Date().toISOString();
@@ -293,6 +312,10 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
     return R({ ok: true, anulados: plan.anular.length, firmado: plan.firmado });
   }
   if (plan.ya) return R({ ok: true, ya: true });
+  // El presente de un día que todavía no llegó (21-dic): no arma ni manda nada. La app y el panel ya no dejan marcarlo;
+  // esto es por si llega igual (una página que quedó abierta de antes). Lo que ya había salido queda como está, y sacar
+  // la marca sigue anulando el que no firmó (más arriba).
+  if (esDiaFuturo(conv, turno.fecha)) return R({ ok: true, antes_del_dia: true, fecha: turno.fecha });
   // Una jornada (sin turno de la grilla) lleva un solo contrato por día: si ya tiene el de ese día por otro turno sin
   // nombre (o por la fecha), no sale otro (4-dic).
   if (turno.jornada && !plan.mandar) {
@@ -335,6 +358,8 @@ async function procesarPeriodo(servicio, resend, post, conv, turno, per, marco) 
     return R({ ok: true, periodo: true, anulados: plan.anular.length, firmado: plan.firmado });
   }
   if (plan.ya) return R({ ok: true, ya: true, periodo: true });
+  // Las únicas P del período son de días que todavía no llegaron (21-dic): no se arma ni se manda hasta que llegue alguno.
+  if (per.aunNo) return R({ ok: true, antes_del_dia: true, periodo: true, fecha: per.aunNo });
   if (!FECHA.test(String(desde || '')) || !FECHA.test(String(hasta || ''))) return R({ ok: false, error: 'sin_dias' });
   const ya = await yaTieneOtro(servicio, post, per.dias);
   if (ya) return R({ ok: true, ya, periodo: true });

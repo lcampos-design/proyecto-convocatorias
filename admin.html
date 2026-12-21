@@ -15936,6 +15936,7 @@ function renderLista() {
      <span class="lr-p">Presentes <strong>${pres}</strong></span>
      <span class="lr-a">Faltaron <strong>${aus}</strong></span>
      <span class="lr-s">Sin marcar <strong>${sin}</strong></span>` +
+    (presDiaFuturo(c, listaFecha, grilla) ? '<span class="lr-n">Este día todavía no llegó: el presente se marca ese día</span>' : '') +
     (sinTurno ? `<span class="lr-n">${sinTurno} sin turno asignado (se asigna en Turnos)</span>` : '') +
     (sinAprobar ? `<span class="lr-n">${sinAprobar} todavía sin aprobar, pero convocado${sinAprobar !== 1 ? 's' : ''}</span>` : '');
 
@@ -16035,8 +16036,28 @@ async function presentesAlDia(lista) {
   } catch (_) { return false; }
 }
 function presNombre(x) { return String((x && x.nombre) || 'esta persona').trim(); }
+// 21-dic (Thomas: «quiero que los contratos salgan cuando esté la P puesta, que siga una lógica: si el evento empieza
+// mañana, hoy no pueden salir»). Fuera del Arena, y en los turnos de la grilla en cualquier área, la P manda el contrato de
+// esa jornada, así que el presente de un día que todavía no llegó no se marca (sacar una marca se puede siempre). El día
+// es el de esta compu; en España, también el de allá. Los shows del Arena marcan en su planilla, que tiene su propio
+// freno. El servidor tampoco manda el contrato de un día que no llegó (api/contrato-al-confirmar.js).
+function presHoyDe(c) {
+  const hoy = hoyLocalISO();
+  if (areaDeShow(c && c.area) !== 'espana') return hoy;
+  try { const m = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); return m > hoy ? m : hoy; } catch (_) { return hoy; }
+}
+function presDiaFuturo(c, fecha, grilla) { return !!c && (!!grilla || areaDeShow(c.area) !== 'movistar_arena') && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha || '')) && fecha > presHoyDe(c); }
+// ¿Ese turno es de la grilla (con nombre)?
+function presEsGrilla(c, slotId) { const t = c ? tgSlot(c, String(slotId || '')) : null; return !!(t && t.nombre); }
+// El día de un turno: el suyo o, si el turno es la jornada del día, esa fecha.
+function presFechaDe(c, slotId) { const s = String(slotId || ''); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const t = c ? slotsDe(c).find(z => String(z.id) === s) : null; return (t && t.fecha) || ''; }
+function presAvisoFuturo(fecha) { toast('Todavía no es el ' + fmtFechaCorta(fecha) + ': el presente se marca ese día'); }
 // Guarda las marcas de varias filas (persona + turno) y, en los turnos de la grilla, manda o anula el contrato de la jornada.
 async function listaGuardarMarcas(entradas, valor) {
+  if (valor === 'presente') {
+    const futura = entradas.find(en => { if (!en.t) return false; const c0 = convs.find(z => z.id === en.x.convId); return presDiaFuturo(c0, en.t.fecha || presFechaDe(c0, en.t.id), presEsGrilla(c0, en.t.id)); });
+    if (futura) { presAvisoFuturo(futura.t.fecha || presFechaDe(convs.find(z => z.id === futura.x.convId), futura.t.id)); return false; }
+  }
   await presentesAlDia(entradas.map(en => en.x));
   if (valor !== 'presente') {
     const conP = entradas.filter(en => presentesDe(en.x)[en.t.id] === 'presente');
@@ -16066,6 +16087,10 @@ async function setPresente(postId, slotId, valor, mostrada) {
   const post = posts.filter(x => x.id === postId)[0];
   if (!post || !slotId) return;
   if (mostrada === undefined) mostrada = presentesDe(post)[slotId] || '';
+  if (valor === 'presente' && mostrada !== 'presente') {
+    const c0 = convs.find(z => z.id === post.convId), f0 = presFechaDe(c0, slotId);
+    if (presDiaFuturo(c0, f0, presEsGrilla(c0, slotId))) { presAvisoFuturo(f0); return; }
+  }
   await presentesAlDia([post]);
   const pr = Object.assign({}, presentesDe(post)), antes = pr[slotId] || '', sacar = mostrada === valor;
   // Ya está como se lo quiere dejar (lo marcó otro mientras tanto): no se toca nada, sólo se redibuja.
@@ -16087,6 +16112,8 @@ async function listaTodosPresentes() {
   const sinMarcar = listaFilasPuesto().filter(en => en.t && !presentesDe(en.x)[en.t.id]);
   if (!sinMarcar.length) { toast('En este día ya están todos marcados'); return; }
   const c = convs.find(x => x.id === currentConvId);
+  // Un día que todavía no llegó (21-dic): se avisa antes de preguntar.
+  { const fut = sinMarcar.find(en => presDiaFuturo(c, en.t.fecha || presFechaDe(c, en.t.id), presEsGrilla(c, en.t.id))); if (fut) { presAvisoFuturo(fut.t.fecha || presFechaDe(c, fut.t.id)); return; } }
   const donde = listaPuestoId ? ' de ' + (listaPuestoId === '_sin' ? 'sin puesto' : (((c?.puestos || []).find(p => p.id === listaPuestoId) || {}).nombre || '')) : '';
   if (!confirm(`¿Marcar presentes a ${sinMarcar.length}${donde} que todavía no tienen marca en este día?`)) return;
   if (await listaGuardarMarcas(sinMarcar, 'presente')) toast(sinMarcar.length + ' marcados presentes');
@@ -17598,6 +17625,10 @@ async function tgEmpresa(v) { await cambiarEmpresaContrato(tgConvId, v); renderT
 async function tgPresente(postId, slotId, valor) {
   const x = posts.find(p => p.id === postId); if (!x) return;
   tgCerrarPop();
+  if (valor === 'presente') {
+    const c0 = convs.find(z => z.id === x.convId), t0 = c0 && tgSlot(c0, slotId), f0 = (t0 && t0.fecha) || presFechaDe(c0, slotId);
+    if (presDiaFuturo(c0, f0, !!(t0 && t0.nombre))) { presAvisoFuturo(f0); return; }
+  }
   await presentesAlDia([x]);
   const pr = Object.assign({}, presentesDe(x)), antes = pr[slotId] || '';
   if (valor) pr[slotId] = valor; else delete pr[slotId];
@@ -17623,7 +17654,7 @@ async function tgContrato(x, slotId, callado) {
     d = await r.json().catch(() => ({})); if (!r.ok && !d.error) d.error = 'El servidor contestó ' + r.status;
   } catch (err) { d = { error: err.message }; }
   const k = x.id + '|' + slotId, quien = tgNombreCorto(x);
-  const msj = d.error === 'sin_monto' ? (grilla ? 'Sin monto: cargalo tocando el nombre del turno' : 'Sin monto: cargá la Remuneración por jornada del puesto') : d.ya === 'planilla' ? '' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)'
+  const msj = d.antes_del_dia ? 'Ese día todavía no llegó: el contrato no sale hasta entonces' : d.error === 'sin_monto' ? (grilla ? 'Sin monto: cargalo tocando el nombre del turno' : 'Sin monto: cargá la Remuneración por jornada del puesto') : d.ya === 'planilla' ? '' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)'
     : d.error === 'sin_tercera' ? 'El modelo de contrato no tiene la cláusula «Tercera:» para cambiarla por la del total' : d.error === 'sin_dias' ? 'El período no tiene días: cargalos en el puesto o en la fila' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? (d.periodo ? 'Ya había firmado el del período' : 'Ya lo había firmado') : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
   if (msj) tgErrores[k] = msj; else delete tgErrores[k];
   await tgRefrescarContratos(x.id);
@@ -18581,6 +18612,8 @@ async function doImportAsistencia() {
   const sel = document.getElementById('asistenciaSlot');
   const slotId = sel && sel.value;
   if (!slotId) { toast('Elegí de qué día es la planilla'); return; }
+  { const f0 = slotId.startsWith('dia:') ? slotId.slice(4) : presFechaDe(c, slotId);
+    if (presDiaFuturo(c, f0, slotId.startsWith('dia:') ? twaTurnosDelDia(c, f0).some(t => t.nombre) : presEsGrilla(c, slotId)) && rows.some(r => r.asistio)) { presAvisoFuturo(f0); return; } }
   // Un día: cada persona entra en el turno al que está asignada ese día (o en el único del día).
   const porDia = slotId.startsWith('dia:') ? slotId.slice(4) : null, turnosDia = porDia ? twaTurnosDelDia(c, porDia) : [];
   const myPosts = posts.filter(x => x.convId === currentConvId);
