@@ -1632,6 +1632,7 @@ body.pl-modo{overflow:hidden}
 .pp-nota{font-size:12px;color:var(--r-muted);margin-left:4px}
 .pp-sub{font-size:13.5px;font-weight:600;margin:0 0 10px}
 .pp-falta{display:flex;align-items:flex-start;gap:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.5;margin-bottom:14px}
+.pp-fuera{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:8px 12px;font-size:12.5px;line-height:1.5;margin-top:10px}
 .lbl-auto{font-weight:500;text-transform:none;letter-spacing:0;color:#9ca3af;font-size:10.5px;margin-left:5px}
 
 
@@ -5203,6 +5204,15 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     </div>
     <div id="ppVBody"></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mPpVista')">Cerrar</button></div>
+  </div>
+</div>
+
+<!-- Contratos por presente (Arena): los contratos sin firmar de quienes ya no están en la planilla (21-dic) -->
+<div class="modal-bg" id="mPpFuera" style="display:none" onclick="bgClose('mPpFuera',event)">
+  <div class="modal" style="max-width:640px">
+    <div class="modal-title"><span id="ppFueraTit">Ya no están en la planilla</span><button class="mclose" onclick="closeM('mPpFuera')">✕</button></div>
+    <div id="ppFueraBody"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mPpFuera')">Cancelar</button><button class="btn btn-danger" id="ppFueraBtn" onclick="ppAnularFuera()">Anular</button></div>
   </div>
 </div>
 
@@ -22868,7 +22878,7 @@ async function renderPorPresente(recargar) {
     ppFilas = rf.data || [];
     // Los contratos de esas filas, por id (sólo los que hacen falta, de a 300).
     const idsC = [...new Set(ppFilas.map(f => f.contrato_id).filter(Boolean))], tandasC = [];
-    for (let i = 0; i < idsC.length; i += 300) tandasC.push(sb.from('contratos').select('id,estado,fecha_show').in('id', idsC.slice(i, i + 300)));
+    for (let i = 0; i < idsC.length; i += 300) tandasC.push(sb.from('contratos').select('id,estado,fecha_show,doc_nucleo').in('id', idsC.slice(i, i + 300)));
     ppContratos = {}; (await Promise.all(tandasC)).forEach(r => (r.data || []).forEach(c => { ppContratos[c.id] = c; }));
     ppCfg = (rk.data && rk.data.value && typeof rk.data.value === 'object') ? rk.data.value : { venue: 'Movistar Arena', porDefecto: 'Orientador', sectores: {}, roles: {}, meses: {} };
     if (!ppCfg.meses) ppCfg.meses = {};
@@ -22929,9 +22939,11 @@ async function renderPorPresente(recargar) {
   const grupos = [...new Set(ppDe.map(grupoDe))];
   const porFecha = grupos.map(g => {
     const fe = g.split('|')[0];
-    const filas = ppDe.filter(f => grupoDe(f) === g), c = filas.map(f => f.contrato_id && ppContratos[f.contrato_id]).filter(Boolean);
+    // Cada contrato una sola vez: la fila vieja de un CUIL corregido («Ya no está en la planilla») apunta al mismo contrato que la nueva.
+    const filas = ppDe.filter(f => grupoDe(f) === g), c = [...new Set(filas.map(f => f.contrato_id).filter(Boolean))].map(id => ppContratos[id]).filter(Boolean);
     const firmados = c.filter(x => x.estado === 'firmado').length, anulados = c.filter(x => x.estado === 'anulado').length, salieron = c.filter(x => x.estado !== 'anulado').length;
     const problemas = filas.filter(f => PP_PROBLEMAS.includes(f.resultado)), abierta = ppAbiertas.has(g);
+    const fuera = !ppExt && esAdmin() ? ppFueraDe(filas, ppContratos) : [];
     const fila = f => { const ct = f.contrato_id && ppContratos[f.contrato_id]; return `<tr><td>${e([f.apellido, f.nombre].filter(Boolean).join(', ') || f.cuil)}</td><td>${e(f.sector || '')}</td><td style="font-family:monospace;font-size:12px">${e(f.cuil)}</td><td>${e(f.marca || '—')}</td><td>${ct ? estadoBadge(ct.estado) : ppBadge(f.resultado)}</td><td style="font-size:12px;color:var(--r-muted)">${e(f.detalle || '')}</td></tr>`; };
     const lista = abierta ? filas : problemas;
     const show = filas.find(f => f.show) || {}, arch = filas.find(f => f.archivo_id) || {};
@@ -22939,7 +22951,8 @@ async function renderPorPresente(recargar) {
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><strong>${e(fmtFecha(fe))}${show.show ? ' · ' + e(show.show) : ''}</strong>
         <span style="font-size:12.5px;color:var(--r-muted)">${salieron} contrato${salieron === 1 ? '' : 's'} · ${firmados} firmado${firmados === 1 ? '' : 's'} · ${anulados} anulado${anulados === 1 ? '' : 's'}${problemas.length ? ' · <b style="color:#991b1b">' + problemas.length + ' para corregir</b>' : ''}</span>
         <span style="margin-left:auto;display:flex;gap:6px">${arch.archivo_id ? `<a class="btn btn-sec btn-xs" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(arch.archivo_id)}/edit">Abrir la planilla</a>` : ''}<button class="btn btn-sec btn-xs" onclick="ppVer(${e(JSON.stringify(g))})">${abierta ? 'Ver sólo lo que hay que corregir' : 'Ver todos (' + filas.length + ')'}</button></span></div>
-      ${lista.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Sector</th><th>CUIL</th><th>Marca</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map(fila).join('')}</tbody></table></div>` : '<div style="font-size:12.5px;color:#166534;margin-top:8px">Todo en orden.</div>'}
+      ${fuera.length ? `<div class="pp-fuera"><span>${fuera.length === 1 ? 'Hay 1 contrato sin firmar de una persona que ya no está en la planilla.' : 'Hay ' + fuera.length + ' contratos sin firmar de personas que ya no están en la planilla.'}</span><button class="btn btn-sec btn-xs" onclick="ppAbrirFuera(${e(JSON.stringify(fe))})">Ver y anular</button></div>` : ''}
+      ${lista.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Sector</th><th>CUIL</th><th>Marca</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map(fila).join('')}</tbody></table></div>` : fuera.length ? '' : '<div style="font-size:12.5px;color:#166534;margin-top:8px">Todo en orden.</div>'}
     </div>`;
   }).join('');
   cont.innerHTML = ppExt
@@ -22991,6 +23004,56 @@ function ppVistaRender() {
     + '<div style="font-size:11.5px;color:#9ca3af;margin-top:4px">El nombre y el CUIL son de ejemplo: van los de cada persona. La fecha de firma es el día en que se marca la P.</div>';
 }
 function ppVer(fe) { if (ppAbiertas.has(fe)) ppAbiertas.delete(fe); else ppAbiertas.add(fe); renderPorPresente(); }
+// 21-dic (Thomas, después de lo del 20-dic: hizo falta un SQL para anular los contratos de 55 personas que ya no estaban
+// en la planilla): los contratos sin firmar de una fecha del Arena cuya fila ya no está en la planilla. Al sacar la fila
+// el contrato queda vivo (1-dic: una corrección de CUIL no tiene que anular nada); acá se ven y se anulan a mano, nunca
+// solos. No cuenta quien sigue en la planilla con otro CUIL: el mismo contrato o el mismo documento en una fila que sí está.
+const PP_SIN_FIRMAR = ['pendiente', 'enviado', 'visto'];
+function ppFueraDe(filas, contratos) {
+  const sinCeros = v => String(v || '').replace(/^0+/, '');
+  const vivas = filas.filter(f => f.resultado !== 'fila_borrada');
+  const idsVivos = new Set(vivas.map(f => f.contrato_id).filter(Boolean));
+  const docsVivos = new Set(vivas.map(f => sinCeros(docNucleo(f.cuil))).filter(Boolean));
+  const vistos = new Set();
+  return filas.filter(f => {
+    const ct = f.resultado === 'fila_borrada' && f.contrato_id ? contratos[f.contrato_id] : null;
+    if (!ct || !PP_SIN_FIRMAR.includes(ct.estado) || idsVivos.has(f.contrato_id) || vistos.has(f.contrato_id)) return false;
+    if (docsVivos.has(sinCeros(docNucleo(f.cuil))) || docsVivos.has(sinCeros(ct.doc_nucleo))) return false;
+    vistos.add(f.contrato_id); return true;
+  });
+}
+function ppAbrirFuera(fecha) {
+  const filas = (ppFilas || []).filter(f => (f.area || 'arena') === 'arena' && f.fecha === fecha), l = ppFueraDe(filas, ppContratos);
+  const show = filas.find(f => f.show) || {};
+  document.getElementById('ppFueraTit').textContent = 'Ya no están en la planilla · ' + fmtFecha(fecha) + (show.show ? ' · ' + show.show : '');
+  document.getElementById('ppFueraBody').innerHTML = l.length
+    ? `<div style="font-size:13px;color:#374151;line-height:1.6;margin-bottom:10px">Tienen el contrato de esta fecha sin firmar y ya no figuran en la planilla. Al anularlo, el link para firmar deja de andar. Si después vuelven a la planilla y les ponen la P, les sale uno nuevo.</div>
+      <div class="tbl-wrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th style="width:28px"><input type="checkbox" checked onchange="ppFueraTodos(this.checked)" title="Marcar o desmarcar a todos"></th><th>Persona</th><th>Sector</th><th>Contrato</th></tr></thead><tbody>${l.map(f => `<tr><td><input type="checkbox" class="pp-fuera-chk" value="${e(f.contrato_id)}" checked onchange="ppFueraCuenta()"></td><td>${e([f.apellido, f.nombre].filter(Boolean).join(', ') || f.cuil)}</td><td>${e(f.sector || '')}</td><td>${estadoBadge(ppContratos[f.contrato_id].estado)}</td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty">No queda ninguno.</div>';
+  ppFueraCuenta(); showM('mPpFuera');
+}
+function ppFueraTodos(si) { document.querySelectorAll('#ppFueraBody .pp-fuera-chk').forEach(x => { x.checked = si; }); ppFueraCuenta(); }
+function ppFueraCuenta() {
+  const n = document.querySelectorAll('#ppFueraBody .pp-fuera-chk:checked').length, b = document.getElementById('ppFueraBtn');
+  b.disabled = !n; b.textContent = n === 1 ? 'Anular 1 contrato' : 'Anular ' + n + ' contratos';
+}
+async function ppAnularFuera() {
+  const ids = [...document.querySelectorAll('#ppFueraBody .pp-fuera-chk:checked')].map(x => x.value), b = document.getElementById('ppFueraBtn');
+  if (!ids.length || b.disabled) return;
+  b.disabled = true; b.textContent = 'Anulando…';
+  const ahora = new Date().toISOString(), motivo = 'Ya no está en la planilla', hechos = [];
+  // Igual que cuando lo anula la planilla (api/presentes-planilla.js): el link vence en el momento. Sólo los que siguen sin
+  // firmar: si alguno firmó mientras tanto, queda como está. De a 100, por el largo del pedido.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await sb.from('contratos').update({ estado: 'anulado', vence_el: ahora, anulado_at: ahora, anulado_motivo: motivo }).in('id', ids.slice(i, i + 100)).in('estado', PP_SIN_FIRMAR).select('id');
+    if (error) { toast('No se pudieron anular: ' + (error.message || '')); if (!hechos.length) { ppFueraCuenta(); return; } break; }
+    (data || []).forEach(x => hechos.push(x.id));
+  }
+  if (hechos.length) await sb.from('contrato_eventos').insert(hechos.map(id => ({ contrato_id: id, tipo: 'anulado', meta: { origen: 'panel', motivo, usuario: currentUserName || '' } })));
+  closeM('mPpFuera');
+  toast(hechos.length === ids.length ? (hechos.length === 1 ? 'Se anuló 1 contrato' : 'Se anularon ' + hechos.length + ' contratos') : 'Se anularon ' + hechos.length + ' de ' + ids.length + ': el resto ya estaba firmado o anulado');
+  renderPorPresente(true);
+}
 async function ppGuardarMontos(nPuestos, nBloques, nRoles) {
   const val = id => (document.getElementById(id) || {}).value || '';
   const puestos = {};
@@ -23089,7 +23152,7 @@ async function verContratoTrace(id) {
   document.getElementById('ctTraceNombre').textContent = row.nombre || '';
   const timeline = (eventos || []).map(ev => `<div style="padding:8px 0;border-bottom:1px solid #f3f4f6">
     <div style="display:flex;gap:10px">
-      <div style="flex:1;font-size:13px;color:#374151">${CT_EVENTO[ev.tipo] || ev.tipo}${ev.meta && ev.meta.titulo ? ': ' + e(ev.meta.titulo) : ''}${ev.tipo === 'mail_cambiado' && ev.meta && ev.meta.nuevo ? ': ' + e(ev.meta.nuevo) : ''}${ev.meta && ev.meta.via === 'google' && ev.tipo !== 'google_omitido' ? ' (por Google)' : ''}${ev.meta && ev.meta.por && ['creado', 'enviado', 'anulado', 'por_google'].includes(ev.tipo) ? ' · ' + (ev.tipo === 'anulado' ? 'le sacó el presente' : 'presente marcado por') + ' ' + e(ev.meta.por) + (ev.meta.desde === 'app' ? ' (desde la app)' : '') : ''}</div>
+      <div style="flex:1;font-size:13px;color:#374151">${CT_EVENTO[ev.tipo] || ev.tipo}${ev.meta && ev.meta.titulo ? ': ' + e(ev.meta.titulo) : ''}${ev.tipo === 'mail_cambiado' && ev.meta && ev.meta.nuevo ? ': ' + e(ev.meta.nuevo) : ''}${ev.meta && ev.meta.via === 'google' && ev.tipo !== 'google_omitido' ? ' (por Google)' : ''}${ev.meta && ev.meta.por && ['creado', 'enviado', 'anulado', 'por_google'].includes(ev.tipo) ? ' · ' + (ev.tipo === 'anulado' ? 'le sacó el presente' : 'presente marcado por') + ' ' + e(ev.meta.por) + (ev.meta.desde === 'app' ? ' (desde la app)' : '') : ''}${ev.tipo === 'anulado' && ev.meta && ev.meta.origen === 'panel' ? ' · ' + e(ev.meta.motivo || 'Desde el panel') + (ev.meta.usuario ? ' · lo anuló ' + e(ev.meta.usuario) : '') : ''}</div>
       <div style="font-size:12px;color:#9ca3af;white-space:nowrap">${ev.fecha ? new Date(ev.fecha).toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div>
     </div>
     ${ev.ip || ev.user_agent ? `<div style="font-size:11px;color:#9ca3af;margin-top:2px;word-break:break-all">${ev.ip ? 'IP: ' + e(ev.ip) : ''}${ev.ip && ev.user_agent ? ' · ' : ''}${ev.user_agent ? e(String(ev.user_agent).slice(0, 90)) : ''}</div>` : ''}
