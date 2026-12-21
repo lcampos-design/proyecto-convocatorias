@@ -105,6 +105,13 @@ export function fechaLarga(iso) {
 }
 // Hoy en Buenos Aires, AAAA-MM-DD.
 export function hoyAR(ahora) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora || new Date()); }
+// La «P» que ya estaba puesta antes del día del show (20-dic): la planilla de cada show se arma copiando la del anterior,
+// que trae las «P» de todos, y alguna puede quedar sin borrar. Queda anotada con este resultado y no manda el contrato
+// hasta que la borren y la vuelvan a poner (ver anotarAntesDelShow y el recorrido de las filas).
+export const ANTES_DEL_SHOW = 'antes_del_show';
+export const DETALLE_ANTES = 'La «P» ya estaba puesta antes del día del show (la planilla se copió de otra): borrala y, si vino, volvé a ponerla unos minutos después';
+// La planilla que arma Google al duplicar otra («Copia de SUPERVISORES 19/12 …») y que todavía no renombraron.
+export function esCopia(nombre) { return /^\s*(copia\s+de|copy\s+of)\s/i.test(String(nombre || '')); }
 function hoyLarga() { return new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).toUpperCase(); }
 // "23 de noviembre" (para el mail).
 function fechaMail(iso) { const [a, m, d] = String(iso).split('-').map(Number); return new Date(Date.UTC(a, m - 1, d, 12)).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); }
@@ -512,17 +519,28 @@ export default async function handler(req, res) {
   // 20-dic-2026 (Arena, show del 21/12): la planilla del show de mañana se arma copiando la del show anterior, que trae
   // las «P» de todos. Apenas le cambiaron la fecha, y antes de que borraran las «P», la vuelta de cada 5 minutos la leyó:
   // salieron contratos con la fecha de mañana, también a gente que no estaba convocada. El presente de un show que
-  // todavía no fue no vale: hasta ese día (hora de Buenos Aires) una «P» no arma ni manda nada, y tampoco se guarda ni
-  // se anula nada. Si la planilla trae alguna «P» se contesta con «problemas», para que el script vuelva a mandarla en
-  // cada vuelta y salgan solas el día del show. «Revisar» (simular) sigue andando antes del show: para eso está.
-  if (!ext && !cuerpo.simular && fecha > hoyAR()) {
+  // todavía no fue no vale: hasta ese día (hora de Buenos Aires) una «P» no arma ni manda nada, y no se anula nada.
+  // Tampoco vale el día del show si sigue puesta (a la medianoche habría salido sola): queda anotada y ese día no manda
+  // nada hasta que la borren y la vuelvan a poner. Si no se pudo anotar, se contesta con «problemas» para que el script
+  // mande la planilla de nuevo en la próxima vuelta. «Revisar» (simular) sigue andando antes del show: para eso está.
+  const hoyBA = hoyAR(), nombreArchivo = String((cuerpo.archivo && cuerpo.archivo.nombre) || '');
+  if (!ext && !cuerpo.simular && fecha > hoyBA) {
     const conP = filas.filter(f => f.marca === 'P').length;
-    return res.status(200).json({ ok: true, fecha, show, filas: filas.length, enviados: 0, anulados: 0, pendientes: 0, problemas: conP, porGoogle: 0, borradas: 0,
-      antes_del_show: true, detalle: conP ? 'El show todavía no fue: ' + conP + ' «P» sin mandar (los contratos salen el día del show)' : 'El show todavía no fue' });
+    let anotado = false;
+    try { anotado = await anotarAntesDelShow(servicio, { fecha, show, archivo, area, filas }); } catch (_) {}
+    return res.status(200).json({ ok: true, fecha, show, filas: filas.length, enviados: 0, anulados: 0, pendientes: 0, problemas: anotado ? 0 : (conP || 1), porGoogle: 0, borradas: 0,
+      antes_del_show: true, con_p: conP, detalle: conP ? 'El show todavía no fue: ' + conP + ' «P» que no valen (hay que borrarlas y marcarlas de nuevo el día del show)' : 'El show todavía no fue' });
   }
+  // La «Copia de …» (20-dic): Google le pone ese nombre a la planilla nueva cuando la arman copiando otra, y hasta que la
+  // renombran lleva la fecha de la original. Si en ese rato le borran las «P» o filas, anularía los contratos sin firmar
+  // de aquel show (y la original los volvería a mandar). De un show que ya fue no se toca nada; de la fecha de hoy,
+  // tampoco si ya la escribió otra planilla (más abajo, con lo que hay de esa fecha).
+  const copia = !ext && !cuerpo.simular && esCopia(nombreArchivo);
+  const sinTocar = detalle => res.status(200).json({ ok: true, fecha, show, filas: filas.length, enviados: 0, anulados: 0, pendientes: 0, problemas: 0, porGoogle: 0, borradas: 0, copia: true, detalle });
+  if (copia && fecha < hoyBA) return sinTocar('Es una copia de la planilla de un show que ya fue: no se toca nada');
 
   // Lo que ya hay de esa fecha: los contratos de la planilla (los no anulados) y lo último que dijo.
-  const colsPres = 'cuil,marca,resultado,persona_id,contrato_id';
+  const colsPres = 'cuil,marca,resultado,persona_id,contrato_id,archivo_id';
   const [rc, rp0, rcfg, rconv] = await Promise.all([
     sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,estado,token,email,nombre&fecha_show=eq.${fecha}&origen=eq.${origen}&estado=neq.anulado`),
     sbJson(servicio, `planilla_presentes?select=${colsPres}&fecha=eq.${fecha}&area=eq.${area}`),
@@ -536,6 +554,7 @@ export default async function handler(req, res) {
   if (!rc.ok || !rp.ok) return res.status(500).json({ error: ext ? 'Falta correr contratos-presentes-externos.sql en Supabase' : 'Falta correr contratos-presentes.sql en Supabase', detalle: (rc.data && rc.data.message) || (rp.data && rp.data.message) || '' });
   const contratos = new Map((rc.data || []).map(c => [c.doc_nucleo, c]));
   const antes = new Map((rp.data || []).map(x => [x.cuil, x]));
+  if (copia && archivo && [...antes.values()].some(x => x.archivo_id && x.archivo_id !== archivo)) return sinTocar('Es una copia de la planilla de esta fecha: vale la original');
   const cfgs = Object.fromEntries((rcfg.data || []).map(x => [x.key, x.value]));
   const cfg = cfgs.contratos_presentes || {};
   const conv = ext ? elegirEvento(rconv.ok ? rconv.data : [], [show].concat(Array.isArray(cuerpo.nombres) ? cuerpo.nombres.slice(0, 3).map(String) : []))
@@ -609,11 +628,15 @@ export default async function handler(req, res) {
 
   // Revisar (desde el script, antes del show): qué pasaría si todos tuvieran "P", sin mandar ni guardar nada.
   if (cuerpo.simular) {
-    const porResultado = {}, problemas = [];
+    const porResultado = {}, problemas = [], futura = !ext && fecha > hoyBA;
     for (const f of filas) {
-      const d = decidir(Object.assign({}, f, { marca: 'P' }), ctx), k = d.resultado === 'mandar' ? 'saldria' : d.resultado;
+      const d = decidir(Object.assign({}, f, { marca: 'P' }), ctx);
+      // La «P» que ya está puesta antes del día del show (o que quedó anotada): no va a mandar nada hasta que la borren y la pongan de nuevo.
+      const retenida = !ext && f.marca === 'P' && !d.contrato && (futura || (antes.get(f.cuil) || {}).resultado === ANTES_DEL_SHOW);
+      const k = retenida ? ANTES_DEL_SHOW : d.resultado === 'mandar' ? 'saldria' : d.resultado;
       porResultado[k] = (porResultado[k] || 0) + 1;
-      if (k !== 'saldria' && k !== 'ya_tenia' && k !== 'firmado') problemas.push({ sector: f.sector, apellido: f.apellido, nombre: f.nombre, resultado: k, detalle: d.detalle || '' });
+      if (k !== 'saldria' && k !== 'ya_tenia' && k !== 'firmado') problemas.push({ sector: f.sector, apellido: f.apellido, nombre: f.nombre, resultado: k, detalle: retenida ? DETALLE_ANTES : d.detalle || '' });
+      if (retenida) continue;
       if (d.resultado === 'mandar' && d.tarifa) porResultado['puesto: ' + d.tarifa.puesto] = (porResultado['puesto: ' + d.tarifa.puesto] || 0) + 1;
       if (d.resultado === 'mandar' && d.persona && d.persona.mailDe === 'disponibilidad') porResultado['con el mail de la disponibilidad'] = (porResultado['con el mail de la disponibilidad'] || 0) + 1;
       if (d.resultado === 'mandar' && d.persona && d.persona.mailDe === 'corregido') porResultado['con el mail corregido a mano'] = (porResultado['con el mail corregido a mano'] || 0) + 1;
@@ -625,6 +648,13 @@ export default async function handler(req, res) {
   for (const fila of filas) {
     const dec = decidir(fila, ctx);
     if (!dec) { if (antes.has(fila.cuil)) registro.push({ fila, resultado: 'ausente', detalle: 'Sin marca', persona: personas.get(fila.cuil) }); continue; }
+    // La «P» que quedó anotada antes del día del show y sigue puesta: no arma ni manda el contrato. Se suelta sola cuando la
+    // planilla llega sin esa «P» (queda «Sin marca») y la vuelven a poner. En el registro va sin marca: todavía no cuenta
+    // como presente (los informes y el historial cuentan las «P» de ahí).
+    if (!ext && fila.marca === 'P' && !dec.contrato && (antes.get(fila.cuil) || {}).resultado === ANTES_DEL_SHOW) {
+      registro.push({ fila: Object.assign({}, fila, { marca: '' }), resultado: ANTES_DEL_SHOW, detalle: DETALLE_ANTES, persona: personas.get(fila.cuil), contratoId: null });
+      cuenta.problemas++; continue;
+    }
     let resultado = dec.resultado, detalle = dec.detalle || null, contratoId = dec.contrato ? dec.contrato.id : null;
     if (resultado === 'mandar') {
       if (cuenta.enviados >= MAX_ENVIOS) { resultado = 'pendiente'; detalle = 'Sale en la próxima vuelta'; cuenta.pendientes++; }
@@ -707,6 +737,29 @@ export default async function handler(req, res) {
     else await sbFetch(servicio, 'planilla_presentes?on_conflict=fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: filasReg });
   }
   return res.status(200).json(Object.assign({ ok: true, fecha, show: show || (conv && conv.nombre) || '', filas: filas.length }, cuenta, { borradas: borradas.length, cuiles: cuilesACorregir(filas, personas, ctx) }));
+}
+// La planilla de un show que todavía no fue (Arena): no se manda ni se anula nada, pero las «P» que trae quedan anotadas
+// (ANTES_DEL_SHOW), sin marca. Las que estaban anotadas y ya no tienen la «P» quedan limpias, y las que ya no están en la
+// planilla, «fila_borrada». Lo ya anotado no se escribe de nuevo. Devuelve si quedó todo guardado.
+export async function anotarAntesDelShow(servicio, { fecha, show, archivo, area, filas }) {
+  const rp = await sbJson(servicio, `planilla_presentes?select=cuil,resultado&fecha=eq.${fecha}&area=eq.${area}`);
+  if (!rp.ok || !Array.isArray(rp.data)) return false;
+  const antes = new Map(rp.data.map(x => [x.cuil, x])), enPlanilla = new Set(filas.map(f => f.cuil)), ahora = new Date().toISOString();
+  const anotada = cuil => (antes.get(cuil) || {}).resultado === ANTES_DEL_SHOW;
+  const fila = (f, resultado, detalle, marca) => ({ area, fecha, show: show || null, archivo_id: archivo || null, sector: f.sector || null, cuil: f.cuil, apellido: f.apellido || null, nombre: f.nombre || null,
+    marca, contrato_id: null, resultado, detalle, actualizado: ahora });
+  const cambios = filas.filter(f => f.marca === 'P' && !anotada(f.cuil)).map(f => fila(f, ANTES_DEL_SHOW, DETALLE_ANTES, null))
+    .concat(filas.filter(f => f.marca !== 'P' && anotada(f.cuil)).map(f => fila(f, 'ausente', 'Sin marca', f.marca || null)));
+  const entera = filas.length > 0 && filas.length * 2 >= antes.size;   // una lectura a medias no da de baja a nadie (como filasBorradas)
+  const idas = !entera ? [] : [...antes.values()].filter(x => x.resultado === ANTES_DEL_SHOW && !enPlanilla.has(x.cuil))
+    .map(x => ({ area, fecha, cuil: x.cuil, marca: null, resultado: 'fila_borrada', detalle: 'Ya no está en la planilla con ese CUIL (se corrigió el número o se borró la fila)', actualizado: ahora }));
+  let ok = true;
+  for (const lote of [cambios, idas]) {
+    if (!lote.length) continue;
+    const w = await sbFetch(servicio, 'planilla_presentes?on_conflict=area,fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: lote });
+    if (!w.ok) ok = false;
+  }
+  return ok;
 }
 // Las filas registradas de esa fecha que ya no vienen en la planilla. Sólo si el script mandó la planilla entera
 // (al menos la mitad de lo que había): una lectura a medias no tiene que dar de baja a nadie.
