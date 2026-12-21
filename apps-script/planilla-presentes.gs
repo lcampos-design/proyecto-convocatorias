@@ -82,7 +82,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '15-dic, cuentas del BBVA: a la planilla del banco van sólo los que están convocados a un evento; revisar_bbva dice qué filas quedaron de más';
+var VERSION = '21-dic, la hora de cada «P»: a la plataforma va también la columna HORARIO de las filas con «P», para que la «P» copiada de otro show no mande el contrato';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -565,6 +565,9 @@ function leer_(f) {
     // Todavía no pasó la espera desde la P: va, pero el contrato sale en una vuelta siguiente.
     var x = filas[filas.length - 1], t = x.marca === 'P' && espera > 0 && col.hora >= 0 ? horaDe_(fila[col.hora], tz) : null;
     if (t && Date.now() - t < espera * 60000) x.espera = true;
+    // 21-dic: la hora de la «P» (la columna HORARIO, tal cual se ve: «19/12/2026 18:11:50»). La plataforma mira de qué día
+    // es: la de un día anterior al del show es una «P» copiada de otra planilla y no manda el contrato.
+    if (x.marca === 'P' && col.hora >= 0) { var hh = String(fila[col.hora] || '').trim(); if (hh) x.horario = hh.slice(0, 40); }
   });
   // El mail de la disponibilidad del mes (y el documento que dejó ahí), para quien la plataforma no tenga.
   var d = disponibilidad_(fecha);

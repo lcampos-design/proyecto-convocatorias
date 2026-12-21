@@ -112,6 +112,51 @@ export const ANTES_DEL_SHOW = 'antes_del_show';
 export const DETALLE_ANTES = 'La «P» ya estaba puesta antes del día del show (la planilla se copió de otra): borrala y, si vino, volvé a ponerla unos minutos después';
 // La planilla que arma Google al duplicar otra («Copia de SUPERVISORES 19/12 …») y que todavía no renombraron.
 export function esCopia(nombre) { return /^\s*(copia\s+de|copy\s+of)\s/i.test(String(nombre || '')); }
+// 21-dic (Thomas: «hay días que se hacen antes o el mismo día… las P de un show tienen que ser del mismo día: si las
+// hizo ayer, no pueden salir los contratos del show de hoy»). Faltaba la planilla armada el mismo día del show copiando
+// una ya cerrada: llega con las «P» del show anterior y, como el show es hoy, salían. Para los shows desde
+// REGLA_DEL_DIA.desde (el de esta noche queda como estaba):
+//  · la hora de la «P» (la columna HORARIO, que la planilla llena sola al marcarla: «19/12/2026 18:11:50»), si el script
+//    la manda: de un día anterior al del show, esa «P» es de otro show y no vale; del día del show o posterior, vale,
+//    aunque hubiera quedado anotada. Para que ninguna quede trabada si el HORARIO no se actualiza al volver a marcarla:
+//    si la plataforma ya vio esa fila de la planilla sin la «P», la «P» es nueva y vale, diga lo que diga su hora;
+//  · sin esa hora: la primera vez que se lee una planilla el mismo día de su show, las «P» que ya trae no valen (nadie
+//    las marcó desde que la plataforma la conoce) y quedan anotadas, igual que las de la víspera.
+// Para saber si una planilla ya se leyó de esa fecha queda una fila aparte en planilla_presentes (área AREA_ARCHIVOS, sin
+// marca: el panel y los informes no la miran), además de las filas que la planilla ya escribió. Mientras se lee por
+// primera vez dice «leyendo» y recién cuando quedó todo guardado, «visto»: si algo se corta, la próxima sigue siendo la
+// primera. Si esa fila no se puede guardar, no se retiene nada (como antes).
+export const REGLA_DEL_DIA = { desde: '2026-12-22' };
+export const AREA_ARCHIVOS = 'archivo';
+export const claveArchivo = id => 'archivo:' + String(id || '').slice(0, 120);
+export const DETALLE_EXT_FUTURO = 'Ese día todavía no llegó: el contrato sale ese día, si la «P» sigue puesta';
+// El día (AAAA-MM-DD) que dice el HORARIO de la fila: «19/12/2026 18:11:50», «19/12/26» o «2026-12-19 18:11». '' si no
+// hay o no se entiende (sin el año no se adivina).
+export function fechaDeHorario(v) {
+  const s = String(v == null ? '' : v).trim();
+  const iso = (a, m, d) => { a = Number(a); m = Number(m); d = Number(d); return a >= 2000 && a <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31 ? a + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0') : ''; };
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/);
+  if (m) return iso(m[1], m[2], m[3]);
+  m = s.match(/^(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4}|\d{2})(?!\d)/);
+  return m ? iso(m[3].length === 2 ? '20' + m[3] : m[3], m[2], m[1]) : '';
+}
+// Cómo queda registrada una fila que la planilla trajo sin la «P» (sin marca o con «A», o con el contrato anulado por eso).
+export const SIN_LA_P = ['ausente', 'anulado', 'firmado_ausente'];
+// ¿La plataforma ya vio esa fila de esta planilla sin la «P»? (lo que quedó registrado de ella: { resultado, archivo_id }).
+export function vistaSinP(registrada, archivo, primeraVez) {
+  const x = registrada || {};
+  return !primeraVez && SIN_LA_P.includes(x.resultado) && (!archivo || !x.archivo_id || x.archivo_id === archivo);
+}
+// Por qué no vale todavía esa «P» sin contrato ('' si vale). Sin efectos. regla: si corre la regla del día para ese show;
+// anotada: quedó anotada antes del show; primeraVez: es la primera lectura de la planilla, el mismo día del show;
+// sinP: la plataforma ya vio esa fila sin la «P» (vistaSinP).
+export function motivoRetenida({ horario, fecha, anotada, primeraVez, regla, sinP }) {
+  if (!regla) return anotada ? DETALLE_ANTES : '';
+  const fh = fechaDeHorario(horario);
+  if (fh && fh >= fecha) return '';
+  if (fh) return sinP ? '' : 'La «P» es del ' + Number(fh.slice(8, 10)) + '/' + Number(fh.slice(5, 7)) + ' (lo dice su HORARIO), no de este show: borrala y, si vino, volvé a ponerla unos minutos después';
+  return anotada || primeraVez ? DETALLE_ANTES : '';
+}
 function hoyLarga() { return new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).toUpperCase(); }
 // "23 de noviembre" (para el mail).
 function fechaMail(iso) { const [a, m, d] = String(iso).split('-').map(Number); return new Date(Date.UTC(a, m - 1, d, 12)).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); }
@@ -200,6 +245,9 @@ export function normalizarFilas(filas) {
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) fila.mail = mail;
     // El script la manda con "espera" si la P es de hace menos de 30 minutos: el contrato sale después.
     if (f.espera === true) fila.espera = true;
+    // La hora de la «P» (la columna HORARIO), tal cual la escribe la planilla.
+    const horario = String(f.horario == null ? '' : f.horario).trim().slice(0, 40);
+    if (marca === 'P' && horario) fila.horario = horario;
     if (doc.length >= 7 && doc.length <= 11 && doc !== cuil) fila.doc = doc;
     // El CUIL del alta de ARCA de esa persona (lo busca el script en la planilla de altas, por el nombre y parecido al de la planilla).
     const alta = String(f.alta || '').replace(/\D/g, '');
@@ -524,10 +572,12 @@ export default async function handler(req, res) {
   // nada hasta que la borren y la vuelvan a poner. Si no se pudo anotar, se contesta con «problemas» para que el script
   // mande la planilla de nuevo en la próxima vuelta. «Revisar» (simular) sigue andando antes del show: para eso está.
   const hoyBA = hoyAR(), nombreArchivo = String((cuerpo.archivo && cuerpo.archivo.nombre) || '');
+  // La regla del día (21-dic, ver REGLA_DEL_DIA): para los shows del Arena desde esa fecha.
+  const reglaDia = !ext && fecha >= REGLA_DEL_DIA.desde, conMarca = reglaDia && !!archivo;
   if (!ext && !cuerpo.simular && fecha > hoyBA) {
     const conP = filas.filter(f => f.marca === 'P').length;
     let anotado = false;
-    try { anotado = await anotarAntesDelShow(servicio, { fecha, show, archivo, area, filas }); } catch (_) {}
+    try { anotado = await anotarAntesDelShow(servicio, { fecha, show, archivo, area, filas, marcar: conMarca }); } catch (_) {}
     return res.status(200).json({ ok: true, fecha, show, filas: filas.length, enviados: 0, anulados: 0, pendientes: 0, problemas: anotado ? 0 : (conP || 1), porGoogle: 0, borradas: 0,
       antes_del_show: true, con_p: conP, detalle: conP ? 'El show todavía no fue: ' + conP + ' «P» que no valen (hay que borrarlas y marcarlas de nuevo el día del show)' : 'El show todavía no fue' });
   }
@@ -543,7 +593,7 @@ export default async function handler(req, res) {
   const colsPres = 'cuil,marca,resultado,persona_id,contrato_id,archivo_id';
   const [rc, rp0, rcfg, rconv] = await Promise.all([
     sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,estado,token,email,nombre&fecha_show=eq.${fecha}&origen=eq.${origen}&estado=neq.anulado`),
-    sbJson(servicio, `planilla_presentes?select=${colsPres}&fecha=eq.${fecha}&area=eq.${area}`),
+    sbJson(servicio, conMarca ? `planilla_presentes?select=${colsPres},area&fecha=eq.${fecha}&area=in.(${area},${AREA_ARCHIVOS})` : `planilla_presentes?select=${colsPres}&fecha=eq.${fecha}&area=eq.${area}`),
     sbJson(servicio, `config?select=key,value&key=in.(contratos_presentes,contrato_plantilla,contrato_empresas)`),
     sbJson(servicio, `convocatorias?select=id,nombre,venue,area,fecha,centro_control&area=eq.${ext ? 'externos' : 'movistar_arena'}&fecha=like.*${fecha}*`)
   ]);
@@ -553,8 +603,18 @@ export default async function handler(req, res) {
   if (!rp.ok && !ext) rp = await sbJson(servicio, `planilla_presentes?select=${colsPres}&fecha=eq.${fecha}`);
   if (!rc.ok || !rp.ok) return res.status(500).json({ error: ext ? 'Falta correr contratos-presentes-externos.sql en Supabase' : 'Falta correr contratos-presentes.sql en Supabase', detalle: (rc.data && rc.data.message) || (rp.data && rp.data.message) || '' });
   const contratos = new Map((rc.data || []).map(c => [c.doc_nucleo, c]));
-  const antes = new Map((rp.data || []).map(x => [x.cuil, x]));
+  const esDeArchivo = x => x.area === AREA_ARCHIVOS || String(x.cuil || '').startsWith('archivo:');
+  const antes = new Map((rp.data || []).filter(x => !esDeArchivo(x)).map(x => [x.cuil, x]));
   if (copia && archivo && [...antes.values()].some(x => x.archivo_id && x.archivo_id !== archivo)) return sinTocar('Es una copia de la planilla de esta fecha: vale la original');
+  // ¿Es la primera vez que se lee esta planilla, y es el día de su show? Ya se leyó si está anotada como vista o si
+  // alguna fila de la fecha la escribió ella. En «Revisar» no se anota nada: se cuenta como si lo fuera.
+  let primeraVez = false;
+  if (conMarca && conArea && fecha === hoyBA) {
+    // Si quedó «leyendo» (la primera lectura se cortó), sigue siendo la primera aunque ya haya filas suyas.
+    const marcaArchivo = (rp.data || []).find(x => x.area === AREA_ARCHIVOS && x.cuil === claveArchivo(archivo));
+    const yaLeida = marcaArchivo ? marcaArchivo.resultado === 'visto' : [...antes.values()].some(x => x.archivo_id === archivo);
+    if (!yaLeida) primeraVez = cuerpo.simular ? true : await anotarArchivo(servicio, { fecha, show, archivo, estado: 'leyendo' });
+  }
   const cfgs = Object.fromEntries((rcfg.data || []).map(x => [x.key, x.value]));
   const cfg = cfgs.contratos_presentes || {};
   const conv = ext ? elegirEvento(rconv.ok ? rconv.data : [], [show].concat(Array.isArray(cuerpo.nombres) ? cuerpo.nombres.slice(0, 3).map(String) : []))
@@ -632,10 +692,11 @@ export default async function handler(req, res) {
     for (const f of filas) {
       const d = decidir(Object.assign({}, f, { marca: 'P' }), ctx);
       // La «P» que ya está puesta antes del día del show (o que quedó anotada): no va a mandar nada hasta que la borren y la pongan de nuevo.
-      const retenida = !ext && f.marca === 'P' && !d.contrato && (futura || (antes.get(f.cuil) || {}).resultado === ANTES_DEL_SHOW);
+      const motivo = !ext && f.marca === 'P' && !d.contrato ? (futura ? DETALLE_ANTES : motivoRetenida({ horario: f.horario, fecha, anotada: (antes.get(f.cuil) || {}).resultado === ANTES_DEL_SHOW, primeraVez, regla: reglaDia, sinP: vistaSinP(antes.get(f.cuil), archivo, primeraVez) })) : '';
+      const retenida = !!motivo;
       const k = retenida ? ANTES_DEL_SHOW : d.resultado === 'mandar' ? 'saldria' : d.resultado;
       porResultado[k] = (porResultado[k] || 0) + 1;
-      if (k !== 'saldria' && k !== 'ya_tenia' && k !== 'firmado') problemas.push({ sector: f.sector, apellido: f.apellido, nombre: f.nombre, resultado: k, detalle: retenida ? DETALLE_ANTES : d.detalle || '' });
+      if (k !== 'saldria' && k !== 'ya_tenia' && k !== 'firmado') problemas.push({ sector: f.sector, apellido: f.apellido, nombre: f.nombre, resultado: k, detalle: retenida ? motivo : d.detalle || '' });
       if (retenida) continue;
       if (d.resultado === 'mandar' && d.tarifa) porResultado['puesto: ' + d.tarifa.puesto] = (porResultado['puesto: ' + d.tarifa.puesto] || 0) + 1;
       if (d.resultado === 'mandar' && d.persona && d.persona.mailDe === 'disponibilidad') porResultado['con el mail de la disponibilidad'] = (porResultado['con el mail de la disponibilidad'] || 0) + 1;
@@ -645,14 +706,25 @@ export default async function handler(req, res) {
   }
   const registro = [], cuenta = { enviados: 0, anulados: 0, pendientes: 0, problemas: 0, porGoogle: 0 };
   const ahora = () => new Date().toISOString();
+  let completo = true, guardado = true;   // se recorrieron todas las filas y quedó guardado lo que pasó (para dar la planilla por leída)
   for (const fila of filas) {
     const dec = decidir(fila, ctx);
     if (!dec) { if (antes.has(fila.cuil)) registro.push({ fila, resultado: 'ausente', detalle: 'Sin marca', persona: personas.get(fila.cuil) }); continue; }
     // La «P» que quedó anotada antes del día del show y sigue puesta: no arma ni manda el contrato. Se suelta sola cuando la
     // planilla llega sin esa «P» (queda «Sin marca») y la vuelven a poner. En el registro va sin marca: todavía no cuenta
     // como presente (los informes y el historial cuentan las «P» de ahí).
-    if (!ext && fila.marca === 'P' && !dec.contrato && (antes.get(fila.cuil) || {}).resultado === ANTES_DEL_SHOW) {
-      registro.push({ fila: Object.assign({}, fila, { marca: '' }), resultado: ANTES_DEL_SHOW, detalle: DETALLE_ANTES, persona: personas.get(fila.cuil), contratoId: null });
+    // Desde el 21-dic (ver REGLA_DEL_DIA) también la que dice otro día en su HORARIO y, sin esa hora, las que ya traía la
+    // planilla la primera vez que se leyó, el mismo día del show; la que tiene la hora del día del show vale siempre.
+    const motivo = !ext && fila.marca === 'P' && !dec.contrato ? motivoRetenida({ horario: fila.horario, fecha, anotada: (antes.get(fila.cuil) || {}).resultado === ANTES_DEL_SHOW, primeraVez, regla: reglaDia, sinP: vistaSinP(antes.get(fila.cuil), archivo, primeraVez) }) : '';
+    if (motivo) {
+      registro.push({ fila: Object.assign({}, fila, { marca: '' }), resultado: ANTES_DEL_SHOW, detalle: motivo, persona: personas.get(fila.cuil), contratoId: null });
+      cuenta.problemas++; continue;
+    }
+    // Externos (21-dic, Thomas: «si el evento empieza mañana, hoy no pueden salir»): la «P» de un día que todavía no llegó
+    // no arma ni manda el contrato. Queda dicha (sin marca) y, como va con «problemas», el script la vuelve a mandar en
+    // cada vuelta: sale sola ese día, si sigue puesta. Lo que ya había salido no se toca.
+    if (ext && fecha > hoyBA && fila.marca === 'P' && (!dec.contrato || dec.resultado === 'mandar')) {
+      registro.push({ fila: Object.assign({}, fila, { marca: '' }), resultado: ANTES_DEL_SHOW, detalle: DETALLE_EXT_FUTURO, persona: personas.get(fila.cuil), contratoId: dec.contrato ? dec.contrato.id : null });
       cuenta.problemas++; continue;
     }
     let resultado = dec.resultado, detalle = dec.detalle || null, contratoId = dec.contrato ? dec.contrato.id : null;
@@ -705,7 +777,7 @@ export default async function handler(req, res) {
         } else {
           resultado = envio.tope ? 'pendiente' : 'error_mail'; detalle = envio.tope ? 'Resend pidió esperar: sale en la próxima vuelta' : 'No salió el mail: ' + envio.error;
           if (envio.tope) cuenta.pendientes++; else cuenta.problemas++;
-          if (envio.tope) { registro.push({ fila, resultado, detalle, persona: dec.persona, contratoId }); break; }
+          if (envio.tope) { registro.push({ fila, resultado, detalle, persona: dec.persona, contratoId }); completo = false; break; }
         }
       }
     } else if (resultado === 'anular') {
@@ -733,18 +805,25 @@ export default async function handler(req, res) {
       marca: fila.marca || null, persona_id: (persona && !persona.ambigua && persona.id) || null, contrato_id: contratoId || null, resultado, detalle, actualizado: ahora()
     }));
     // Con la columna "area", una fila por área, fecha y CUIL; sin ella (el SQL de Externos sin correr), como antes.
-    if (conArea) await sbFetch(servicio, 'planilla_presentes?on_conflict=area,fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: filasReg.map(x => Object.assign({ area }, x)) });
-    else await sbFetch(servicio, 'planilla_presentes?on_conflict=fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: filasReg });
+    let w;
+    if (conArea) w = await sbFetch(servicio, 'planilla_presentes?on_conflict=area,fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: filasReg.map(x => Object.assign({ area }, x)) });
+    else w = await sbFetch(servicio, 'planilla_presentes?on_conflict=fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: filasReg });
+    guardado = !!(w && w.ok);
   }
-  return res.status(200).json(Object.assign({ ok: true, fecha, show: show || (conv && conv.nombre) || '', filas: filas.length }, cuenta, { borradas: borradas.length, cuiles: cuilesACorregir(filas, personas, ctx) }));
+  // La primera lectura del día del show quedó entera y guardada: la planilla ya está leída. Si no, la próxima vuelta
+  // sigue siendo la primera (las «P» que traía siguen sin valer).
+  if (primeraVez && completo && guardado) await anotarArchivo(servicio, { fecha, show, archivo, estado: 'visto' });
+  return res.status(200).json(Object.assign({ ok: true, fecha, show: show || (conv && conv.nombre) || '', filas: filas.length }, cuenta, { borradas: borradas.length, cuiles: cuilesACorregir(filas, personas, ctx) }, primeraVez ? { primera_vez: true } : {}));
 }
 // La planilla de un show que todavía no fue (Arena): no se manda ni se anula nada, pero las «P» que trae quedan anotadas
 // (ANTES_DEL_SHOW), sin marca. Las que estaban anotadas y ya no tienen la «P» quedan limpias, y las que ya no están en la
 // planilla, «fila_borrada». Lo ya anotado no se escribe de nuevo. Devuelve si quedó todo guardado.
-export async function anotarAntesDelShow(servicio, { fecha, show, archivo, area, filas }) {
-  const rp = await sbJson(servicio, `planilla_presentes?select=cuil,resultado&fecha=eq.${fecha}&area=eq.${area}`);
+export async function anotarAntesDelShow(servicio, { fecha, show, archivo, area, filas, marcar }) {
+  const conMarca = !!(marcar && archivo);
+  const rp = await sbJson(servicio, conMarca ? `planilla_presentes?select=cuil,resultado,area&fecha=eq.${fecha}&area=in.(${area},${AREA_ARCHIVOS})` : `planilla_presentes?select=cuil,resultado&fecha=eq.${fecha}&area=eq.${area}`);
   if (!rp.ok || !Array.isArray(rp.data)) return false;
-  const antes = new Map(rp.data.map(x => [x.cuil, x])), enPlanilla = new Set(filas.map(f => f.cuil)), ahora = new Date().toISOString();
+  const vista = conMarca && rp.data.some(x => x.area === AREA_ARCHIVOS && x.cuil === claveArchivo(archivo) && x.resultado === 'visto');
+  const antes = new Map(rp.data.filter(x => x.area !== AREA_ARCHIVOS).map(x => [x.cuil, x])), enPlanilla = new Set(filas.map(f => f.cuil)), ahora = new Date().toISOString();
   const anotada = cuil => (antes.get(cuil) || {}).resultado === ANTES_DEL_SHOW;
   const fila = (f, resultado, detalle, marca) => ({ area, fecha, show: show || null, archivo_id: archivo || null, sector: f.sector || null, cuil: f.cuil, apellido: f.apellido || null, nombre: f.nombre || null,
     marca, contrato_id: null, resultado, detalle, actualizado: ahora });
@@ -759,7 +838,20 @@ export async function anotarAntesDelShow(servicio, { fecha, show, archivo, area,
     const w = await sbFetch(servicio, 'planilla_presentes?on_conflict=area,fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' }, body: lote });
     if (!w.ok) ok = false;
   }
+  // La planilla ya se leyó de esta fecha (21-dic): el día del show no va a ser «la primera vez». Sólo si lo de arriba quedó
+  // guardado; si no se puede anotar, se contesta que no para que el script insista.
+  if (ok && conMarca && !vista) ok = await anotarArchivo(servicio, { fecha, show, archivo, estado: 'visto' });
   return ok;
+}
+// Anota en planilla_presentes (área AREA_ARCHIVOS) que esa planilla se está leyendo por primera vez («leyendo») o que ya se
+// leyó («visto») de esa fecha. Devuelve si quedó guardado.
+export async function anotarArchivo(servicio, { fecha, show, archivo, estado }) {
+  if (!archivo) return false;
+  try {
+    const w = await sbFetch(servicio, 'planilla_presentes?on_conflict=area,fecha,cuil', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates' },
+      body: [{ area: AREA_ARCHIVOS, fecha, cuil: claveArchivo(archivo), show: show || null, archivo_id: archivo, marca: null, resultado: estado, detalle: null, actualizado: new Date().toISOString() }] });
+    return !!(w && w.ok);
+  } catch (_) { return false; }
 }
 // Las filas registradas de esa fecha que ya no vienen en la planilla. Sólo si el script mandó la planilla entera
 // (al menos la mitad de lo que había): una lectura a medias no tiene que dar de baja a nadie.
