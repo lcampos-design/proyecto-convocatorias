@@ -2547,6 +2547,8 @@ body.vidrio .lg-nums7 .lg-numc b{font-size:28px}
 .co-acc{display:flex;justify-content:flex-end;gap:10px;margin-bottom:14px}
 .co-tilde{margin:0;accent-color:#111827;width:16px;height:16px;cursor:pointer;vertical-align:middle}.co-rec{white-space:normal;overflow-wrap:anywhere;font-size:12.5px}.co-prev.co-alto{max-height:50vh}
 .co-prev{margin-top:10px;max-height:32vh;overflow:auto;border:1px solid var(--r-line);border-radius:10px;padding:2px 14px}
+.co-prev.co-medio{max-height:max(170px,calc(90vh - 372px))}.co-prev.co-medio td{padding-top:7px;padding-bottom:7px}.co-en{white-space:normal;overflow-wrap:anywhere}
+.co-pega{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px;min-height:24px}
 /* La portada de Legajos con la carpeta «Corporativo» (22-dic, Thomas: «poner tamaño de mis cuadros»): todos los cuadros
    del mismo tamaño, también el que baja de renglón, y hasta cinco por fila. */
 .cc-tiles.lg-iguales{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));max-width:1130px}
@@ -26601,6 +26603,7 @@ async function corpCargar() {
   if (corpOtra) { corpOtra = false; return corpCargar(); }
   const antes = corpOk;
   if (d) { corpL = d.personas; corpHay = d.hay === true; corpBuscar = d.buscar === true; corpOk = true; } else if (corpOk == null) corpOk = false;
+  if (d && corpPegAbierta()) corpPrevia();   // la ventana de pegar compara contra la lista
   if ((corpOk || antes) && corpEnLegajos() && (lgVista === 'portada' || lgArea === 'corporativo')) renderLegajos();   // las listas y los legajos de la Nómina no se repintan
 }
 const corpTile = () => corpOk ? carpetaHTML(corpL.length, 'Corporativo', 'en la lista', 'a-corp fx-area', "lgIr('lista','corporativo')") : '';
@@ -26703,62 +26706,198 @@ async function corpGuardarUno() {
   toast('Guardado.');
   await corpCargar();
 }
-// Lo pegado de la planilla, renglón por renglón: el nombre y, después, el área (la primera columna con texto). El CUIL
-// puede estar en cualquier columna (11 números, con o sin guiones) o faltar. Los números sueltos (DNI, legajo, fechas)
-// y el encabezado no cuentan.
+// Lo pegado de la planilla. Las columnas pueden venir en cualquier orden («Área | CUIL | Nombre y apellido»): si se
+// pega con el encabezado, manda el encabezado; si no, la columna del nombre es la que trae nombres de la lista, no
+// trae áreas y casi no se repite. El CUIL puede estar en cualquier columna (11 números, con o sin guiones) o faltar;
+// los números sueltos (DNI, legajo, fechas) y los mails no cuentan. El área es la columna con ese título o, si no
+// hay, la primera otra con texto.
+const corpPalabras = s => hiNorm(s).replace(/[^a-z0-9 ]+/g, ' ').split(' ').filter(Boolean);
+const corpClave = s => corpPalabras(s).sort().join(' ');
+const CORP_T_NOM = /^(nombres?( completos?)?|(nombres?|apellidos?) (y |e )?(nombres?|apellidos?))$/, CORP_T_APE = /^apellidos?$/, CORP_T_PERS = /^(personas?|personal|emplead[oa]s?|colaborador(a|es|as)?|integrantes?|trabajador(a|es|as)?)$/;
+const CORP_T_AREA = /^(areas?|sector(es)?|equipos?|departamentos?|deptos?|gerencias?|puestos?|cargos?|rol(es)?|funcion(es)?|posicion(es)?|unidad( de negocios?)?)$/;
+const CORP_T_OTRO = /^(((n|nro|num|numero) )?(de )?cui[lt]( cui[lt])?|n|nro|num|numero|id|dni|documento|doc|legajo|mail|e ?mail|correo( electronico)?|tel(efono)?|cel(ular)?|fecha( de (ingreso|nacimiento|alta))?|ingreso|nacimiento|alta|antiguedad|empresa|razon social|convenio|categoria|observaci(on|ones)|obs|estado|direccion|domicilio|localidad|cbu|banco|edad)$/;
+// Con qué palabras se nombra un área (y no a una persona): para saber cuál columna es cuál cuando no hay encabezado.
+const CORP_AREAS = new Set('rrhh rr hh recursos humanos operaciones operacion administracion finanzas contable contabilidad tesoreria stagehands stagehand movistar arena polo jefatura jefaturas gerencia gerente socio socios dueno duenos duena staff produccion proyectos comercial marketing comunicacion legales sistemas tecnologia compras logistica seguridad eventos externos direccion directorio corporativo acreditaciones servicios mantenimiento limpieza liquidaciones sueldos capacitacion seleccion ventas'.split(' '));
 function corpLeerPegado(t) {
-  const vistos = new Set(), l = [];
+  const forma = x => /^\D{0,6}\d{2}[-.\s\/]?\d{8}[-.\s\/]?\d\D{0,3}$/.test(x), num = x => x.replace(/\D/g, '');
+  const titulo = x => { const k = corpPalabras(x).join(' '); return !k ? '' : CORP_T_APE.test(k) ? 'ape' : CORP_T_NOM.test(k) ? 'nom' : CORP_T_PERS.test(k) ? 'pers' : /^areas?$/.test(k) ? 'area' : CORP_T_AREA.test(k) ? 'area2' : CORP_T_OTRO.test(k) ? 'otro' : ''; };
+  // 1) Cada renglón en sus columnas: el CUIL aparte, y los números sueltos y los mails en blanco (guardan el lugar).
+  const filas = []; let mapa = null;
   String(t || '').split(/\r?\n/).forEach(renglon => {
-    if (!renglon.trim() || l.length >= 500) return;
+    if (!renglon.trim() || filas.length >= 2000) return;
     const sep = renglon.includes('\t') ? '\t' : renglon.includes(';') ? ';' : renglon.includes('|') ? '|' : null;
     let celdas = sep ? renglon.split(sep).map(x => x.trim()) : [renglon.trim()], cuil = '';
     // La celda del CUIL: primero una que sea un CUIL válido; si no hay, una que lo parezca (empieza como los de persona).
-    const forma = x => /^\D{0,6}\d{2}[-.\s\/]?\d{8}[-.\s\/]?\d\D{0,3}$/.test(x), num = x => x.replace(/\D/g, '');
     let i = celdas.findIndex(x => forma(x) && cuilValido(num(x)));
     if (i < 0) i = celdas.findIndex(x => forma(x) && /^(20|23|24|27)/.test(num(x)));
-    if (i >= 0) { cuil = num(celdas[i]); celdas.splice(i, 1); }
+    if (i >= 0) { cuil = num(celdas[i]); celdas[i] = ''; }
     else if (!sep) {   // un renglón escrito a mano: «Nombre Apellido 20-12345678-9»
       const m = /(^|[^\d])(\d{2})[-.\s\/]?(\d{8})[-.\s\/]?(\d)(?!\d)/.exec(renglon);
       if (m) { cuil = m[2] + m[3] + m[4]; celdas = [(renglon.slice(0, m.index) + m[1] + ' ' + renglon.slice(m.index + m[0].length)).replace(/[\s,:–-]+$/, '').trim()]; }
     }
-    celdas = celdas.filter(x => !/^[\d\s.\-\/+()]+$/.test(x));   // los números sueltos (DNI, teléfono, fechas), fuera; las celdas vacías guardan su lugar
-    while (celdas.length && !celdas[0]) celdas.shift();
-    const nombre = (celdas[0] || '').replace(/\s+/g, ' ').trim();
-    if (!nombre || /^(nombre|nombres?( y |\/)apellidos?|apellidos?( y |\/)nombres?|persona|empleado)$/i.test(nombre)) return;
-    const malo = !!cuil && !cuilValido(cuil), k = cuil && !malo ? 'c' + cuil : 'n' + hiNorm(nombre);
+    celdas = celdas.map(x => /^[\d\s.\-\/+()]+$/.test(x) || x.includes('@') ? '' : x.replace(/\s+/g, ' ').trim());
+    // El encabezado dice en qué columna está cada cosa, de ahí para abajo.
+    const tit = celdas.map(titulo), conoc = tit.filter(Boolean).length;
+    if (!cuil && conoc && (tit.includes('nom') || tit.includes('ape') || conoc === celdas.filter(Boolean).length || (tit.includes('pers') && conoc >= 2))) {
+      const de = k => { const j = tit.indexOf(k); return j < 0 ? null : j; };
+      mapa = { nom: de('nom') != null ? de('nom') : de('pers'), ape: de('ape'), area: de('area') != null ? de('area') : de('area2'), fuera: tit.map(k => k === 'otro') };
+      return;
+    }
+    filas.push({ celdas, cuil, mapa });
+  });
+  // 2) Sin encabezado: cuál es la columna del nombre. Suma tener nombres de la lista y valores que no se repiten;
+  // resta traer áreas. Si empatan, la primera.
+  const enLista = new Set((corpL || []).map(c => corpClave(c.nombre)).filter(Boolean)), areasLista = new Set((corpL || []).map(c => hiNorm(corpArea(c))).filter(Boolean));
+  const esArea = x => { if (areasLista.has(hiNorm(x))) return true; const p = corpPalabras(x).filter(w => !/^(y|e|de|del|la|las|los)$/.test(w)); return p.length > 0 && p.every(w => CORP_AREAS.has(w)); };
+  const cols = {};
+  filas.forEach(f => {
+    const m = f.mapa; if (m && (m.nom != null || m.ape != null)) return;
+    f.celdas.forEach((x, j) => {
+      if (!x || (m && (m.fuera[j] === true || m.area === j))) return;
+      const c = cols[j] || (cols[j] = { j, n: 0, lista: 0, area: 0, dos: 0, v: new Set() });
+      c.n++; c.v.add(hiNorm(x)); if (enLista.has(corpClave(x))) c.lista++; if (esArea(x)) c.area++; if (corpPalabras(x).length >= 2) c.dos++;
+    });
+  });
+  const puntos = c => 3 * c.lista + c.v.size + 0.5 * c.dos / c.n - 2 * c.area;
+  const jNom = (Object.values(cols).sort((a, b) => puntos(b) - puntos(a) || a.j - b.j)[0] || { j: 0 }).j;
+  // 3) De cada renglón: nombre, área y CUIL.
+  const vistos = new Set(), l = [];
+  filas.forEach(f => {
+    if (l.length >= 500) return;
+    const c = f.celdas, m = f.mapa, aparte = q => !!m && (m.fuera[q] === true || m.area === q); let nombre = '', usadas = [];
+    if (m && m.nom != null && m.ape != null) { nombre = [c[m.nom], c[m.ape]].filter(Boolean).join(' '); usadas = [m.nom, m.ape]; }
+    else {
+      const j = m && m.nom != null ? m.nom : m && m.ape != null ? m.ape : jNom;
+      // Si el renglón no tiene esa columna, o la tiene vacía, vale otra celda sólo si parece un nombre (no un área suelta).
+      const k = c[j] ? j : c.findIndex((x, q) => x && !aparte(q) && !esArea(x) && (c.length <= j || enLista.has(corpClave(x)) || corpPalabras(x).length >= 2));
+      if (k >= 0) { nombre = c[k]; usadas = [k]; }
+    }
+    const kn = corpPalabras(nombre).join(' ');
+    if (!kn || CORP_T_NOM.test(kn) || CORP_T_APE.test(kn) || CORP_T_PERS.test(kn)) return;
+    const area = (m && m.area != null && !usadas.includes(m.area) && c[m.area]) || c.find((x, q) => x && !usadas.includes(q) && !(m && m.fuera[q] === true)) || '';
+    const malo = !!f.cuil && !cuilValido(f.cuil), k = f.cuil && !malo ? 'c' + f.cuil : 'n' + hiNorm(nombre);
     if (vistos.has(k)) return; vistos.add(k);
-    l.push({ nombre, area: (celdas.slice(1).find(x => x) || '').replace(/\s+/g, ' ').trim(), cuil: malo ? '' : cuil, malo });
+    l.push({ nombre, area, cuil: malo ? '' : f.cuil, malo, k });
   });
   return l;
 }
+// Lo pegado, contra la lista (22-dic, Thomas, con una planilla «Área | CUIL | Nombre y apellido» donde estaban los CUIL
+// de varios: «algunos los tengo acá»). A cada renglón se le busca su persona de la lista: por el CUIL o por el nombre.
+// Queda tildado lo que coincide justo (el mismo nombre, con las palabras en cualquier orden: «Apellido Nombre»); lo
+// parecido (un nombre o un apellido de más, una letra distinta) se muestra sin tildar. A quien ya está se le completa
+// lo que le falta, con su id: el nombre y el área de la lista no se pisan. Quien no está no se agrega solo cuando lo
+// pegado es para completar: hay que tildarlo.
+const corpCasi = (a, b) => {   // una sola letra de diferencia (cambiada, de más, de menos o dos dadas vuelta)
+  if (a === b || a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const ra = a.slice(i), rb = b.slice(i);
+  return ra.slice(1) === rb.slice(1) || ra.slice(1) === rb || ra === rb.slice(1) || (ra.length > 1 && rb.length > 1 && ra[0] === rb[1] && ra[1] === rb[0] && ra.slice(2) === rb.slice(2));
+};
+function corpCruzar(l) {
+  const partes = s => { const pal = corpPalabras(s); return { norm: hiNorm(s), clave: pal.slice().sort().join(' '), set: new Set(pal) }; };
+  const lista = (corpL || []).map(c => Object.assign(partes(c.nombre), { c })), porCuil = new Map();
+  lista.forEach(o => { if (o.c.cuil) porCuil.set(String(o.c.cuil), o.c); });
+  // 3: el mismo nombre · 2: las mismas palabras en otro orden · 1: parecido
+  const nivel = (x, o) => {
+    if (x.norm === o.norm) return 3;
+    if (x.clave === o.clave) return 2;
+    const soloX = [...x.set].filter(w => !o.set.has(w)), soloO = [...o.set].filter(w => !x.set.has(w)), comunes = [...x.set].filter(w => o.set.has(w) && !/^(y|e|de|del|la|las|los|da|do|di)$/.test(w)).length;
+    if (comunes >= 2 && (!soloX.length || !soloO.length)) return 1;
+    if (comunes >= 1 && soloX.length === 1 && soloO.length === 1 && corpCasi(soloX[0], soloO[0])) return 1;
+    return 0;
+  };
+  l.forEach(x => {
+    x.est = 'nueva'; x.c = null; x.sola = false;
+    const falta = c => (!c.cuil && !!x.cuil) || (!corpArea(c) && !!x.area);
+    const suya = x.cuil ? porCuil.get(x.cuil) : null;
+    if (suya) { x.c = suya; x.est = falta(suya) ? 'completa' : 'igual'; return; }
+    const yo = partes(x.nombre); let mejor = 0, cand = [], otra = null;
+    lista.forEach(o => {
+      const n = nivel(yo, o); if (!n) return;
+      if (x.cuil && o.c.cuil) { if (n >= 2 && !otra) otra = o.c; return; }   // ya tiene otro CUIL: es otra persona
+      if (n > mejor) { mejor = n; cand = [o.c]; } else if (n === mejor) cand.push(o.c);
+    });
+    if (!cand.length) { if (otra) { x.est = 'otra'; x.c = otra; } return; }
+    if (cand.length > 1) { x.est = 'duda'; return; }
+    x.c = cand[0]; x.est = !falta(x.c) ? 'igual' : mejor >= 2 ? 'completa' : 'parecida';
+  });
+  const veces = new Map(); l.forEach(x => { if (x.est === 'completa') veces.set(x.c, (veces.get(x.c) || 0) + 1); });
+  l.forEach(x => { x.sola = x.est === 'completa' && veces.get(x.c) === 1; });
+  return l;
+}
+let corpPegL = [], corpPegSel = {};
+const corpPegAbierta = () => { const m = document.getElementById('mCorpPegar'); return !!m && m.style.display !== 'none'; };
+const corpPegCompleta = x => !!x.c && (x.est === 'completa' || x.est === 'parecida');
+const corpPegTilde = x => x.est === 'igual' || x.est === 'duda' ? false : x.k in corpPegSel ? corpPegSel[x.k] === true : x.sola === true;
+// Lo que se manda: si lo pegado no toca a nadie de la lista, todo (como siempre); si no, lo tildado.
+const corpPegVan = () => corpPegL.some(x => x.est !== 'nueva') ? corpPegL.filter(corpPegTilde) : corpPegL;
 function corpAbrirPegar() {
-  corpVentana('mCorpPegar', '<div class="modal" style="max-width:780px"><div class="modal-title"><span>Agregar personas al Corporativo</span><button class="mclose" onclick="closeM(\'mCorpPegar\')">✕</button></div>'
-    + '<div class="fg"><label>Filas de la planilla</label><textarea class="fi" id="coPegar" style="height:150px" spellcheck="false" placeholder="Una persona por renglón: nombre, área y CUIL" oninput="corpPrevia()"></textarea></div>'
+  corpVentana('mCorpPegar', '<div class="modal" style="max-width:900px"><div class="modal-title"><span>Agregar personas al Corporativo</span><button class="mclose" onclick="closeM(\'mCorpPegar\')">✕</button></div>'
+    + '<div class="fg"><label>Filas de la planilla</label><textarea class="fi" id="coPegar" style="height:110px" spellcheck="false" placeholder="Una persona por renglón: nombre, área y CUIL, en cualquier orden" oninput="corpPrevia()"></textarea></div>'
     + '<div id="coPrevia"></div>'
     + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mCorpPegar\')">Cancelar</button><button class="btn btn-primary" id="coPegarOk" onclick="corpGuardarPegado()" disabled>Guardar</button></div></div>');
-  document.getElementById('coPegar').value = ''; corpPrevia();
+  document.getElementById('coPegar').value = ''; corpPegSel = {}; corpPrevia();
   showM('mCorpPegar');
   setTimeout(() => { try { document.getElementById('coPegar').focus(); } catch (_) {} }, 60);
+  corpCargar();   // la lista, al día: lo pegado se compara con ella
+}
+function corpPegBoton() {
+  const b = document.getElementById('coPegarOk'); if (!b) return;
+  const n = corpPegVan().length;
+  b.disabled = !n; b.textContent = n ? 'Guardar ' + lgPl(n, 'persona', 'personas') : 'Guardar';
+  const t = document.getElementById('coPegNuevas'); if (t) t.textContent = corpPegL.filter(x => x.est === 'nueva').every(corpPegTilde) ? 'Destildar las que no están' : 'Tildar las que no están';
 }
 function corpPrevia() {
-  const l = corpLeerPegado(document.getElementById('coPegar').value), con = l.filter(x => x.cuil).length, mal = l.filter(x => x.malo).length, b = document.getElementById('coPegarOk');
-  b.disabled = !l.length; b.textContent = l.length ? 'Guardar ' + lgPl(l.length, 'persona', 'personas') : 'Guardar';
-  document.getElementById('coPrevia').innerHTML = !l.length ? '<div class="lg-sub">El CUIL puede faltar: se completa después, desde el legajo de cada uno o pegando la lista de nuevo.</div>'
-    : '<div class="lg-sub">' + e(lgPl(l.length, 'persona', 'personas') + ' · ' + con + ' con CUIL' + (mal ? ' · ' + mal + ' con el CUIL mal escrito (' + (mal === 1 ? 'queda' : 'quedan') + ' sin CUIL)' : '')) + '</div>'
-      + '<div class="co-prev"><table class="lg-tabla lg-lisa lg-fija" style="width:100%"><colgroup><col style="width:42%"><col style="width:34%"><col style="width:24%"></colgroup><thead><tr><th>Persona</th><th>Área</th><th>CUIL</th></tr></thead><tbody>'
-      + l.map(x => '<tr><td class="lg-una">' + e(x.nombre) + '</td><td class="lg-una">' + e(x.area || '—') + '</td><td class="lg-una">' + (x.malo ? '<span class="lg-ojo">Mal escrito</span>' : x.cuil ? e(corpCuil(x.cuil)) : '<span class="lg-sub">—</span>') + '</td></tr>').join('') + '</tbody></table></div>';
+  const antes = document.querySelector('#coPrevia .co-prev'), alto = antes ? antes.scrollTop : 0;
+  const l = corpPegL = corpCruzar(corpLeerPegado(document.getElementById('coPegar').value)), con = l.filter(x => x.cuil).length, mal = l.filter(x => x.malo).length;
+  const malTxt = mal ? ' · ' + mal + ' con el CUIL mal escrito (' + (mal === 1 ? 'queda' : 'quedan') + ' sin CUIL)' : '';
+  const cuilTd = x => x.malo ? '<span class="lg-ojo">Mal escrito</span>' : x.cuil ? e(corpCuil(x.cuil)) : '<span class="lg-sub">—</span>';
+  let h;
+  if (!l.length) h = '<div class="lg-sub">El CUIL puede faltar: se completa después, desde el legajo de cada uno o pegando la lista de nuevo.</div>';
+  else if (!l.some(x => x.est !== 'nueva')) h = '<div class="lg-sub">' + e(lgPl(l.length, 'persona', 'personas') + ' · ' + con + ' con CUIL' + malTxt) + '</div>'
+    + '<div class="co-prev"><table class="lg-tabla lg-lisa lg-fija" style="width:100%"><colgroup><col style="width:42%"><col style="width:34%"><col style="width:24%"></colgroup><thead><tr><th>Persona</th><th>Área</th><th>CUIL</th></tr></thead><tbody>'
+    + l.map(x => '<tr><td class="lg-una">' + e(x.nombre) + '</td><td class="lg-una">' + e(x.area || '—') + '</td><td class="lg-una">' + cuilTd(x) + '</td></tr>').join('') + '</tbody></table></div>';
+  else {
+    const n = k => l.filter(x => x.est === k).length, esta = n('completa') + n('igual'), par = n('parecida'), nue = n('nueva'), rev = n('duda') + n('otra');
+    const enLista = x => x.est === 'nueva' ? '<span class="lg-sub">No está</span>' : x.est === 'duda' ? '<span class="lg-sub lg-ojo">Hay más de una parecida</span>'
+      : e(x.c.nombre) + (x.est === 'parecida' ? ' <span class="lg-sub">· ¿es la misma?</span>' : x.est === 'otra' ? ' <span class="lg-sub lg-ojo">· tiene otro CUIL</span>' : x.est === 'igual' ? ' <span class="lg-sub">· ' + (x.c.cuil ? 'ya tiene CUIL' : 'sin cambios') + '</span>' : '');
+    h = '<div class="lg-sub">' + e([lgPl(l.length, 'persona', 'personas'), esta ? esta + (esta === 1 ? ' ya está' : ' ya están') + ' en la lista' : '', par ? lgPl(par, 'parecida', 'parecidas') : '', nue ? nue + (nue === 1 ? ' no está' : ' no están') : '', rev ? rev + ' para revisar' : ''].filter(Boolean).join(' · ') + malTxt) + '</div>'
+      + '<div class="co-pega"><span class="lg-sub">Se guardan las tildadas: a quien ya está se le completa lo que le falta y las que no están se agregan.</span>' + (nue > 1 ? '<button type="button" class="btn btn-sec btn-xs" id="coPegNuevas" onclick="corpPegNuevas()"></button>' : '') + '</div>'
+      + '<div class="co-prev co-medio"><table class="lg-tabla lg-lisa lg-fija" style="width:100%"><colgroup><col style="width:30px"><col style="width:24%"><col style="width:26%"><col style="width:124px"><col></colgroup><thead><tr><th></th><th>Persona</th><th>Área</th><th>CUIL</th><th>En la lista</th></tr></thead><tbody>'
+      + l.map((x, i) => '<tr><td>' + (x.est === 'igual' || x.est === 'duda' ? '' : '<input type="checkbox" class="co-tilde" data-i="' + i + '" aria-label="' + e(x.nombre) + '"' + (corpPegTilde(x) ? ' checked' : '') + ' onchange="corpPegTocar(' + i + ',this.checked)">')
+        + '</td><td class="lg-una" title="' + e(x.nombre) + '">' + e(x.nombre) + '</td><td class="lg-una" title="' + e(x.area) + '">' + e(x.area || '—') + '</td><td class="lg-una">' + cuilTd(x) + '</td><td class="co-en">' + enLista(x) + '</td></tr>').join('') + '</tbody></table></div>';
+  }
+  document.getElementById('coPrevia').innerHTML = h;
+  const ahora = document.querySelector('#coPrevia .co-prev'); if (ahora && alto) ahora.scrollTop = alto;
+  corpPegBoton();
+}
+// Los tildes se cambian en su lugar, sin volver a armar la tabla (no pierde el lugar). Por persona de la lista, un solo renglón.
+function corpPegTildes() { document.querySelectorAll('#coPrevia input.co-tilde').forEach(c => { const y = corpPegL[+c.dataset.i]; c.checked = !!y && corpPegTilde(y); }); corpPegBoton(); }
+function corpPegTocar(i, si) {
+  const x = corpPegL[i]; if (!x) return;
+  corpPegSel[x.k] = !!si;
+  if (si && corpPegCompleta(x)) corpPegL.forEach(y => { if (y !== x && y.c === x.c && corpPegCompleta(y)) corpPegSel[y.k] = false; });
+  corpPegTildes();
+}
+function corpPegNuevas() {
+  const nuevas = corpPegL.filter(x => x.est === 'nueva'), todas = nuevas.every(corpPegTilde);
+  nuevas.forEach(x => { corpPegSel[x.k] = !todas; });
+  corpPegTildes();
 }
 async function corpGuardarPegado() {
-  const l = corpLeerPegado(document.getElementById('coPegar').value); if (!l.length) return;
+  const van = corpPegVan(); if (!van.length) return;
   const b = document.getElementById('coPegarOk'); if (b.disabled) return; b.disabled = true;
+  const sinAgregar = corpPegL.filter(x => x.est === 'nueva' && !van.includes(x)).length;
+  // A quien ya está, con su id: queda con su nombre y su área (la de lo pegado sólo si no tenía) y con el CUIL que faltaba.
+  const personas = van.map(x => corpPegCompleta(x) ? { id: x.c.id, nombre: x.c.nombre, equipo: '', area: corpArea(x.c) || x.area, cuil: x.c.cuil || x.cuil || '' } : { nombre: x.nombre, equipo: '', area: x.area, cuil: x.cuil });
   let d = null;
-  try { const r = await sb.rpc('corporativo_guardar', { p: { personas: l.map(x => ({ nombre: x.nombre, equipo: '', area: x.area, cuil: x.cuil })) } }); if (r && !r.error) d = r.data; } catch (_) {}
-  b.disabled = false;
+  try { const r = await sb.rpc('corporativo_guardar', { p: { personas } }); if (r && !r.error) d = r.data; } catch (_) {}
+  corpPegBoton();
   if (!d || d.ok !== true) { toast('No se pudo guardar. Probá de nuevo.'); return; }
   closeM('mCorpPegar');
   const er = d.errores || [];
   toast([d.nuevas ? lgPl(d.nuevas, 'persona agregada', 'personas agregadas') : '', d.cambiadas ? lgPl(d.cambiadas, 'actualizada', 'actualizadas') : '', !d.nuevas && !d.cambiadas && !er.length ? 'Ya estaban todas en la lista' : '',
-    er.length ? 'no ' + (er.length === 1 ? 'entró' : 'entraron') + ': ' + er.slice(0, 3).map(x => x.nombre).join(', ') : ''].filter(Boolean).join(' · ') + '.');
+    er.length ? 'no ' + (er.length === 1 ? 'entró' : 'entraron') + ': ' + er.slice(0, 3).map(x => x.nombre).join(', ') : '', sinAgregar ? sinAgregar + ' sin agregar (no ' + (sinAgregar === 1 ? 'estaba' : 'estaban') + ' en la lista)' : ''].filter(Boolean).join(' · ') + '.');
   await corpCargar();
 }
 // ── El CUIL, buscado en los recibos (22-dic, Thomas: «el CUIL, podés buscar en Drive y cambiarlo, está todo») ──
