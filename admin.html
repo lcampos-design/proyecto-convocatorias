@@ -2544,7 +2544,8 @@ body.vidrio .lg-nums7 .lg-numc b{font-size:28px}
 @media(max-width:1100px){.lg-nums.lg-nums7{grid-template-columns:repeat(3,minmax(0,1fr))}.lg-nums7 .lg-numc:nth-child(7){padding-left:0;border-left:none}}
 /* Legajos › Corporativo (22-dic): la lista del personal corporativo y la ventana para pegarla */
 .a-co{background:#f4f4f5;color:#3f3f46;border-color:transparent}
-.co-acc{display:flex;justify-content:flex-end;margin-bottom:14px}
+.co-acc{display:flex;justify-content:flex-end;gap:10px;margin-bottom:14px}
+.co-tilde{margin:0;accent-color:#111827;width:16px;height:16px;cursor:pointer;vertical-align:middle}.co-rec{white-space:normal;overflow-wrap:anywhere;font-size:12.5px}.co-prev.co-alto{max-height:50vh}
 .co-prev{margin-top:10px;max-height:32vh;overflow:auto;border:1px solid var(--r-line);border-radius:10px;padding:2px 14px}
 /* La portada de Legajos con la carpeta «Corporativo» (22-dic, Thomas: «poner tamaño de mis cuadros»): todos los cuadros
    del mismo tamaño, también el que baja de renglón, y hasta cinco por fila. */
@@ -26580,12 +26581,15 @@ function lgPintarLegajo(p) {
 // ── LEGAJOS › CORPORATIVO (22-dic) ──
 // Thomas: «Quiero hacer lo mismo para el Corporativo» (los recibos de sueldo en el legajo). El personal corporativo
 // (socios y staff) no está en la Nómina, que es la gente de los shows: su lista vive aparte (corporativo.sql: nombre,
-// equipo, área y CUIL) y se carga acá, pegando las filas de la planilla. Con el CUIL, el legajo busca sus recibos en el
+// área y CUIL) y se carga acá, pegando las filas de la planilla. Con el CUIL, el legajo busca sus recibos en el
 // mismo índice de Drive que el resto (recibos_de). La carpeta la ve sólo quien tiene «Todo el panel» (lo decide la
 // base); sin el SQL corrido no aparece y Legajos queda igual que antes.
-let corpL = null, corpOk = null, corpPidiendo = false, corpOtra = false, corpHay = false, corpT = 0, corpEditando = null;
+// 22-dic, con la lista ya cargada, Thomas: «equipo que sea área, no equipo». Hay una sola columna, «Área»: lo que se
+// había pegado como equipo se muestra ahí (corpArea) hasta que corporativo-cuil.sql lo pasa de columna.
+let corpL = null, corpOk = null, corpPidiendo = false, corpOtra = false, corpHay = false, corpBuscar = false, corpT = 0, corpEditando = null;
 const corpDe = id => (corpL || []).find(x => x.id === id) || null;
 const corpCuil = c => { const t = String(c || ''); return t.length === 11 ? t.slice(0, 2) + '-' + t.slice(2, 10) + '-' + t.slice(10) : t; };
+const corpArea = c => String((c && (c.area || c.equipo)) || '').replace(/\s+/g, ' ').trim();
 const corpEnLegajos = () => { const s = document.getElementById('sec-legajos'); return !!s && s.classList.contains('active'); };
 async function corpCargar() {
   if (corpPidiendo) { corpOtra = true; return; }   // llegó un cambio mientras se traía la lista: se trae de nuevo al terminar
@@ -26596,7 +26600,7 @@ async function corpCargar() {
   corpPidiendo = false; corpT = Date.now();
   if (corpOtra) { corpOtra = false; return corpCargar(); }
   const antes = corpOk;
-  if (d) { corpL = d.personas; corpHay = d.hay === true; corpOk = true; } else if (corpOk == null) corpOk = false;
+  if (d) { corpL = d.personas; corpHay = d.hay === true; corpBuscar = d.buscar === true; corpOk = true; } else if (corpOk == null) corpOk = false;
   if ((corpOk || antes) && corpEnLegajos() && (lgVista === 'portada' || lgArea === 'corporativo')) renderLegajos();   // las listas y los legajos de la Nómina no se repintan
 }
 const corpTile = () => corpOk ? carpetaHTML(corpL.length, 'Corporativo', 'en la lista', 'a-corp fx-area', "lgIr('lista','corporativo')") : '';
@@ -26616,16 +26620,18 @@ function corpRender() {
 }
 function corpPintarLista() {
   const cont = document.getElementById('lgContent'), l = corpL || [];
-  const acc = '<div class="co-acc"><button class="btn btn-primary btn-sm" onclick="corpAbrirPegar()">Agregar personas</button></div>';
-  if (!l.length) { cont.innerHTML = acc + '<div class="empty">Todavía no hay nadie en la lista. Con «Agregar personas» se pegan las filas de la planilla: nombre, equipo, área y CUIL.</div>'; return; }
+  // «Buscar los CUIL en los recibos»: sólo si a alguien le falta y la base ya sabe buscarlos (corporativo-cuil.sql).
+  const acc = '<div class="co-acc">' + (corpBuscar && l.some(c => !c.cuil) ? '<button class="btn btn-sec btn-sm" onclick="corpAbrirCuil()">Buscar los CUIL en los recibos</button>' : '')
+    + '<button class="btn btn-primary btn-sm" onclick="corpAbrirPegar()">Agregar personas</button></div>';
+  if (!l.length) { cont.innerHTML = acc + '<div class="empty">Todavía no hay nadie en la lista. Con «Agregar personas» se pegan las filas de la planilla: nombre, área y CUIL.</div>'; return; }
   const rec = c => !c.cuil ? '<span class="lg-sub lg-ojo">Falta el CUIL</span>'
     : c.recibos ? e(lgPl(c.recibos, 'recibo', 'recibos')) + (/^\d{4}-\d{2}/.test(String(c.ultimo || '')) ? ' <span class="lg-sub">· último, ' + e(hiMesNombre(String(c.ultimo).slice(0, 7)).toLowerCase()) + '</span>' : '')
     : '<span class="lg-sub">' + (corpHay ? 'Sin recibos en Drive' : '—') + '</span>';
   const filas = l.map(c => '<tr class="lg-fila" onclick="lgIr(\'legajo\',\'corporativo\',\'' + e(c.id) + '\')">'
     + '<td><div class="lg-una"><span class="lg-nom">' + e(c.nombre) + '</span></div></td>'
-    + '<td class="lg-una">' + e(c.equipo || '—') + '</td><td class="lg-una">' + e(c.area || '—') + '</td><td class="lg-una">' + rec(c) + '</td></tr>').join('');
-  cont.innerHTML = acc + '<table class="lg-tabla lg-fija"><colgroup><col style="width:34%"><col style="width:16%"><col style="width:24%"><col style="width:26%"></colgroup>'
-    + '<thead><tr><th>Persona</th><th>Equipo</th><th>Área</th><th>Recibos de sueldo</th></tr></thead><tbody>' + filas + '</tbody></table>'
+    + '<td class="lg-una">' + e(corpArea(c) || '—') + '</td><td class="lg-una">' + rec(c) + '</td></tr>').join('');
+  cont.innerHTML = acc + '<table class="lg-tabla lg-fija"><colgroup><col style="width:38%"><col style="width:30%"><col style="width:32%"></colgroup>'
+    + '<thead><tr><th>Persona</th><th>Área</th><th>Recibos de sueldo</th></tr></thead><tbody>' + filas + '</tbody></table>'
     + '<div class="lg-pie">' + lgPl(l.length, 'persona', 'personas') + '</div>';
 }
 // Sus recibos: los mismos de recibos_de(), por el CUIL. No toca lgRecibosHay, que es de los legajos de la Nómina.
@@ -26646,7 +26652,7 @@ function corpPintarLegajo(c) {
   const rec = lgRecibos.id === c.id ? lgRecibos : { l: null, porLeer: 0, falla: false, hay: false }, recL = rec.l;
   const cab = '<div class="lg-card lg-c6"><div class="lg-cab"><div class="lg-avatar">' + e(ini) + '</div><div style="min-width:0">'
     + '<div class="lg-cab-n">' + e(c.nombre) + '</div>'
-    + '<div class="lg-cab-x">' + e([c.area || '', c.equipo || ''].filter(Boolean).join(' · ') || 'Sin área cargada') + '</div>'
+    + '<div class="lg-cab-x">' + e(corpArea(c) || 'Sin área cargada') + '</div>'
     + '<div class="lg-cab-chips"><span class="a-badge a-co">Corporativo</span>' + (c.cuil ? '<span class="lg-sub">CUIL ' + e(corpCuil(c.cuil)) + '</span>' : '<span class="lg-sub lg-ojo">Falta el CUIL</span>') + '</div></div>'
     + '<div class="lg-cab-acc"><button class="btn btn-sec btn-sm" onclick="corpAbrirEditar(\'' + e(c.id) + '\')">Editar</button><button class="btn btn-sec btn-sm" onclick="corpQuitar(\'' + e(c.id) + '\')">Quitar de la lista</button></div></div>'
     + '<div class="lg-nums">' + (c.cuil ? lgReciboNum(rec, "corpVerRecibos('" + e(c.id) + "')") : lgNumHTML('—', 'Recibos', 'falta el CUIL')) + '</div></div>';
@@ -26675,10 +26681,10 @@ function corpAbrirEditar(id) {
   const c = corpDe(id); if (!c) return; corpEditando = id;
   corpVentana('mCorp', '<div class="modal" style="max-width:520px"><div class="modal-title"><span>Editar</span><button class="mclose" onclick="closeM(\'mCorp\')">✕</button></div>'
     + '<div class="fg"><label>Nombre y apellido</label><input class="fi" id="coNom" maxlength="120"></div>'
-    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="fg"><label>Equipo</label><input class="fi" id="coEq" maxlength="80"></div><div class="fg"><label>Área</label><input class="fi" id="coAr" maxlength="80"></div></div>'
+    + '<div class="fg"><label>Área</label><input class="fi" id="coAr" maxlength="80"></div>'
     + '<div class="fg"><label>CUIL</label><input class="fi" id="coCuil" inputmode="numeric" maxlength="14" placeholder="Los 11 números" onkeydown="if(event.key===\'Enter\')corpGuardarUno()"></div>'
     + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mCorp\')">Cancelar</button><button class="btn btn-primary" id="coGuardar" onclick="corpGuardarUno()">Guardar</button></div></div>');
-  document.getElementById('coNom').value = c.nombre || ''; document.getElementById('coEq').value = c.equipo || ''; document.getElementById('coAr').value = c.area || ''; document.getElementById('coCuil').value = corpCuil(c.cuil);
+  document.getElementById('coNom').value = c.nombre || ''; document.getElementById('coAr').value = corpArea(c); document.getElementById('coCuil').value = corpCuil(c.cuil);
   showM('mCorp');
 }
 async function corpGuardarUno() {
@@ -26688,7 +26694,7 @@ async function corpGuardarUno() {
   if (cuil && !cuilValido(cuil)) { toast('Ese CUIL no es válido: revisá los números.'); return; }
   const b = document.getElementById('coGuardar'); if (b.disabled) return; b.disabled = true;
   let d = null;
-  try { const r = await sb.rpc('corporativo_guardar', { p: { personas: [{ id: c.id, nombre, equipo: document.getElementById('coEq').value, area: document.getElementById('coAr').value, cuil }] } }); if (r && !r.error) d = r.data; } catch (_) {}
+  try { const r = await sb.rpc('corporativo_guardar', { p: { personas: [{ id: c.id, nombre, equipo: '', area: document.getElementById('coAr').value, cuil }] } }); if (r && !r.error) d = r.data; } catch (_) {}
   b.disabled = false;
   if (!d || d.ok !== true) { toast('No se pudo guardar. Probá de nuevo.'); return; }
   if (d.errores && d.errores.length) { toast(d.errores[0].error + '.'); return; }
@@ -26697,8 +26703,9 @@ async function corpGuardarUno() {
   toast('Guardado.');
   await corpCargar();
 }
-// Lo pegado de la planilla, renglón por renglón: nombre, equipo y área, en ese orden. El CUIL puede estar en cualquier
-// columna (11 números, con o sin guiones) o faltar. Los números sueltos (DNI, legajo, fechas) y el encabezado no cuentan.
+// Lo pegado de la planilla, renglón por renglón: el nombre y, después, el área (la primera columna con texto). El CUIL
+// puede estar en cualquier columna (11 números, con o sin guiones) o faltar. Los números sueltos (DNI, legajo, fechas)
+// y el encabezado no cuentan.
 function corpLeerPegado(t) {
   const vistos = new Set(), l = [];
   String(t || '').split(/\r?\n/).forEach(renglon => {
@@ -26720,13 +26727,13 @@ function corpLeerPegado(t) {
     if (!nombre || /^(nombre|nombres?( y |\/)apellidos?|apellidos?( y |\/)nombres?|persona|empleado)$/i.test(nombre)) return;
     const malo = !!cuil && !cuilValido(cuil), k = cuil && !malo ? 'c' + cuil : 'n' + hiNorm(nombre);
     if (vistos.has(k)) return; vistos.add(k);
-    l.push({ nombre, equipo: (celdas[1] || '').replace(/\s+/g, ' ').trim(), area: (celdas[2] || '').replace(/\s+/g, ' ').trim(), cuil: malo ? '' : cuil, malo });
+    l.push({ nombre, area: (celdas.slice(1).find(x => x) || '').replace(/\s+/g, ' ').trim(), cuil: malo ? '' : cuil, malo });
   });
   return l;
 }
 function corpAbrirPegar() {
   corpVentana('mCorpPegar', '<div class="modal" style="max-width:780px"><div class="modal-title"><span>Agregar personas al Corporativo</span><button class="mclose" onclick="closeM(\'mCorpPegar\')">✕</button></div>'
-    + '<div class="fg"><label>Filas de la planilla</label><textarea class="fi" id="coPegar" style="height:150px" spellcheck="false" placeholder="Una persona por renglón: nombre, equipo, área y CUIL" oninput="corpPrevia()"></textarea></div>'
+    + '<div class="fg"><label>Filas de la planilla</label><textarea class="fi" id="coPegar" style="height:150px" spellcheck="false" placeholder="Una persona por renglón: nombre, área y CUIL" oninput="corpPrevia()"></textarea></div>'
     + '<div id="coPrevia"></div>'
     + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mCorpPegar\')">Cancelar</button><button class="btn btn-primary" id="coPegarOk" onclick="corpGuardarPegado()" disabled>Guardar</button></div></div>');
   document.getElementById('coPegar').value = ''; corpPrevia();
@@ -26738,20 +26745,84 @@ function corpPrevia() {
   b.disabled = !l.length; b.textContent = l.length ? 'Guardar ' + lgPl(l.length, 'persona', 'personas') : 'Guardar';
   document.getElementById('coPrevia').innerHTML = !l.length ? '<div class="lg-sub">El CUIL puede faltar: se completa después, desde el legajo de cada uno o pegando la lista de nuevo.</div>'
     : '<div class="lg-sub">' + e(lgPl(l.length, 'persona', 'personas') + ' · ' + con + ' con CUIL' + (mal ? ' · ' + mal + ' con el CUIL mal escrito (' + (mal === 1 ? 'queda' : 'quedan') + ' sin CUIL)' : '')) + '</div>'
-      + '<div class="co-prev"><table class="lg-tabla lg-lisa lg-fija" style="width:100%"><colgroup><col style="width:34%"><col style="width:18%"><col style="width:26%"><col style="width:22%"></colgroup><thead><tr><th>Persona</th><th>Equipo</th><th>Área</th><th>CUIL</th></tr></thead><tbody>'
-      + l.map(x => '<tr><td class="lg-una">' + e(x.nombre) + '</td><td class="lg-una">' + e(x.equipo || '—') + '</td><td class="lg-una">' + e(x.area || '—') + '</td><td class="lg-una">' + (x.malo ? '<span class="lg-ojo">Mal escrito</span>' : x.cuil ? e(corpCuil(x.cuil)) : '<span class="lg-sub">—</span>') + '</td></tr>').join('') + '</tbody></table></div>';
+      + '<div class="co-prev"><table class="lg-tabla lg-lisa lg-fija" style="width:100%"><colgroup><col style="width:42%"><col style="width:34%"><col style="width:24%"></colgroup><thead><tr><th>Persona</th><th>Área</th><th>CUIL</th></tr></thead><tbody>'
+      + l.map(x => '<tr><td class="lg-una">' + e(x.nombre) + '</td><td class="lg-una">' + e(x.area || '—') + '</td><td class="lg-una">' + (x.malo ? '<span class="lg-ojo">Mal escrito</span>' : x.cuil ? e(corpCuil(x.cuil)) : '<span class="lg-sub">—</span>') + '</td></tr>').join('') + '</tbody></table></div>';
 }
 async function corpGuardarPegado() {
   const l = corpLeerPegado(document.getElementById('coPegar').value); if (!l.length) return;
   const b = document.getElementById('coPegarOk'); if (b.disabled) return; b.disabled = true;
   let d = null;
-  try { const r = await sb.rpc('corporativo_guardar', { p: { personas: l.map(x => ({ nombre: x.nombre, equipo: x.equipo, area: x.area, cuil: x.cuil })) } }); if (r && !r.error) d = r.data; } catch (_) {}
+  try { const r = await sb.rpc('corporativo_guardar', { p: { personas: l.map(x => ({ nombre: x.nombre, equipo: '', area: x.area, cuil: x.cuil })) } }); if (r && !r.error) d = r.data; } catch (_) {}
   b.disabled = false;
   if (!d || d.ok !== true) { toast('No se pudo guardar. Probá de nuevo.'); return; }
   closeM('mCorpPegar');
   const er = d.errores || [];
   toast([d.nuevas ? lgPl(d.nuevas, 'persona agregada', 'personas agregadas') : '', d.cambiadas ? lgPl(d.cambiadas, 'actualizada', 'actualizadas') : '', !d.nuevas && !d.cambiadas && !er.length ? 'Ya estaban todas en la lista' : '',
     er.length ? 'no ' + (er.length === 1 ? 'entró' : 'entraron') + ': ' + er.slice(0, 3).map(x => x.nombre).join(', ') : ''].filter(Boolean).join(' · ') + '.');
+  await corpCargar();
+}
+// ── El CUIL, buscado en los recibos (22-dic, Thomas: «el CUIL, podés buscar en Drive y cambiarlo, está todo») ──
+// De cada recibo de Drive la plataforma ya guarda el nombre del archivo («RECIBO SUELDO NOVIEMBRE 2026 - APELLIDO
+// NOMBRE») y el CUIL que trae adentro. corporativo_cuil_buscar() empareja a quien no tiene CUIL con el recibo que lleva
+// su nombre y devuelve qué archivo encontró, no el CUIL; acá se revisa y corporativo_cuil_poner() lo guarda
+// (corporativo-cuil.sql). Queda tildado sólo lo que coincide justo y es único; lo parecido (un segundo nombre, dos
+// personas con el mismo nombre) se muestra sin tildar. Por persona se elige un solo recibo. En la ventana no se ve
+// ningún CUIL.
+let corpCuilL = null, corpCuilSel = {}, corpCuilDatos = null, corpCuilVez = 0;
+async function corpAbrirCuil() {
+  corpVentana('mCorpCuil', '<div class="modal" style="max-width:940px"><div class="modal-title"><span>Buscar los CUIL en los recibos</span><button class="mclose" onclick="closeM(\'mCorpCuil\')">✕</button></div>'
+    + '<div id="coCuilCuerpo"></div>'
+    + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mCorpCuil\')">Cancelar</button><button class="btn btn-primary" id="coCuilOk" onclick="corpCuilGuardar()" disabled>Guardar</button></div></div>');
+  const vez = ++corpCuilVez; corpCuilL = null; corpCuilSel = {}; corpCuilDatos = null; corpCuilPintar();
+  showM('mCorpCuil');
+  let d = null;
+  try { const r = await sb.rpc('corporativo_cuil_buscar'); if (r && !r.error && r.data && r.data.ok === true && Array.isArray(r.data.personas)) d = r.data; } catch (_) {}
+  if (vez !== corpCuilVez) return;
+  corpCuilDatos = d ? { porLeer: Number(d.por_leer) || 0 } : { falla: true };
+  corpCuilL = !d ? [] : d.personas.filter(p => p && p.id).map(p => ({ id: String(p.id), nombre: String(p.nombre || ''),
+    opciones: (Array.isArray(p.opciones) ? p.opciones : []).filter(o => o && o.archivo).map(o => ({ archivo: String(o.archivo), figura: String(o.figura || ''), ultimo: o.ultimo || null, seguro: o.seguro === true })) }));
+  corpCuilL.forEach(p => { if (p.opciones.length === 1 && p.opciones[0].seguro) corpCuilSel[p.id] = p.opciones[0].archivo; });
+  corpCuilPintar();
+}
+function corpCuilBoton() {
+  const b = document.getElementById('coCuilOk'); if (!b) return;
+  const n = Object.keys(corpCuilSel).length;
+  b.disabled = !n; b.textContent = n ? 'Guardar el CUIL de ' + lgPl(n, 'persona', 'personas') : 'Guardar';
+}
+function corpCuilPintar() {
+  const el = document.getElementById('coCuilCuerpo'); if (!el) return;
+  corpCuilBoton();
+  if (!corpCuilL) { el.innerHTML = '<div class="lg-vacio">Buscando en los recibos…</div>'; return; }
+  if (corpCuilDatos && corpCuilDatos.falla) { el.innerHTML = '<div class="lg-vacio">No se pudo buscar. Cerrá la ventana y probá de nuevo.</div>'; return; }
+  const con = corpCuilL.filter(p => p.opciones.length), sin = corpCuilL.filter(p => !p.opciones.length), porLeer = (corpCuilDatos && corpCuilDatos.porLeer) || 0;
+  const mes = u => /^\d{4}-\d{2}/.test(String(u || '')) ? hiMesNombre(String(u).slice(0, 7)) : '—';
+  const filas = con.map(p => p.opciones.map((o, j) => '<tr><td><input type="checkbox" class="co-tilde" data-p="' + e(p.id) + '" data-j="' + j + '" aria-label="' + e(p.nombre + ': ' + o.figura) + '"' + (corpCuilSel[p.id] === o.archivo ? ' checked' : '')
+    + ' onchange="corpCuilTocar(\'' + e(p.id) + '\',' + j + ',this.checked)"></td><td class="lg-una">' + (j ? '' : e(p.nombre)) + '</td><td class="co-rec">' + e(o.figura) + '</td><td class="lg-una lg-sub">' + e(mes(o.ultimo)) + '</td></tr>').join('')).join('');
+  el.innerHTML = (!corpCuilL.length ? '<div class="lg-vacio">Ya tienen todos su CUIL.</div>'
+      : !con.length ? '<div class="lg-vacio">No apareció ningún recibo con el nombre de estas personas.</div>'
+      : '<div class="lg-sub">Mirá que cada recibo sea de la persona. Se guarda el CUIL de las que queden tildadas.</div>'
+        + '<div class="co-prev co-alto"><table class="lg-tabla lg-lisa lg-fija" style="width:100%"><colgroup><col style="width:34px"><col style="width:26%"><col><col style="width:17%"></colgroup>'
+        + '<thead><tr><th></th><th>Persona</th><th>Recibo en Drive</th><th>Último</th></tr></thead><tbody>' + filas + '</tbody></table></div>')
+    + (sin.length && con.length ? '<div class="lg-sub" style="margin-top:12px">Sin recibo a su nombre: ' + e(sin.map(p => p.nombre).join(', ')) + '.</div>' : '')
+    + (porLeer ? '<div class="lg-sub" style="margin-top:12px">Todavía se están leyendo archivos de Drive (faltan ' + porLeer.toLocaleString('es-AR') + '): más adelante pueden aparecer más.</div>' : '');
+}
+// Un solo recibo por persona: al tildar uno se destildan los otros de la misma. No se repinta la tabla (no pierde el lugar).
+function corpCuilTocar(id, j, si) {
+  const p = (corpCuilL || []).find(x => x.id === id), o = p && p.opciones[j]; if (!o) return;
+  if (si) corpCuilSel[id] = o.archivo; else if (corpCuilSel[id] === o.archivo) delete corpCuilSel[id];
+  document.querySelectorAll('#coCuilCuerpo input.co-tilde').forEach(c => { if (c.dataset.p !== id) return; const x = p.opciones[+c.dataset.j]; c.checked = !!x && corpCuilSel[id] === x.archivo; });
+  corpCuilBoton();
+}
+async function corpCuilGuardar() {
+  const personas = Object.keys(corpCuilSel).map(id => ({ id, archivo: corpCuilSel[id] })); if (!personas.length) return;
+  const b = document.getElementById('coCuilOk'); if (b.disabled) return; b.disabled = true;
+  const vez = corpCuilVez; let d = null;
+  try { const r = await sb.rpc('corporativo_cuil_poner', { p: { personas } }); if (r && !r.error) d = r.data; } catch (_) {}
+  if (vez === corpCuilVez) corpCuilBoton();
+  if (!d || d.ok !== true) { toast('No se pudo guardar. Probá de nuevo.'); return; }
+  if (vez === corpCuilVez) closeM('mCorpCuil');
+  const er = d.errores || [], n = Number(d.puestos) || 0;
+  toast([n ? 'CUIL cargado a ' + lgPl(n, 'persona', 'personas') : '', er.length ? 'no ' + (er.length === 1 ? 'entró' : 'entraron') + ': ' + er.slice(0, 3).map(x => x.nombre).join(', ') : ''].filter(Boolean).join(' · ') + '.');
   await corpCargar();
 }
 async function corpQuitar(id) {
