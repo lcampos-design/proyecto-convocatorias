@@ -6022,7 +6022,7 @@ async function loadAll() {
   const porIdPersona = new Map((people || []).map(x => [x.id, x]));
   posts = (postData || []).map(p => {
     const persona = porIdPersona.get(p.persona_id);
-    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, diasNo: p.dias_no || '', dias: p.dias || '', backup: !!p.backup, uniforme: (p.uniforme && typeof p.uniforme === 'object') ? p.uniforme : {} };
+    return { id: p.id, convId: p.conv_id, puestoId: p.puesto_id, personaId: p.persona_id, nombre: p.nombre, estado: p.estado, notas: p.notas || '', asistencia: p.asistencia || null, presentes: (p.presentes && typeof p.presentes === 'object') ? p.presentes : {}, asignaciones: (p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}, turnosVisto: p.turnos_visto || null, elementos: (p.elementos && typeof p.elementos === 'object') ? p.elementos : {}, presentesHora: (p.presentes_hora && typeof p.presentes_hora === 'object') ? p.presentes_hora : {}, cuit: persona?.cuit || p.cuit || null, confirmacion: p.confirmacion || null, confirmacion_at: p.confirmacion_at || null, creado: p.created_at || null, diasNo: p.dias_no || '', dias: p.dias || '', backup: !!p.backup, uniforme: (p.uniforme && typeof p.uniforme === 'object') ? p.uniforme : {}, sectores: !('sectores' in p) ? null : (p.sectores && typeof p.sectores === 'object' && !Array.isArray(p.sectores)) ? p.sectores : {} };
   });
   // Turnos de acreditaciones (24-nov): la columna está si la trae alguna postulación (turnos-acreditaciones.sql).
   asignacionesEnBase = !(postData || []).length || Object.prototype.hasOwnProperty.call(postData[0], 'asignaciones');
@@ -9610,7 +9610,7 @@ async function vivoRefrescar() {
       const x = porId.get(r.id);
       if (!x) {
         const persona = personaDe.get(r.persona_id);
-        posts.push({ id: r.id, convId: r.conv_id, puestoId: r.puesto_id, personaId: r.persona_id, nombre: r.nombre, estado: r.estado, notas: r.notas || '', asistencia: r.asistencia || null, presentes: (r.presentes && typeof r.presentes === 'object') ? r.presentes : {}, asignaciones: (r.asignaciones && typeof r.asignaciones === 'object') ? r.asignaciones : {}, turnosVisto: r.turnos_visto || null, elementos: (r.elementos && typeof r.elementos === 'object') ? r.elementos : {}, presentesHora: (r.presentes_hora && typeof r.presentes_hora === 'object') ? r.presentes_hora : {}, cuit: (persona && persona.cuit) || r.cuit || null, confirmacion: r.confirmacion || null, confirmacion_at: r.confirmacion_at || null, creado: r.created_at || null, diasNo: r.dias_no || '', dias: r.dias || '', backup: !!r.backup, uniforme: (r.uniforme && typeof r.uniforme === 'object') ? r.uniforme : {} });
+        posts.push({ id: r.id, convId: r.conv_id, puestoId: r.puesto_id, personaId: r.persona_id, nombre: r.nombre, estado: r.estado, notas: r.notas || '', asistencia: r.asistencia || null, presentes: (r.presentes && typeof r.presentes === 'object') ? r.presentes : {}, asignaciones: (r.asignaciones && typeof r.asignaciones === 'object') ? r.asignaciones : {}, turnosVisto: r.turnos_visto || null, elementos: (r.elementos && typeof r.elementos === 'object') ? r.elementos : {}, presentesHora: (r.presentes_hora && typeof r.presentes_hora === 'object') ? r.presentes_hora : {}, cuit: (persona && persona.cuit) || r.cuit || null, confirmacion: r.confirmacion || null, confirmacion_at: r.confirmacion_at || null, creado: r.created_at || null, diasNo: r.dias_no || '', dias: r.dias || '', backup: !!r.backup, uniforme: (r.uniforme && typeof r.uniforme === 'object') ? r.uniforme : {}, sectores: !('sectores' in r) ? null : (r.sectores && typeof r.sectores === 'object' && !Array.isArray(r.sectores)) ? r.sectores : {} });
         cambio = true; return;
       }
       // Una marca que se acaba de cambiar desde acá no se pisa con lo que se pidió antes de guardarla.
@@ -17938,7 +17938,7 @@ async function openAppDatos(vista) {
   document.getElementById('adTitulo').textContent = String(c.nombre || '').split(' — ')[0] + ' · De la app';
   document.getElementById('adCuerpo').innerHTML = '<div class="empty">Cargando…</div>';
   showM('mAppDatos');
-  await cargarComsApp(c.id);
+  await Promise.all([cargarComsApp(c.id), adRefrescarSectores(c.id)]);
   renderAppDatos();
 }
 function adIrA(v) { appDatosVista = v; renderAppDatos(); }
@@ -17948,7 +17948,10 @@ function renderAppDatos() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const coms = appComs[c.id], conEl = posts.filter(x => x.convId === c.id && Object.keys(x.elementos || {}).length);
   const nEl = conEl.reduce((s, x) => s + Object.keys(x.elementos).length, 0);
-  document.getElementById('adTabs').innerHTML = [['comentarios', 'Comentarios', coms ? coms.length : 0], ['elementos', 'Elementos entregados', nEl]]
+  // 22-dic: los sectores que anotan los supervisores (dónde está cada uno), si ya se corrió sectores-externos.sql.
+  const conSec = adHaySectores(), secL = conSec ? adSectoresFilas(c) : [];
+  if (appDatosVista === 'sectores' && !conSec) appDatosVista = 'comentarios';
+  document.getElementById('adTabs').innerHTML = [['comentarios', 'Comentarios', coms ? coms.length : 0], ['elementos', 'Elementos entregados', nEl]].concat(conSec ? [['sectores', 'Sectores', secL.length]] : [])
     .map(([k, t, n]) => `<button type="button" class="${appDatosVista === k ? 'on' : ''}" onclick="adIrA('${k}')">${t}${n ? ' · ' + n : ''}</button>`).join('');
   const el = document.getElementById('adCuerpo');
   if (coms === null) { el.innerHTML = '<div class="empty">Para ver lo que cargan en la app falta correr <b>pedidos-mercedes-6dic.sql</b> en Supabase.</div>'; return; }
@@ -17959,6 +17962,14 @@ function renderAppDatos() {
       <div class="tbl-wrap" style="margin:0"><table class="tg-tabla"><thead><tr><th>Turno</th><th>De quién</th><th>Tipo</th><th>Comentario</th><th>Lo dejó</th></tr></thead><tbody>
       ${coms.map(k => `<tr><td>${e(adSlotTexto(c, k.slot))}</td><td><b>${e(quien(k))}</b></td><td><span class="ad-tipo${k.tipo === 'liquidacion' ? ' liq' : ''}">${k.tipo === 'liquidacion' ? 'Liquidación' : 'Feedback'}</span>${k.horas ? '<div class="tg-gris">' + horasTxt(k.horas) + ' h extra</div>' : ''}${k.monto ? '<div class="tg-gris">' + (Number(k.monto) < 0 ? '−' : '+') + tgPlata(Math.abs(Number(k.monto))) + '</div>' : ''}</td><td>${e(k.texto || '')}</td><td class="tg-gris">${e(k.autor || '')}<div>${e(new Date(k.creado).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }))}</div></td></tr>`).join('')}
       </tbody></table></div>`;
+    return;
+  }
+  if (appDatosVista === 'sectores') {
+    if (!secL.length) { el.innerHTML = '<div class="empty">Todavía no anotaron sectores. Se anotan en la app, en Pasar lista: «Sector» en cada persona o «Asignar sector» para varios a la vez.</div>'; return; }
+    el.innerHTML = `<div class="tbl-wrap" style="margin:0"><table class="tg-tabla"><thead><tr><th>Día</th><th>Sector</th><th>Apellido y nombre</th><th>Puesto</th></tr></thead><tbody>
+    ${secL.map(f => `<tr><td>${e(adSlotTexto(c, f.k))}</td><td>${e(f.v)}</td><td>${e(tgNombreCorto(f.x))}</td><td>${e(((c.puestos || []).find(p => p.id === f.x.puestoId) || {}).nombre || '')}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="tg-liq-acc"><button type="button" class="btn btn-sec" onclick="adExcelSectores()">Descargar Excel</button></div>`;
     return;
   }
   // Elementos: una fila por persona y día, para saber quién tiene cada chaleco.
@@ -17972,6 +17983,32 @@ function renderAppDatos() {
     ${filas.map(f => `<tr><td>${e(adSlotTexto(c, f.k))}</td><td><b>${e(tgNombreCorto(f.x))}</b></td><td>${e(((c.puestos || []).find(p => p.id === f.x.puestoId) || {}).nombre || '')}</td>${conCh ? '<td>' + (f.v.chaleco ? (f.v.chaleco === true ? 'Sí' : 'Nº ' + e(f.v.chaleco)) : '') + '</td>' : ''}<td>${f.v.gorra ? 'Sí' : ''}</td>${nRe ? ['Remera', 'Chomba', 'Campera'].map(n => '<td>' + adPrendaTd(adPrenda(f.v, n)) + '</td>').join('') + '<td>' + e(adFalta(f.v)) + '</td>' : ''}${conOt ? '<td>' + e(adOtro(f.v)) + '</td>' : ''}</tr>`).join('')}
     </tbody></table></div>
     <div class="tg-liq-acc"><button type="button" class="btn btn-sec" onclick="adExcelElementos()">Descargar Excel</button></div>`;
+}
+// ── Los sectores de la app (22-dic, Mercedes y Martina: «los supervisores ponen en dónde están los chicos») ── Cada supervisor
+// anota en la app el sector de su gente, por turno o por día (postulaciones.sectores, sectores-externos.sql). Acá se ven
+// ordenados por día, sector y nombre. Sin el SQL corrido (la columna no existe), la pestaña no aparece.
+const adHaySectores = () => posts.some(x => x.sectores);
+function adSectoresFilas(c) {
+  const l = [];
+  posts.filter(x => x.convId === c.id && x.estado !== 'rechazado').forEach(x => Object.entries(x.sectores || {}).forEach(([k, v]) => { if (typeof v === 'string' && v.trim()) l.push({ x, k, v: v.trim(), ord: adSlotOrden(c, k) }); }));
+  return l.sort((a, b) => a.ord.localeCompare(b.ord, 'es', { numeric: true }) || a.v.localeCompare(b.v, 'es', { numeric: true }) || tgNombreCorto(a.x).localeCompare(tgNombreCorto(b.x), 'es'));
+}
+// Al abrir «De la app» se piden de nuevo los sectores del evento: el panel no los refresca solo mientras está abierto.
+async function adRefrescarSectores(convId) {
+  if (!adHaySectores()) return;
+  try {
+    const { data, error } = await sb.from('postulaciones').select('id,sectores').eq('conv_id', convId);
+    if (error || !Array.isArray(data)) return;
+    const porId = new Map(data.map(r => [r.id, r.sectores]));
+    posts.forEach(x => { if (x.convId === convId && porId.has(x.id)) { const s = porId.get(x.id); x.sectores = s && typeof s === 'object' && !Array.isArray(s) ? s : {}; } });
+  } catch (_) {}
+}
+async function adExcelSectores() {
+  const c = convs.find(x => x.id === currentConvId); if (!c) return;
+  const l = adSectoresFilas(c); if (!l.length) { toast('Todavía no anotaron sectores'); return; }
+  const filas = [['Día', 'Turno', 'Sector', 'Apellido y nombre', 'CUIL', 'Puesto']];
+  l.forEach(({ x, k, v }) => { const t = tgSlot(c, k), per = personaPorId(x.personaId); filas.push([fechaDMA(t ? t.fecha : k), (t && t.nombre) || '', v, tgNombreCorto(x), tgCuil((per && per.cuit) || x.cuit || ''), ((c.puestos || []).find(p => p.id === x.puestoId) || {}).nombre || '']); });
+  await descargarLibro('sectores-' + String(c.nombre || 'evento').split(' — ')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.xlsx', [{ nombre: 'Sectores', filas }]);
 }
 async function adExcelElementos() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
@@ -23933,7 +23970,7 @@ function renderPartes() {
   { const dos = !!c && conPartes(c), ver = (id, si) => { const b = document.getElementById(id); if (b) b.style.display = si ? '' : 'none'; };
     if (dos && detParteConv !== c.id) { detParteConv = c.id; detParte = parteInicial(c); }
     ver('btnEditConv', !dos); ver('btnEditAcr', dos && detParte === 'acreditaciones'); ver('btnEditServ', dos && detParte === 'servicios'); ver('btnDatosEvento', dos);
-    const conMontos = !!c && !esGeneral(c) && normArea(c.area) !== 'movistar_arena'; ver('btnMontos', conMontos); ver('btnAppDatos', conMontos); ver('btnPlantillaMail', conMontos); ver('btnUniformes', baseEsArena(c));
+    const conMontos = !!c && !esGeneral(c) && normArea(c.area) !== 'movistar_arena'; ver('btnMontos', conMontos); ver('btnAppDatos', conMontos); { const d = document.querySelector('#btnAppDatos span span'); if (d) d.textContent = 'Los comentarios que dejan los encargados en cada turno' + (adHaySectores() ? ', los elementos entregados (chalecos, gorras) y el sector de cada uno' : ' y los elementos entregados (chalecos, gorras)'); } ver('btnPlantillaMail', conMontos); ver('btnUniformes', baseEsArena(c));
     { const t = document.getElementById('accLiqTxt'); if (t) t.textContent = dos && detParte === 'servicios' ? 'Los días con presente por lo que cobra cada puesto, con las horas extra y los ajustes; se baja en Excel o se manda a Liquidaciones' : 'Lo que cobra cada persona según los contratos que salieron, con el CBU; se baja en Excel'; }
     if (conMontos) { const pr = montosProblemas(c, dos ? detParte : null), b = document.getElementById('btnMontos'); ver('btnMontosDot', pr.length); if (b) b.title = pr.length ? 'Para revisar: ' + pr.join(' · ') : 'Lo que cobra cada puesto y cada turno: así sale en el mail y en el contrato'; } }
   if (!c || !conPartes(c)) { box.innerHTML = ''; return; }
