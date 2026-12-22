@@ -15,6 +15,10 @@
 // link vence en ese momento). Si ya lo firmó, queda y el panel lo avisa.
 // Todo lo que pasó con cada fila queda en planilla_presentes, para el panel.
 //
+// Los valores de una fecha (22-dic): un show puede pagar otro monto ese día (jornada extendida). Van aparte del
+// tarifario del mes, en config.contratos_presentes_fechas["2026-12-22"].puestos, y valen sólo para los contratos de
+// esa fecha (ver tarifaDe).
+//
 // Se puede llamar las veces que haga falta: lo que ya está hecho no se repite.
 // Manda hasta MAX_ENVIOS mails por llamada (Resend admite 2 por segundo y la
 // función tiene un tiempo máximo): el resto vuelve como "pendientes" y el
@@ -178,10 +182,19 @@ export function puestoDe(cfg, sector, rol, obs) {
 }
 // El monto y el puesto de una fila en un mes: el puesto según el sector y el monto de ese puesto
 // en ese mes (config.contratos_presentes.meses["2026-11"].puestos).
-export function tarifaDe(cfg, fecha, sector, rol, obs) {
+// 22-dic (el show de Disney salió con los valores de 6 horas y era jornada extendida; para rehacer los contratos se
+// cambió el tarifario del mes y se volvió a dejar como estaba, con contratos saliendo en el medio): una fecha puede
+// tener sus propios valores, que valen sólo para los contratos de ese día. Van en otra clave de config
+// (contratos_presentes_fechas: { "2026-12-22": { puestos: { "Orientador": 58880, … } } }) para que guardar los montos
+// del mes desde el panel no los pise. El puesto que no figura en la fecha lleva el del mes.
+export function tarifaDe(cfg, fecha, sector, rol, obs, fechas) {
   const mes = cfg && cfg.meses && cfg.meses[String(fecha).slice(0, 7)];
   const puesto = puestoDe(cfg, sector, rol, obs);
-  if (!mes || !puesto) return null;
+  if (!puesto) return null;
+  const dia = fechas && typeof fechas === 'object' ? fechas[String(fecha)] : null;
+  const propio = montoANumero(buscarClave(dia && typeof dia === 'object' ? dia.puestos : null, claveSector(puesto)));
+  if (propio > 0) return { monto: propio, puesto, deLaFecha: true };
+  if (!mes) return null;
   const monto = montoANumero(buscarClave(mes.puestos, claveSector(puesto)));
   return monto > 0 ? { monto, puesto } : null;
 }
@@ -506,7 +519,7 @@ export function decidir(fila, ctx) {
     if (!String(persona.email || '').includes('@')) return { resultado: 'sin_mail', detalle: ctx.disponibilidad ? 'No tiene mail en la nómina ni en la disponibilidad del mes' : 'No tiene mail en la nómina' };
     if (!ctx.plantilla) return { resultado: 'sin_plantilla', detalle: 'Falta el modelo de contrato en el panel' };
     if (!ctx.conv) return { resultado: 'sin_show', detalle: ctx.ext ? 'No hay un evento de Externos con esa fecha y ese nombre en el panel (se crea desde el calendario de Externos, en "Disponibilidad del mes")' : 'No hay un show del Arena con esa fecha en el panel' };
-    const tarifa = ctx.ext ? tarifaExterna(ctx.tarifas, fila.sector) : tarifaDe(ctx.cfg, ctx.fecha, fila.sector, fila.rol, fila.obs);
+    const tarifa = ctx.ext ? tarifaExterna(ctx.tarifas, fila.sector) : tarifaDe(ctx.cfg, ctx.fecha, fila.sector, fila.rol, fila.obs, ctx.fechas);
     if (!tarifa && ctx.ext) return { resultado: 'sin_monto', detalle: sinMontoExterno(ctx, fila.sector) };
     if (!tarifa) { const p = puestoDe(ctx.cfg, fila.sector, fila.rol, fila.obs); return { resultado: 'sin_monto', detalle: p ? 'Falta el monto de ' + p + ' para ' + String(ctx.fecha).slice(5, 7) + '/' + String(ctx.fecha).slice(0, 4) : 'Falta decir qué puesto lleva ' + (fila.sector || 'ese sector') }; }
     // La P es de hace un rato: todavía no (por si fue un error). Sale en una vuelta siguiente.
@@ -594,7 +607,7 @@ export default async function handler(req, res) {
   const [rc, rp0, rcfg, rconv] = await Promise.all([
     sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,estado,token,email,nombre&fecha_show=eq.${fecha}&origen=eq.${origen}&estado=neq.anulado`),
     sbJson(servicio, conMarca ? `planilla_presentes?select=${colsPres},area&fecha=eq.${fecha}&area=in.(${area},${AREA_ARCHIVOS})` : `planilla_presentes?select=${colsPres}&fecha=eq.${fecha}&area=eq.${area}`),
-    sbJson(servicio, `config?select=key,value&key=in.(contratos_presentes,contrato_plantilla,contrato_empresas)`),
+    sbJson(servicio, `config?select=key,value&key=in.(contratos_presentes,contratos_presentes_fechas,contrato_plantilla,contrato_empresas)`),
     sbJson(servicio, `convocatorias?select=id,nombre,venue,area,fecha,centro_control&area=eq.${ext ? 'externos' : 'movistar_arena'}&fecha=like.*${fecha}*`)
   ]);
   // Sin la columna "area" (antes de correr contratos-presentes-externos.sql), el Arena sigue como siempre.
@@ -617,6 +630,8 @@ export default async function handler(req, res) {
   }
   const cfgs = Object.fromEntries((rcfg.data || []).map(x => [x.key, x.value]));
   const cfg = cfgs.contratos_presentes || {};
+  // Los valores propios de algunas fechas (22-dic, ver tarifaDe). Sólo el Arena: en Externos el monto viene de la INFO RRHH.
+  const fechas = !ext && cfgs.contratos_presentes_fechas && typeof cfgs.contratos_presentes_fechas === 'object' ? cfgs.contratos_presentes_fechas : {};
   const conv = ext ? elegirEvento(rconv.ok ? rconv.data : [], [show].concat(Array.isArray(cuerpo.nombres) ? cuerpo.nombres.slice(0, 3).map(String) : []))
     : elegirShow(rconv.ok ? rconv.data : [], show);
   // El modelo: el de LEG si el evento sale por LEG (30-nov, config.contrato_empresas); si no, el de SBS.
@@ -684,7 +699,7 @@ export default async function handler(req, res) {
     const rpt = await sbJson(servicio, `contratos?select=id,persona_id,doc_nucleo,cuil,estado,origen,turno_id&conv_id=eq.${conv.id}&origen=eq.turno&turno_id=like.periodo%3A*&estado=neq.anulado`);
     if (rpt.ok && Array.isArray(rpt.data)) rpt.data.forEach(c => claveMapaPeriodo(c).forEach(k => { if (!periodo.has(k)) periodo.set(k, c); }));
   }
-  const ctx = { personas, contratos, porId, porPersona, antes, cfg, plantilla, conv, fecha, disponibilidad: Number(cuerpo.disponibilidad) > 0, ext, tarifas, periodo };
+  const ctx = { personas, contratos, porId, porPersona, antes, cfg, fechas, plantilla, conv, fecha, disponibilidad: Number(cuerpo.disponibilidad) > 0, ext, tarifas, periodo };
 
   // Revisar (desde el script, antes del show): qué pasaría si todos tuvieran "P", sin mandar ni guardar nada.
   if (cuerpo.simular) {
@@ -752,7 +767,7 @@ export default async function handler(req, res) {
             continue;
           }
           c = ri.data[0];
-          await sbFetch(servicio, 'contrato_eventos', { method: 'POST', body: { contrato_id: c.id, tipo: 'creado', meta: { origen, archivo, sector: fila.sector || null } } });
+          await sbFetch(servicio, 'contrato_eventos', { method: 'POST', body: { contrato_id: c.id, tipo: 'creado', meta: Object.assign({ origen, archivo, sector: fila.sector || null }, t.deLaFecha ? { valores: 'de la fecha' } : {}) } });
           contratos.set(p.nucleo, c);
         }
         contratoId = c.id;
