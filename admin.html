@@ -1633,6 +1633,14 @@ body.pl-modo{overflow:hidden}
 .pp-sub{font-size:13.5px;font-weight:600;margin:0 0 10px}
 .pp-falta{display:flex;align-items:flex-start;gap:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.5;margin-bottom:14px}
 .pp-fuera{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:8px 12px;font-size:12.5px;line-height:1.5;margin-top:10px}
+/* Por presente: las fechas con otro valor (22-dic), debajo de los montos del mes. */
+.pp-fechas{margin-top:14px;padding-top:12px;border-top:1px solid var(--r-line)}
+.pp-fechas-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;font-weight:600;margin-bottom:4px}
+.pp-fecha{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 0;font-size:13px}
+.pp-fecha+.pp-fecha{border-top:1px solid var(--r-line)}
+.pp-fecha>div{min-width:0}
+.pp-fecha-v{font-size:12px;color:var(--r-muted);line-height:1.5;margin-top:2px}
+.pp-fila>span>small{display:block;font-size:11.5px;color:var(--r-muted);margin-top:1px}
 .lbl-auto{font-weight:500;text-transform:none;letter-spacing:0;color:#9ca3af;font-size:10.5px;margin-left:5px}
 
 
@@ -5226,6 +5234,15 @@ body.vidrio .cv-row-acts .btn-danger:hover,body.vidrio td .btn-danger:hover,body
     </div>
     <div id="ppVBody"></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mPpVista')">Cerrar</button></div>
+  </div>
+</div>
+
+<!-- Contratos por presente (Arena): los valores propios de una fecha (22-dic) -->
+<div class="modal-bg" id="mPpFecha" style="display:none" onclick="bgClose('mPpFecha',event)">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-title"><span id="ppFTit">Valores de una fecha</span><button class="mclose" onclick="closeM('mPpFecha')">✕</button></div>
+    <div id="ppFBody"></div>
+    <div class="ma"><button class="btn btn-danger" id="ppFQuitar" style="margin-right:auto" onclick="ppFechaQuitar()">Quitar esta fecha</button><button class="btn btn-sec" onclick="closeM('mPpFecha')">Cancelar</button><button class="btn btn-primary" id="ppFOk" onclick="ppFechaGuardar()">Guardar</button></div>
   </div>
 </div>
 
@@ -22948,8 +22965,34 @@ const PP_RESULTADO = {
   // 20-dic: la «P» que la planilla traía antes del día del show (copiada de otra); no manda el contrato hasta que la borren y la pongan de nuevo.
   antes_del_show: ['#fef3c7', '#92400e', 'La «P» ya venía puesta'],
   // 21-dic, Externos: la «P» de un día que todavía no llegó (el contrato sale ese día, si sigue puesta).
-  antes_del_dia: ['#fef3c7', '#92400e', 'Ese día no llegó']
+  antes_del_dia: ['#fef3c7', '#92400e', 'Ese día no llegó'],
+  // 22-dic: la fila con «P» que tenía contrato y ya no (se borró): no es «Firmado» ni «Ya tenía el contrato».
+  sin_contrato: ['#fef3c7', '#92400e', 'Sin contrato']
 };
+// 22-dic (los contratos del show se borraron para rehacerlos con otro valor y «Por presente» seguía diciendo «Firmado» o
+// «Ya tenía el contrato»): sin contrato, la fila mostraba lo último que anotó la plataforma. La que tiene la «P», decía
+// que tenía contrato y ya no lo tiene, se muestra como «Sin contrato» y cuenta entre lo que está por salir.
+const PP_CON_CONTRATO = ['enviado', 'ya_tenia', 'firmado', 'por_google'];
+const ppSinContrato = f => f.marca === 'P' && !f.contrato_id && PP_CON_CONTRATO.includes(f.resultado);
+const ppPorSalir = f => f.marca === 'P' && !f.contrato_id && (PP_CON_CONTRATO.includes(f.resultado) || f.resultado === 'pendiente' || f.resultado === 'en_espera');
+const PP_DETALLE_SIN = 'Se borró su contrato: sale de nuevo cuando la planilla se vuelva a leer (al cambiar algo en ella)';
+// Los valores propios de algunas fechas (config «contratos_presentes_fechas», aparte del tarifario del mes para que
+// «Guardar montos y bloques» no los pise; los usa api/presentes-planilla.js): { "2026-12-22": { motivo, puestos: { … } } }.
+let ppFechasCfg = {}, ppFechaEdit = '';
+function ppFechasLimpias(v) {
+  const out = {};
+  if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).forEach(f => {
+    const x = v[f];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f) && x && typeof x === 'object' && x.puestos && typeof x.puestos === 'object' && !Array.isArray(x.puestos)) out[f] = { motivo: String(x.motivo || ''), puestos: x.puestos };
+  });
+  return out;
+}
+// El monto propio de un puesto en una fecha (0 si no tiene: lleva el del mes).
+function ppMontoFecha(fecha, puesto) {
+  const d = ppFechasCfg[fecha]; if (!d) return 0;
+  const k = Object.keys(d.puestos).find(x => ppClave(x) === ppClave(puesto));
+  return k ? montoANumero(d.puestos[k]) : 0;
+}
 const PP_PROBLEMAS = ['sin_persona', 'cuil_incompleto', 'sin_mail', 'sin_monto', 'sin_show', 'sin_plantilla', 'error_mail', 'firmado_ausente', 'doc_distinto', 'antes_del_show'];
 let ppCfg = null, ppMes = '', ppFilas = null, ppContratos = {}, ppAbiertas = new Set();
 const ppClave = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -22964,9 +23007,10 @@ async function renderPorPresente(recargar) {
     // De a tandas (2-dic): Supabase corta en 1.000 filas por pedido; con un límite fijo y sin orden, los contratos de
     // las fechas nuevas quedaban afuera y la sección decía "0 contratos" aunque hubieran salido.
     const leerPP = cols => traerEnTandas((a, b) => sb.from('planilla_presentes').select(cols).gte('fecha', desde).order('fecha', { ascending: false }).order('cuil').range(a, b), 'planilla_presentes');
-    let [rf, rk] = await Promise.all([
+    let [rf, rk, rkf] = await Promise.all([
       leerPP(colsPP + ',area'),
-      sb.from('config').select('value').eq('key', 'contratos_presentes').maybeSingle()
+      sb.from('config').select('value').eq('key', 'contratos_presentes').maybeSingle(),
+      sb.from('config').select('value').eq('key', 'contratos_presentes_fechas').maybeSingle()
     ]);
     if (rf.error && /area/.test(rf.error.message || '')) rf = await leerPP(colsPP);
     if (rf.error) { cont.innerHTML = '<div class="empty">' + (/planilla_presentes/.test(rf.error.message || '') ? 'Primero hay que correr contratos-presentes.sql en Supabase.' : 'No se pudo cargar: ' + e(rf.error.message || '')) + '</div>'; return; }
@@ -22977,11 +23021,12 @@ async function renderPorPresente(recargar) {
     ppContratos = {}; (await Promise.all(tandasC)).forEach(r => (r.data || []).forEach(c => { ppContratos[c.id] = c; }));
     ppCfg = (rk.data && rk.data.value && typeof rk.data.value === 'object') ? rk.data.value : { venue: 'Movistar Arena', porDefecto: 'Orientador', sectores: {}, roles: {}, meses: {} };
     if (!ppCfg.meses) ppCfg.meses = {};
+    ppFechasCfg = ppFechasLimpias(rkf && rkf.data && rkf.data.value);
   }
   // Las filas del área que se está viendo (Arena o Externos).
   const ppExt = ctArea === 'externos', ppDe = ppFilas.filter(f => (f.area || 'arena') === (ppExt ? 'externos' : 'arena'));
   const hoyMes = hoyLocalISO().slice(0, 7);
-  const meses = [...new Set([hoyMes].concat(Object.keys(ppCfg.meses), ppDe.map(f => String(f.fecha).slice(0, 7))))].sort().reverse();
+  const meses = [...new Set([hoyMes].concat(Object.keys(ppCfg.meses), ppDe.map(f => String(f.fecha).slice(0, 7)), ppExt ? [] : Object.keys(ppFechasCfg).map(f => f.slice(0, 7))))].sort().reverse();
   if (!ppMes) ppMes = hoyMes;
   // Los puestos y su monto en el mes (como el Excel de cada mes). Un mes nuevo arranca con los
   // puestos del último que tenga montos, para completar.
@@ -23010,6 +23055,7 @@ async function renderPorPresente(recargar) {
       <div class="pp-cab"><strong>Montos por jornada</strong><select class="filt" onchange="ppMes=this.value;renderPorPresente()">${meses.map(m => `<option value="${m}"${m === ppMes ? ' selected' : ''}>${e(m.slice(5) + '/' + m.slice(0, 4))}</option>`).join('')}</select></div>
       <div class="pp-ayuda">Lo que cobra cada puesto en el mes. Sin monto, el contrato de ese puesto no sale (queda "Falta el monto").</div>
       <div class="pp-lista">${puestos.map((p, i) => `<label class="pp-fila${montoDe(p) ? '' : ' falta'}"><span>${e(p)}${!montoDe(p) && enUso.has(ppClave(p)) ? '<span class="pp-tag">sin monto</span>' : ''}<input type="hidden" id="ppPu${i}" value="${e(p)}"></span><input class="fi" id="ppM${i}" value="${montoDe(p) ? e(montoTexto(montoDe(p))) : ''}" placeholder="$48.200" inputmode="decimal"></label>`).join('')}</div>
+      ${ppFechasHTML()}
     </div>
     <div class="ct-caja pp-caja">
       <div class="pp-cab"><strong>Qué puesto lleva cada bloque de la planilla</strong></div>
@@ -23039,15 +23085,17 @@ async function renderPorPresente(recargar) {
     const firmados = c.filter(x => x.estado === 'firmado').length, anulados = c.filter(x => x.estado === 'anulado').length, salieron = c.filter(x => x.estado !== 'anulado').length;
     const problemas = filas.filter(f => PP_PROBLEMAS.includes(f.resultado)), abierta = ppAbiertas.has(g);
     const fuera = !ppExt && esAdmin() ? ppFueraDe(filas, ppContratos) : [];
-    const fila = f => { const ct = f.contrato_id && ppContratos[f.contrato_id]; return `<tr><td>${e([f.apellido, f.nombre].filter(Boolean).join(', ') || f.cuil)}</td><td>${e(f.sector || '')}</td><td style="font-family:monospace;font-size:12px">${e(f.cuil)}</td><td>${e(f.marca || '—')}</td><td>${ct ? estadoBadge(ct.estado) : ppBadge(ppExt && f.resultado === 'antes_del_show' ? 'antes_del_dia' : f.resultado)}</td><td style="font-size:12px;color:var(--r-muted)">${e(f.detalle || '')}</td></tr>`; };
-    const lista = abierta ? filas : problemas;
+    const fila = f => { const ct = f.contrato_id && ppContratos[f.contrato_id]; return `<tr><td>${e([f.apellido, f.nombre].filter(Boolean).join(', ') || f.cuil)}</td><td>${e(f.sector || '')}</td><td style="font-family:monospace;font-size:12px">${e(f.cuil)}</td><td>${e(f.marca || '—')}</td><td>${ct ? estadoBadge(ct.estado) : ppBadge(ppSinContrato(f) ? 'sin_contrato' : ppExt && f.resultado === 'antes_del_show' ? 'antes_del_dia' : f.resultado)}</td><td style="font-size:12px;color:var(--r-muted)">${e(!ct && ppSinContrato(f) ? PP_DETALLE_SIN : f.detalle || '')}</td></tr>`; };
+    // Los que quedaron sin contrato se ven sin abrir «Ver todos»; los que están por salir se cuentan arriba.
+    const sinCt = filas.filter(ppSinContrato), porSalir = filas.filter(ppPorSalir).length;
+    const lista = abierta ? filas : problemas.concat(sinCt);
     const show = filas.find(f => f.show) || {}, arch = filas.find(f => f.archivo_id) || {};
     return `<div class="ct-caja" style="padding:16px 20px;margin-bottom:14px">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><strong>${e(fmtFecha(fe))}${show.show ? ' · ' + e(show.show) : ''}</strong>
-        <span style="font-size:12.5px;color:var(--r-muted)">${salieron} contrato${salieron === 1 ? '' : 's'} · ${firmados} firmado${firmados === 1 ? '' : 's'} · ${anulados} anulado${anulados === 1 ? '' : 's'}${problemas.length ? ' · <b style="color:#991b1b">' + problemas.length + ' para corregir</b>' : ''}</span>
+        <span style="font-size:12.5px;color:var(--r-muted)">${salieron} contrato${salieron === 1 ? '' : 's'} · ${firmados} firmado${firmados === 1 ? '' : 's'} · ${anulados} anulado${anulados === 1 ? '' : 's'}${porSalir ? ' · <b style="color:#92400e">' + porSalir + ' por salir</b>' : ''}${problemas.length ? ' · <b style="color:#991b1b">' + problemas.length + ' para corregir</b>' : ''}${!ppExt && ppFechasCfg[fe] ? ' · con valores propios de la fecha' : ''}</span>
         <span style="margin-left:auto;display:flex;gap:6px">${arch.archivo_id ? `<a class="btn btn-sec btn-xs" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(arch.archivo_id)}/edit">Abrir la planilla</a>` : ''}<button class="btn btn-sec btn-xs" onclick="ppVer(${e(JSON.stringify(g))})">${abierta ? 'Ver sólo lo que hay que corregir' : 'Ver todos (' + filas.length + ')'}</button></span></div>
       ${fuera.length ? `<div class="pp-fuera"><span>${fuera.length === 1 ? 'Hay 1 contrato sin firmar de una persona que ya no está en la planilla.' : 'Hay ' + fuera.length + ' contratos sin firmar de personas que ya no están en la planilla.'}</span><button class="btn btn-sec btn-xs" onclick="ppAbrirFuera(${e(JSON.stringify(fe))})">Ver y anular</button></div>` : ''}
-      ${lista.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Sector</th><th>CUIL</th><th>Marca</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map(fila).join('')}</tbody></table></div>` : fuera.length ? '' : '<div style="font-size:12.5px;color:#166534;margin-top:8px">Todo en orden.</div>'}
+      ${lista.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Sector</th><th>CUIL</th><th>Marca</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map(fila).join('')}</tbody></table></div>` : fuera.length ? '' : porSalir ? '<div style="font-size:12.5px;color:#92400e;margin-top:8px">' + (porSalir === 1 ? 'Hay 1 presente sin contrato: sale' : 'Hay ' + porSalir + ' presentes sin contrato: salen') + ' cuando la planilla se vuelva a leer (al cambiar algo en ella).</div>' : '<div style="font-size:12.5px;color:#166534;margin-top:8px">Todo en orden.</div>'}
     </div>`;
   }).join('');
   cont.innerHTML = ppExt
@@ -23079,7 +23127,8 @@ function ppVistaRender() {
   if (!plantilla) falta.push('No hay un modelo de contrato guardado en el panel: el contrato no sale ("Falta el modelo").');
   if (!conv) falta.push('No hay un show del Arena con esa fecha en el panel: el contrato no sale ("Sin show en el panel").');
   if (!actual) falta.push('No hay montos cargados para ' + mesIso.slice(5) + '/' + mesIso.slice(0, 4) + ': el contrato no sale ("Falta el monto").');
-  const monto = actual ? montoANumero(delMes[actual]) : 0, dia = ppFechaLarga(fecha);
+  const propio = actual ? ppMontoFecha(fecha, actual) : 0;
+  const monto = actual ? (propio || montoANumero(delMes[actual])) : 0, dia = ppFechaLarga(fecha);
   const datos = { nombre: 'NOMBRE Y APELLIDO', cuil: '20-12345678-9', puesto: actual || '—', venue: String(cfg.venue || (conv && conv.venue) || 'Movistar Arena'),
     fecha_inicio: dia, fecha_fin: dia, anio: fecha.slice(0, 4), monto_letras: monto ? numeroALetras(monto) : '—', monto_numero: monto ? montoFormateado(monto) : '—', fecha_firma_doc: ppFechaLarga(hoyLocalISO()) };
   const marca = v => '<mark style="background:#fef3c7;color:inherit;padding:0 2px;border-radius:3px">' + e(v) + '</mark>';
@@ -23091,7 +23140,7 @@ function ppVistaRender() {
   body.innerHTML = (falta.length ? '<div class="ct-aviso ct-aviso-falta" style="margin-bottom:10px">' + falta.map(e).join('<br>') + '</div>' : '')
     + '<div style="font-size:13px;color:#374151;line-height:1.7">'
     + '<div><strong>A quién:</strong> a cada persona con <b>P</b> en la planilla de esa fecha, una sola vez. Si le ponen <b>A</b> o le sacan la P antes de firmar, el link se anula.</div>'
-    + '<div><strong>Show:</strong> ' + (conv ? e(conv.nombre || '') : '—') + ' · <strong>Puesto:</strong> ' + e(actual || '—') + ' · <strong>Monto:</strong> ' + (monto ? '$' + e(montoFormateado(monto)) : '—') + '</div>'
+    + '<div><strong>Show:</strong> ' + (conv ? e(conv.nombre || '') : '—') + ' · <strong>Puesto:</strong> ' + e(actual || '—') + ' · <strong>Monto:</strong> ' + (monto ? '$' + e(montoFormateado(monto)) + (propio ? ' (valor propio de esa fecha)' : '') : '—') + '</div>'
     + '<div><strong>Desde:</strong> convocatorias.arena@show-bs.com · el link para firmar vence a los 7 días · lleva la firma de la empresa de los contratos de siempre.</div></div>'
     + t('El mail') + '<div style="' + caja + '"><b>Asunto:</b> ' + e(asunto) + '\n\nHola, Nombre:\n\nGracias por trabajar con nosotros el ' + e(ppFechaMail(fecha)) + (show ? ' (' + e(show) + ')' : '') + ' en el Movistar Arena.\n\nPara firmar tu contrato de esa fecha, tocá el botón:\n[ Firmar mi contrato ]\n\nEl link vence en 7 días. Cualquier duda, respondé este mail.\n\n(Firma de Show Business Solutions)</div>'
     + '<div style="font-size:11.5px;color:#9ca3af;margin-top:4px">En el asunto va el nombre del show como está en el título de la planilla (ej.: "MARIA BECERRA").</div>'
@@ -23148,6 +23197,85 @@ async function ppAnularFuera() {
   closeM('mPpFuera');
   toast(hechos.length === ids.length ? (hechos.length === 1 ? 'Se anuló 1 contrato' : 'Se anularon ' + hechos.length + ' contratos') : 'Se anularon ' + hechos.length + ' de ' + ids.length + ': el resto ya estaba firmado o anulado');
   renderPorPresente(true);
+}
+// ── Las fechas con otro valor (22-dic) ──
+// Para un show que paga distinto ese día (jornada extendida) se cambiaba el tarifario del mes y después se volvía atrás:
+// en el medio, cualquier contrato de cualquier fecha salía con ese valor. Acá se carga el valor de esa fecha sola.
+// Los puestos, como en la caja de los montos: los de siempre, los del mes y los que usan los bloques.
+function ppPuestosLista(mes) {
+  const cfg = ppCfg || {}, meses = cfg.meses || {};
+  const conMontos = Object.keys(meses).filter(m => meses[m] && meses[m].puestos && Object.keys(meses[m].puestos).length).sort();
+  const modelo = conMontos.length ? meses[conMontos.filter(m => m <= mes).pop() || conMontos[conMontos.length - 1]].puestos : {};
+  const delMes = (meses[mes] && meses[mes].puestos) || {};
+  const out = [], sumar = n => { if (n && !out.some(x => ppClave(x) === ppClave(n))) out.push(n); };
+  PP_PUESTOS.forEach(sumar); [modelo, delMes].forEach(o => Object.keys(o).forEach(sumar)); [cfg.porDefecto].concat(Object.values(cfg.sectores || {}), Object.values(cfg.roles || {})).forEach(sumar);
+  return out;
+}
+function ppFechasHTML() {
+  const delMes = Object.keys(ppFechasCfg).filter(f => f.slice(0, 7) === ppMes).sort();
+  const linea = f => {
+    const d = ppFechasCfg[f], v = Object.keys(d.puestos).filter(p => montoANumero(d.puestos[p]) > 0).map(p => e(p) + ' ' + e(montoTexto(montoANumero(d.puestos[p])))).join(' · ');
+    return `<div class="pp-fecha"><div><span>${e(fmtFecha(f))}${d.motivo ? ' · ' + e(d.motivo) : ''}</span><div class="pp-fecha-v">${v || 'Sin montos'}</div></div><button class="btn btn-sec btn-xs" onclick="ppFechaAbrir('${f}')">Cambiar</button></div>`;
+  };
+  return `<div class="pp-fechas"><div class="pp-fechas-cab"><span>Fechas con otro valor</span><button class="btn btn-sec btn-xs" onclick="ppFechaAbrir('')">Agregar una fecha</button></div>`
+    + (delMes.length ? delMes.map(linea).join('') : '<div class="pp-ayuda" style="margin-bottom:0">Si un show paga distinto ese día (una jornada extendida), se carga acá y vale sólo para esa fecha: los montos del mes no se tocan.</div>') + '</div>';
+}
+function ppFechaAbrir(fecha) {
+  ppFechaEdit = fecha && ppFechasCfg[fecha] ? fecha : '';
+  const d = ppFechaEdit ? ppFechasCfg[ppFechaEdit] : null;
+  document.getElementById('ppFTit').textContent = d ? 'Valores del ' + fmtFecha(ppFechaEdit) : 'Valores de una fecha';
+  document.getElementById('ppFQuitar').style.display = d ? '' : 'none';
+  document.getElementById('ppFOk').disabled = false;
+  document.getElementById('ppFBody').innerHTML = `<div class="pp-ayuda">Lo que cobra cada puesto en los contratos de esa fecha. El que quede vacío lleva el monto del mes. Vale para los contratos que salgan desde ahora: los que ya salieron no cambian.</div>
+    <div style="display:flex;gap:10px 14px;flex-wrap:wrap;margin-bottom:6px">
+      <div class="fg" style="margin:0;flex:0 0 170px"><label>Fecha del show</label><input type="date" class="fi" id="ppFFecha" value="${e(ppFechaEdit || hoyLocalISO())}"${d ? ' disabled' : ''} onchange="ppFechaLista()"></div>
+      <div class="fg" style="margin:0;flex:1;min-width:180px"><label>Por qué</label><input class="fi" id="ppFMotivo" maxlength="60" placeholder="Jornada extendida" value="${e(d ? d.motivo : '')}"></div>
+    </div>
+    <div class="pp-lista" id="ppFLista"></div>`;
+  ppFechaLista(true); showM('mPpFecha');
+}
+// Los puestos con su monto de la fecha y, de guía, el del mes. Al cambiar la fecha se conserva lo escrito.
+function ppFechaLista(inicio) {
+  const fecha = document.getElementById('ppFFecha').value || '', mes = fecha.slice(0, 7) || ppMes, cfg = ppCfg || {};
+  const delMes = (cfg.meses && cfg.meses[mes] && cfg.meses[mes].puestos) || {};
+  const mesDe = p => { const k = Object.keys(delMes).find(x => ppClave(x) === ppClave(p)); return k ? montoANumero(delMes[k]) : 0; };
+  const escrito = {};
+  if (!inicio) document.querySelectorAll('#ppFLista .pp-fila').forEach(l => { escrito[ppClave(l.dataset.p)] = l.querySelector('input.fi').value; });
+  const propio = p => inicio ? (ppMontoFecha(ppFechaEdit, p) ? montoTexto(ppMontoFecha(ppFechaEdit, p)) : '') : (escrito[ppClave(p)] || '');
+  document.getElementById('ppFLista').innerHTML = ppPuestosLista(mes).map(p => `<label class="pp-fila" data-p="${e(p)}"><span>${e(p)}<small>${mesDe(p) ? 'En el mes, ' + e(montoTexto(mesDe(p))) : 'Sin monto en el mes'}</small></span><input class="fi" value="${e(propio(p))}" placeholder="El del mes" inputmode="decimal"></label>`).join('');
+}
+// Lee la clave de nuevo antes de escribir (otra persona pudo haber cargado otra fecha) y guarda el cambio.
+async function ppFechasEscribir(cambio) {
+  const r = await sb.from('config').select('value').eq('key', 'contratos_presentes_fechas').maybeSingle();
+  if (r.error) { await avisarError('No se pudieron guardar los valores de la fecha: ', r.error); return false; }
+  const v = ppFechasLimpias(r.data && r.data.value); cambio(v);
+  const { error } = await sb.from('config').upsert({ key: 'contratos_presentes_fechas', value: v, updated_at: new Date().toISOString() });
+  if (error) { await avisarError('No se pudieron guardar los valores de la fecha: ', error); return false; }
+  ppFechasCfg = v; return true;
+}
+async function ppFechaGuardar() {
+  const fecha = ppFechaEdit || (document.getElementById('ppFFecha') || {}).value || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { toast('Elegí la fecha del show'); return; }
+  const puestos = {}; let mal = '';
+  document.querySelectorAll('#ppFLista .pp-fila').forEach(l => { const x = l.querySelector('input.fi').value.trim(); if (!x) return; const m = montoANumero(x); if (m > 0) puestos[l.dataset.p] = m; else mal = mal || l.dataset.p; });
+  if (mal) { toast('No se entiende el monto de ' + mal); return; }
+  if (!Object.keys(puestos).length) { toast('Cargá el monto de al menos un puesto'); return; }
+  if (!ppFechaEdit && ppFechasCfg[fecha] && !confirm('El ' + fmtFecha(fecha) + ' ya tiene valores propios. ¿Reemplazarlos por éstos?')) return;
+  const b = document.getElementById('ppFOk'); if (b.disabled) return; b.disabled = true;
+  const motivo = document.getElementById('ppFMotivo').value.trim().slice(0, 60);
+  const ok = await ppFechasEscribir(v => { v[fecha] = { motivo, puestos }; });
+  b.disabled = false; if (!ok) return;
+  closeM('mPpFecha'); toast('✓ Valores del ' + fmtFechaCorta(fecha) + ' guardados: valen para los contratos de esa fecha que salgan desde ahora');
+  if (fecha.slice(0, 7) !== ppMes && /^\d{4}-\d{2}$/.test(fecha.slice(0, 7))) ppMes = fecha.slice(0, 7);
+  renderPorPresente();
+}
+async function ppFechaQuitar() {
+  const fecha = ppFechaEdit; if (!fecha || !ppFechasCfg[fecha]) return;
+  if (!confirm('¿Quitar los valores propios del ' + fmtFecha(fecha) + '?\n\nLos contratos de esa fecha que salgan desde ahora van con los montos del mes. Los que ya salieron no cambian.')) return;
+  const b = document.getElementById('ppFQuitar'); if (b.disabled) return; b.disabled = true;
+  const ok = await ppFechasEscribir(v => { delete v[fecha]; });
+  b.disabled = false; if (!ok) return;
+  closeM('mPpFecha'); toast('Valores del ' + fmtFechaCorta(fecha) + ' quitados'); renderPorPresente();
 }
 async function ppGuardarMontos(nPuestos, nBloques, nRoles) {
   const val = id => (document.getElementById(id) || {}).value || '';
