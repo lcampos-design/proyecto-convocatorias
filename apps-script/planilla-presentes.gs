@@ -77,6 +77,13 @@
  *  - La cuenta del script tiene que poder agregar archivos en esas carpetas (colaborador de la unidad compartida).
  *  - "probar_firmados": cuántos faltan guardar y en qué carpetas, sin guardar nada.
  *  - "guardar_firmados": los guarda ya (sin esperar los 15 minutos).
+ *  - Contratos rehechos (23-dic): si se borra o se anula un contrato firmado que ya estaba en el Drive y se rehace el de la
+ *    misma persona y la misma fecha, el PDF nuevo se guarda aparte y la plataforma queda con el link del nuevo. El anterior
+ *    no se borra: queda como "… (contrato borrado).pdf" o "… (contrato anulado).pdf". Si no se puede renombrar, o si el del
+ *    mismo nombre no es de ese contrato (de alguien con el mismo nombre, o uno que se subió a mano), el nuevo va como
+ *    "… (2).pdf". Cada PDF que guarda el script lleva en la descripción el id de su contrato; los de antes, sin el id, se
+ *    reconocen por el contenido. Los que habían quedado con el link del PDF del anterior se corrigen solos, de a poco, en
+ *    las vueltas siguientes (sin pasos a mano).
  *  - Si el registro dice que falta el permiso del Drive: ejecutar "autorizar" y, en la ventana de Google, tocar
  *    "Seleccionar todo" y "Continuar" (al autorizar se pueden destildar permisos, y el de guardar queda afuera).
  *
@@ -97,7 +104,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '21-dic noche, los recibos de sueldo: lee los PDF de la carpeta de Drive (CARPETA_RECIBOS) y le pasa a la plataforma de quién es cada hoja, para el legajo';
+var VERSION = '23-dic, contratos firmados al Drive: el PDF de un contrato rehecho (el firmado se borró o se anuló) se guarda aparte, el anterior queda como «(contrato borrado)» o «(contrato anulado)», y se corrigen solos los links que habían quedado con el PDF del anterior';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -1341,17 +1348,142 @@ function carpetaShow_(raiz, nombre) {
   return nueva;
 }
 // Un archivo ya guardado: el mismo nombre (las palabras, en cualquier orden) y lo mismo después del " - ".
-function claveArchivo_(n) { var p = String(n || '').replace(/\.pdf$/i, '').split(' - '), quien = normal_(p.shift()).split(' ').filter(String).sort().join(' '); return quien + '|' + normal_(p.join(' - ')); }
+// 23-dic: con base, sin lo que el script le agrega al final cuando el nombre ya lo tiene otro PDF (« (2)», « (contrato
+// borrado)», « (contrato anulado)»): así se encuentran todos los PDF de esa persona y esa fecha.
+var SUFIJO_ARCHIVO_ = /\s*\((\d+|contrato (borrado|anulado)(\s+\d+)?)\)$/;
+function claveArchivo_(n, base) { var p = String(n || '').replace(/\.pdf$/i, '').split(' - '), quien = normal_(p.shift()).split(' ').filter(String).sort().join(' '), resto = normal_(p.join(' - ')); return quien + '|' + (base ? resto.replace(SUFIJO_ARCHIVO_, '') : resto); }
+// Los archivos de cada carpeta, leídos una vez por vuelta: [{ f, id, nombre, k: la clave, b: la clave sin el agregado }].
 var ARCHIVOS_ = {};
-function yaEsta_(carpeta, nombre) {
-  var k = carpeta.getId(), c = ARCHIVOS_[k];
-  if (!c) { c = ARCHIVOS_[k] = {}; var it = carpeta.getFiles(); while (it.hasNext()) { var f = it.next(); c[claveArchivo_(f.getName())] = f.getId(); } }
-  return !!c[claveArchivo_(nombre)];
+function archivos_(carpeta) {
+  var k = carpeta.getId(), l = ARCHIVOS_[k];
+  if (!l) { l = ARCHIVOS_[k] = []; var it = carpeta.getFiles(); while (it.hasNext()) sumarArchivo_(l, it.next()); }
+  return l;
 }
-// 10-dic: el link del archivo ya guardado (para anotarlo en la plataforma), o nada.
-function linkArchivo_(carpeta, nombre) { if (!yaEsta_(carpeta, nombre)) return ''; var id = ARCHIVOS_[carpeta.getId()][claveArchivo_(nombre)]; return typeof id === 'string' && id ? 'https://drive.google.com/file/d/' + id + '/view' : ''; }
+function sumarArchivo_(l, f, nombre) { var n = nombre || f.getName(), x = { f: f, id: f.getId(), nombre: n, k: claveArchivo_(n), b: claveArchivo_(n, true) }; l.push(x); return x; }
+// 10-dic: el link del archivo (para anotarlo en la plataforma), o nada.
+function linkDe_(x) { return x && typeof x.id === 'string' && x.id ? 'https://drive.google.com/file/d/' + x.id + '/view' : ''; }
 // La carpeta del show si ya está (sin crearla).
 function carpetaShowSiEsta_(raiz, nombre) { var k = raiz.getId(); if (!CARPETAS_SHOW_[k]) { var c = CARPETAS_SHOW_[k] = { por: {}, max: 0 }, it = raiz.getFolders(); while (it.hasNext()) { var f = it.next(), n = f.getName(), m = n.match(/^\s*(\d+)\s*-\s*(.*)$/); if (m) c.max = Math.max(c.max, Number(m[1])); c.por[normal_(m ? m[2] : n)] = f; } } return CARPETAS_SHOW_[k].por[normal_(nombre)] || null; }
+
+// ── 23-dic: de qué contrato es cada PDF ──
+// Pasó el 22-dic: se borró un contrato firmado que ya estaba en el Drive, se rehizo el de la misma persona y la misma fecha
+// y el PDF nuevo se llamaba igual que el viejo; el script lo daba por guardado ("ya estaba") y le anotaba al contrato nuevo
+// el link del PDF viejo. Desde ahora cada PDF que guarda el script lleva en la descripción el id de su contrato. Los de antes
+// (y los que sube RR. HH. a mano) no lo tienen: para ésos vale la fecha, porque un PDF firmado no puede existir antes de la
+// firma (la pone la base). El que se creó antes de que se firmara el contrato, con un minuto de margen por si los relojes
+// de Google y de la base no coinciden, es de otro; el que se creó después es éste, como siempre.
+// 23-dic (revisión): cuando el contrato tiene un anterior de la misma persona en el mismo show (un firmado que se borró o que
+// se anuló), la fecha no alcanza: un archivo creado después de las dos firmas puede ser del anterior, y uno creado entre las
+// dos puede ser de otra persona con el mismo nombre. Para ésos decide el contenido: la plataforma da el tamaño y el SHA-256
+// del PDF del contrato y de los de sus anteriores (bytes, sha256), y el archivo que tiene esos mismos bytes es de ése. El que
+// no coincide con ninguno (subido a mano, de otra persona, o que no se pudo leer) es de otro: no se lo renombra ni se lo
+// toma como de este contrato.
+var MARGEN_RELOJ_MS = 60000;
+function marcaContrato_(id) { return 'Contrato firmado, guardado por la plataforma de convocatorias. id del contrato: ' + id; }
+function ms_(t) { return Date.parse(String(t || '').replace(/(\.\d{3})\d+/, '$1')); }
+function idMarcado_(x) {
+  if (x.marca === undefined) { var d = ''; try { d = String(x.f.getDescription() || ''); } catch (e) {} var m = d.match(/id del contrato:\s*([\w-]{6,64})/); x.marca = m ? m[1] : ''; }
+  return x.marca;
+}
+function creadoMs_(x) {
+  if (x.creado === undefined) { var t = NaN; try { var d = x.f.getDateCreated(); t = d ? new Date(d).getTime() : NaN; } catch (e) {} x.creado = t; }
+  return x.creado;
+}
+// El tamaño y el SHA-256 de un archivo del Drive, leídos una vez por vuelta (por el id del archivo): el contenido se baja sólo
+// si el tamaño es el de alguno de los PDF. null / '' si no se pudo.
+var HUELLAS_ = {};
+function huellaDe_(x) { var k = String(x.id || ''); return k ? (HUELLAS_[k] = HUELLAS_[k] || {}) : (x.huella_ = x.huella_ || {}); }
+function tamanoDe_(x) {
+  var h = huellaDe_(x);
+  if (h.tam === undefined) { h.tam = null; try { var t = Number(x.f.getSize()); if (t >= 0) h.tam = t; } catch (e) {} }
+  return h.tam;
+}
+function shaDe_(x) {
+  var h = huellaDe_(x);
+  if (h.sha === undefined) { h.sha = ''; try { h.sha = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, x.f.getBlob().getBytes()).map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); } catch (e) {} }
+  return h.sha;
+}
+// De la lista (el contrato y sus anteriores, con bytes y sha256), el que tiene los mismos bytes que el archivo x, o null.
+function mismoPdf_(x, lista) {
+  var t = tamanoDe_(x);
+  if (t === null) return null;
+  var mismos = lista.filter(function (d) { return typeof d.bytes === 'number' && d.bytes === t && d.sha256; });
+  var s = mismos.length ? shaDe_(x) : '';
+  return s ? mismos.filter(function (d) { return String(d.sha256).toLowerCase() === s; })[0] || null : null;
+}
+// 'este': es el PDF del contrato c · 'borrado' / 'anulado': de un firmado que se borró o que se anuló (la plataforma da en
+// c.borrados los de la misma persona en el mismo show) · 'otro': de otro contrato (alguien con el mismo nombre), subido a
+// mano o no se sabe. Sin la huella (el servidor de antes), la fecha; sin la fecha del archivo o de la firma no se puede
+// saber: es éste, como antes.
+function deQuien_(x, c) {
+  var bs = Array.isArray(c.borrados) ? c.borrados : [], id = idMarcado_(x), d;
+  var cual = function (d) { return d.anulado ? 'anulado' : 'borrado'; };
+  if (id) { if (id === String(c.id)) return 'este'; d = bs.filter(function (b) { return String(b.id) === id; })[0]; return d ? cual(d) : 'otro'; }
+  if (bs.length && typeof c.bytes === 'number' && c.sha256) { d = mismoPdf_(x, [c].concat(bs)); return d === c ? 'este' : d ? cual(d) : 'otro'; }
+  var t = creadoMs_(x), firma = ms_(c.firmado_at);
+  if (isNaN(t) || isNaN(firma) || t >= firma - MARGEN_RELOJ_MS) return 'este';
+  d = bs.filter(function (b) { var fd = ms_(b.firmado_at); return !isNaN(fd) && t >= fd - MARGEN_RELOJ_MS; })[0];
+  return d ? cual(d) : 'otro';
+}
+// El PDF del contrato en la carpeta: el que tiene su id o, si no, el del nombre de siempre que no es de otro (si hay más de
+// uno, el último, como antes). O null.
+function suyo_(carpeta, c) {
+  var l = archivos_(carpeta), k = claveArchivo_(c.archivo), b = claveArchivo_(c.archivo, true), i;
+  var mismos = l.filter(function (x) { return x.b === b; });
+  for (i = mismos.length - 1; i >= 0; i--) if (idMarcado_(mismos[i]) === String(c.id)) return mismos[i];
+  for (i = mismos.length - 1; i >= 0; i--) if (mismos[i].k === k && deQuien_(mismos[i], c) === 'este') return mismos[i];
+  return null;
+}
+// Guarda el PDF del contrato, con su id en la descripción. Si el nombre de siempre ya lo tiene el PDF de un firmado que se
+// borró o que se anuló, a ése se le agrega « (contrato borrado)» o « (contrato anulado)» al nombre (no se borra ni se mueve:
+// en la unidad compartida la cuenta del script puede renombrar pero no siempre mover) y el nuevo va con el nombre de siempre.
+// Si es de otro contrato, de alguien con el mismo nombre, subido a mano, o no se pudo renombrar, el nuevo va con « (2)».
+// → { x, como: '' | 'aparte' | 'otro_nombre', anulado: si el que quedó aparte era de un anulado }
+function guardarPdf_(carpeta, c) {
+  var l = archivos_(carpeta), k = claveArchivo_(c.archivo), nombre = c.archivo, como = '', anulado = false;
+  var ocupan = l.filter(function (x) { return x.k === k; }), de = ocupan.map(function (x) { return deQuien_(x, c); });
+  if (ocupan.length) {
+    var deAnteriores = de.every(function (q) { return q === 'borrado' || q === 'anulado'; });
+    if (deAnteriores && ocupan.every(function (x, i) { return renombrar_(l, x, de[i]); })) { como = 'aparte'; anulado = de.indexOf('anulado') >= 0; }
+    else { nombre = libre_(l, c.archivo); como = 'otro_nombre'; }
+  }
+  var f = carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(c.pdf), 'application/pdf', nombre));
+  try { f.setDescription(marcaContrato_(c.id)); } catch (e) {}   // sin la descripción también queda bien: la fecha o el contenido
+  var x = sumarArchivo_(l, f, nombre); x.marca = String(c.id);
+  return { x: x, como: como, anulado: anulado };
+}
+// « (contrato borrado)» (o « (contrato anulado)» si cual es 'anulado'), con « 2», « 3»… si ya hay uno con ese nombre. false si
+// no se pudo (sin permiso).
+function renombrar_(l, x, cual) {
+  var m = String(x.nombre).match(/^(.*?)(\.pdf)?$/i), que = cual === 'anulado' ? 'anulado' : 'borrado', n, i = 1;
+  do { n = m[1] + ' (contrato ' + que + (i > 1 ? ' ' + i : '') + ')' + (m[2] || ''); i++; } while (i < 100 && l.some(function (y) { return y !== x && y.k === claveArchivo_(n); }));
+  try { x.f.setName(n); } catch (e) { return false; }
+  x.nombre = n; x.k = claveArchivo_(n); x.b = claveArchivo_(n, true);
+  return true;
+}
+// « (2)», « (3)»…: el primero que no tiene otro archivo de la carpeta.
+function libre_(l, archivo) { var base = String(archivo).replace(/\.pdf$/i, ''), n, i = 2; do { n = base + ' (' + i + ').pdf'; i++; } while (i < 100 && l.some(function (y) { return y.k === claveArchivo_(n); })); return n; }
+// ¿El link que tiene el contrato es el de su PDF? Se abre el archivo del link y se mira con deQuien_ (una vez por vuelta).
+// Si el archivo no se pudo abrir, el error queda en c.linkFallo_ (si es del Drive de toda la cuenta, la revisión corta).
+function linkSuyo_(c) {
+  if (c.suyo_ === undefined) {
+    var m = String(c.pdf_drive || '').match(/\/d\/([\w-]{10,})/) || String(c.pdf_drive || '').match(/[?&]id=([\w-]{10,})/), f = null;
+    if (m) { try { f = DriveApp.getFileById(m[1]); } catch (e) { f = null; c.linkFallo_ = e; } }
+    c.suyo_ = !!f && deQuien_({ f: f, id: m[1] }, c) === 'este';
+  }
+  return c.suyo_;
+}
+// 23-dic (revisión): ¿la falla es del Drive de toda la cuenta y no de un contrato? Falta el permiso, se pasó el tope del día,
+// o la carpeta del área no se abre (la cuenta fuera de la unidad compartida, el Drive caído): para saberlo se vuelve a abrir
+// y a listar. Ésas no se le cuentan al contrato: si no, un fin de semana sin el permiso dejaría afuera de la revisión a un
+// contrato cada tres vueltas.
+var FALLA_DE_CUENTA_ = /auth\/drive|permiso para llamar|permission to call|too many times/i;
+function fallaDeCuenta_(e, raizDe, anio) {
+  if (FALLA_DE_CUENTA_.test(String(e))) return true;
+  try { var r = raizDe(anio); if (r) r.getFolders().hasNext(); return false; } catch (e2) { return true; }
+}
+function sinDrive_(e) { return 'el Drive no responde, se sigue en la vuelta siguiente · ' + e + (/auth\/drive|permiso para llamar|permission to call/i.test(String(e)) ? ' → falta el permiso de Google para guardar en el Drive: ejecutar "autorizar" y aceptar todo' : ''); }
+
 // forzar: sin esperar los 15 minutos (guardar_firmados). Corta a los 2 minutos y medio; sigue en la vuelta siguiente.
 function firmados_(clave, forzar) {
   var props = PropertiesService.getScriptProperties(), ahora = Date.now();
@@ -1360,43 +1492,132 @@ function firmados_(clave, forzar) {
   // Mientras quedan por guardar (la primera vez, todos los de antes), no espera los 15 minutos.
   if (!forzar && props.getProperty('firmados_quedan') !== 'si' && ahora - Number(props.getProperty('firmados_ultima') || 0) < FIRMADOS_CADA_MIN * 60000) return;
   props.setProperty('firmados_ultima', String(ahora));
-  var quedan = false, resumen = [];
+  var quedan = false, resumen = [], raicesDe = {}, fallaron = {};
   areas.forEach(function (area) {
     var lista = destinos_(props.getProperty(FIRMADOS_AREAS[area])), raices = {};
-    var raizDe = function (anio) {
+    var raizDe = raicesDe[area] = function (anio) {
       var d = destinoDe_(lista, anio); if (!d) return null;
       var k = d.anio + '|' + d.codigo + '|' + d.sub.join('/');
       if (!raices[k]) { var f = DriveApp.getFolderById(d.codigo); d.sub.forEach(function (n) { f = subcarpeta_(f, n); }); raices[k] = f; }
       return raices[k];
     };
-    var desde = props.getProperty('firmados_desde_' + area) || '2026-01-01T00:00:00Z', guardados = 0, ya = 0, sinCarpeta = 0;
+    var desde = props.getProperty('firmados_desde_' + area) || '2026-01-01T00:00:00Z', guardados = 0, ya = 0, sinCarpeta = 0, aparte = 0, aparteAnulado = 0, otroNombre = 0;
     while (Date.now() - ahora < 150000) {
-      var r = pedirFirmados_(clave, { area: area, desde: desde }), enlaces = [];
-      if (!r || !r.ok) { resumen.push(area + ': no se pudieron pedir · ' + JSON.stringify(r)); return; }
+      var r = pedirFirmados_(clave, { area: area, desde: desde }), enlaces = [], listo = desde, fallo = '';
+      if (!r || !r.ok) { resumen.push(area + ': no se pudieron pedir · ' + JSON.stringify(r)); fallaron[area] = true; return; }
       for (var i = 0; i < r.contratos.length; i++) {
         var c = r.contratos[i];
         try {
           var raiz = raizDe(c.anio);
           if (!raiz) sinCarpeta++;
           else {
-            var dest = carpetaShow_(raiz, c.carpeta_show);
-            if (yaEsta_(dest, c.archivo)) ya++;
-            else { var nuevo = dest.createFile(Utilities.newBlob(Utilities.base64Decode(c.pdf), 'application/pdf', c.archivo)); ARCHIVOS_[dest.getId()][claveArchivo_(c.archivo)] = nuevo.getId(); guardados++; }
-            var lk = linkArchivo_(dest, c.archivo); if (lk) enlaces.push({ id: c.id, link: lk });
+            // 23-dic: el que ya está tiene que ser de este contrato (suyo_); si no, se guarda aparte (guardarPdf_).
+            var dest = carpetaShow_(raiz, c.carpeta_show), x = suyo_(dest, c);
+            if (x) ya++;
+            else { var g = guardarPdf_(dest, c); x = g.x; guardados++; if (g.como === 'aparte') { if (g.anulado) aparteAnulado++; else aparte++; } else if (g.como) otroNombre++; }
+            var lk = linkDe_(x); if (lk) enlaces.push({ id: c.id, link: lk });
           }
-          desde = c.firmado_at; props.setProperty('firmados_desde_' + area, desde);
-        } catch (e) { resumen.push(area + ': no se pudo guardar ' + c.archivo + ' · ' + e + (/auth\/drive|permiso para llamar|permission to call/i.test(String(e)) ? ' → falta el permiso de Google para guardar en el Drive: ejecutar "autorizar" y aceptar todo' : ' (¿la cuenta del script es colaboradora de la unidad compartida?)')); quedan = true; return; }
+          listo = c.firmado_at;
+        } catch (e) { fallo = area + ': no se pudo guardar ' + c.archivo + ' · ' + e + (/auth\/drive|permiso para llamar|permission to call/i.test(String(e)) ? ' → falta el permiso de Google para guardar en el Drive: ejecutar "autorizar" y aceptar todo' : ' (¿la cuenta del script es colaboradora de la unidad compartida?)'); break; }
       }
       // 10-dic: a la plataforma, dónde quedó cada uno (el link del archivo).
       if (enlaces.length) { var re = pedirFirmados_(clave, { enlaces: enlaces }); if (!re || !re.ok) resumen.push(area + ': no se pudo anotar el link del Drive · ' + JSON.stringify(re)); }
+      // 23-dic: hasta dónde se guardó se anota después de mandar los links (antes, con cada archivo): si la vuelta se corta en
+      // el medio, la siguiente vuelve a mirar esos contratos, encuentra sus PDF (no se repiten) y manda los links.
+      if (listo !== desde) { desde = listo; props.setProperty('firmados_desde_' + area, desde); }
+      if (fallo) { resumen.push(fallo); quedan = true; fallaron[area] = true; return; }
       if (r.cursor && r.cursor > desde) { desde = r.cursor; props.setProperty('firmados_desde_' + area, desde); }
       if (!r.mas) break;
     }
     if (Date.now() - ahora >= 150000) quedan = true;
-    if (guardados || ya || sinCarpeta) resumen.push(area + ': ' + guardados + ' guardado(s)' + (ya ? ', ' + ya + ' ya estaba(n)' : '') + (sinCarpeta ? ', ' + sinCarpeta + ' de un año sin carpeta' : ''));
+    if (guardados || ya || sinCarpeta) resumen.push(area + ': ' + guardados + ' guardado(s)'
+      + (aparte ? ' (' + aparte + ' de un contrato rehecho: el PDF anterior quedó como «… (contrato borrado).pdf»)' : '')
+      + (aparteAnulado ? ' (' + aparteAnulado + ' de un contrato anulado y rehecho: el PDF anterior quedó como «… (contrato anulado).pdf»)' : '')
+      + (otroNombre ? ' (' + otroNombre + ' con otro nombre, «… (2).pdf»: el de siempre lo tenía otro PDF)' : '')
+      + (ya ? ', ' + ya + ' ya estaba(n)' : '') + (sinCarpeta ? ', ' + sinCarpeta + ' de un año sin carpeta' : ''));
+  });
+  // 23-dic: con el tiempo que quede, los que el script de antes dejó con el link del PDF de un contrato borrado (no en el
+  // área a la que no se pudo guardar en esta vuelta).
+  areas.forEach(function (area) {
+    if (fallaron[area]) return;
+    if (Date.now() - ahora >= 150000) { quedan = true; return; }
+    try { if (reparar_(clave, area, raicesDe[area], ahora, resumen)) quedan = true; }
+    catch (e) { resumen.push(area + ': no se pudieron revisar los contratos rehechos · ' + e); }
   });
   props.setProperty('firmados_quedan', quedan ? 'si' : 'no');
   if (resumen.length) Logger.log('Contratos firmados al Drive → ' + resumen.join(' · ') + (quedan ? ' (siguen en la vuelta siguiente)' : ''));
+}
+// 23-dic: los que guardó el script de antes. Con un contrato rehecho, el PDF nuevo no se subía y el contrato quedaba con el
+// link del PDF del anterior (el 22-dic, 61 así con contratos borrados; el 7-dic, los rehechos de los firmados por $75 que se
+// anularon). La plataforma da los firmados con link que tienen un firmado borrado o anulado de la misma persona en el mismo
+// show, en orden de firma; acá se abre el archivo del link y, si no es suyo (deQuien_), se
+// guarda el PDF del contrato como cualquier rehecho (guardarPdf_) y se corrige el link. Cada uno se mira una vez: hasta dónde
+// se miró (reparar_desde_<área>) se anota después de mandar los links. Los PDF se piden de a pocos (hasta 8 por pedido; la
+// plataforma corta en 3 MB). Lo que no entra en el tiempo de la vuelta sigue en la siguiente. true si quedó algo.
+function reparar_(clave, area, raizDe, ahora, resumen) {
+  var props = PropertiesService.getScriptProperties(), prop = 'reparar_desde_' + area, desde = props.getProperty(prop) || '2026-01-01T00:00:00Z';
+  var corregidos = 0, sinPdf = 0, sinCarpeta = 0, enlaces = [], listo = '', pdfs = {}, faltan = {}, quedan = false, problema = '';
+  var hayTiempo = function () { return Date.now() - ahora < 150000; };
+  var anotar = function () {
+    if (enlaces.length) { var re = pedirFirmados_(clave, { enlaces: enlaces }); enlaces = []; if (!re || !re.ok) { problema = problema || 'no se pudo anotar el link del Drive · ' + JSON.stringify(re); listo = ''; return false; } }
+    if (listo) { desde = listo; props.setProperty(prop, desde); listo = ''; }
+    return true;
+  };
+  fuera: while (true) {
+    if (!hayTiempo()) { quedan = true; break; }
+    var r = pedirFirmados_(clave, { enlaces: [], reparar: true, area: area, desde: desde });
+    // La plataforma de antes toma este pedido como un aviso de links vacío y contesta sin «candidatos»: no hay nada que hacer.
+    if (!r || !r.ok || !Array.isArray(r.candidatos)) { if (!r || !r.ok) problema = 'no se pudieron pedir los contratos rehechos · ' + JSON.stringify(r); break; }
+    var l = r.candidatos;
+    for (var i = 0; i < l.length; i++) {
+      if (!hayTiempo()) { quedan = true; break fuera; }
+      var c = l[i];
+      if (linkSuyo_(c)) { listo = c.firmado_at; continue; }
+      // 23-dic (revisión): el archivo del link no se pudo abrir porque el Drive no anda: se corta acá, sin pedir los PDF.
+      if (c.linkFallo_ && fallaDeCuenta_(c.linkFallo_, raizDe, c.anio)) { problema = sinDrive_(c.linkFallo_); break fuera; }
+      if (!(c.id in pdfs) && !faltan[c.id]) {
+        // Éste y los que siguen con el link mal, hasta 8.
+        var ids = [c.id];
+        for (var j = i + 1; j < l.length && j <= i + 20 && ids.length < 8 && hayTiempo(); j++) if (!linkSuyo_(l[j])) ids.push(l[j].id);
+        var rp = pedirFirmados_(clave, { enlaces: [], pdfs: ids });
+        if (!rp || !rp.ok || !Array.isArray(rp.contratos)) { problema = 'no se pudieron pedir los PDF · ' + JSON.stringify(rp); break fuera; }
+        rp.contratos.forEach(function (x) { pdfs[x.id] = x.pdf; });
+        (rp.sin_pdf || []).forEach(function (id) { faltan[id] = 'sin_pdf'; });
+        (rp.no_estan || []).forEach(function (id) { faltan[id] = 'no_esta'; });
+        if (!(c.id in pdfs) && !faltan[c.id]) { problema = 'la plataforma no dio el PDF'; break fuera; }
+      }
+      if (faltan[c.id]) { if (faltan[c.id] === 'sin_pdf') sinPdf++; listo = c.firmado_at; continue; }
+      try {
+        var raiz = raizDe(c.anio);
+        if (!raiz) sinCarpeta++;
+        else {
+          var dest = carpetaShow_(raiz, c.carpeta_show), x = suyo_(dest, c);
+          if (!x) { c.pdf = pdfs[c.id]; x = guardarPdf_(dest, c).x; }
+          var lk = linkDe_(x);
+          if (lk && lk !== c.pdf_drive) { enlaces.push({ id: c.id, link: lk }); corregidos++; }
+        }
+        delete pdfs[c.id];
+        listo = c.firmado_at;
+      } catch (e) {
+        // 23-dic (revisión): si el Drive no anda para toda la cuenta, no se le cuenta al contrato: se sigue en la vuelta siguiente.
+        if (fallaDeCuenta_(e, raizDe, c.anio)) { problema = sinDrive_(e); break fuera; }
+        // Si falla tres vueltas seguidas con el mismo, se deja y se sigue con los demás.
+        var fa = String(props.getProperty('reparar_falla_' + area) || '').split('|'), n = fa[0] === String(c.id) ? Number(fa[1] || 0) + 1 : 1;
+        props.setProperty('reparar_falla_' + area, c.id + '|' + n);
+        problema = 'no se pudo corregir el link de un contrato rehecho' + (n >= 3 ? ' (es la tercera vez: se deja)' : '') + ' · ' + e;
+        if (n >= 3) listo = c.firmado_at;
+        break fuera;
+      }
+      if (enlaces.length >= 8 && !anotar()) break fuera;
+    }
+    if (!anotar()) break;
+    if (r.cursor && r.cursor > desde) { desde = r.cursor; props.setProperty(prop, desde); }
+    if (!r.mas) break;
+  }
+  anotar();
+  if (corregidos || sinPdf || sinCarpeta || problema) resumen.push(area + ': ' + corregidos + ' link(s) corregido(s) de contratos rehechos (tenían el PDF de otro contrato)'
+    + (sinPdf ? ', ' + sinPdf + ' sin el PDF en la plataforma (no se pudo)' : '') + (sinCarpeta ? ', ' + sinCarpeta + ' de un año sin carpeta' : '') + (problema ? ' · ' + problema : ''));
+  return quedan;
 }
 // Para mirar antes: cuántos faltan guardar y en qué carpetas (no guarda nada).
 function probar_firmados() {
@@ -1449,7 +1670,8 @@ function enlazar_firmados() {
       if (!r || !r.ok) { Logger.log(area + ': no se pudo preguntar · ' + JSON.stringify(r)); return; }
       var enlaces = [];
       r.contratos.forEach(function (c) {
-        var raiz = raizDe(c.anio), dest = raiz ? carpetaShowSiEsta_(raiz, c.carpeta_show) : null, lk = dest ? linkArchivo_(dest, c.archivo) : '';
+        // 23-dic: el PDF de este contrato (suyo_), no el de otro con el mismo nombre (un contrato rehecho).
+        var raiz = raizDe(c.anio), dest = raiz ? carpetaShowSiEsta_(raiz, c.carpeta_show) : null, lk = dest ? linkDe_(suyo_(dest, c)) : '';
         if (lk) enlaces.push({ id: c.id, link: lk }); else sinArchivo++;
       });
       if (enlaces.length) { var re = pedirFirmados_(clave, { enlaces: enlaces }); if (!re || !re.ok) { Logger.log(area + ': no se pudo anotar · ' + JSON.stringify(re)); return; } anotados += re.anotados || 0; }

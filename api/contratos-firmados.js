@@ -18,6 +18,19 @@
 // { area, desde, enlazar: true } → { ok, contratos: [{ id, firmado_at, anio, carpeta_show, archivo }], cursor, mas }
 //   (los firmados que todavía no tienen el link, sin el PDF: para anotar el de los que ya estaban guardados).
 // Arena son los de los shows del Arena y de "ambas áreas" (como el mail del contrato); Externos y España, los suyos.
+// 23-dic, los contratos rehechos: si se borra un contrato firmado que ya estaba en el Drive y se rehace el de la misma persona
+// y la misma fecha, el PDF nuevo se llama igual que el viejo. El script ahora pone en cada PDF el id de su contrato (en la
+// descripción del archivo) y, si el del mismo nombre es de otro, guarda el nuevo aparte. Para eso:
+// - En cada contrato de la lista, «borrados»: los firmados que se borraron (contratos_borrados) de la misma persona en el
+//   mismo show, [{ id, firmado_at }] (sólo si hay alguno; el script de antes no lo mira).
+//   23-dic (revisión): también los firmados que se anularon sin borrarlos ({ …, anulado: true }), y la huella de cada PDF
+//   para que el script sepa de quién es un archivo del Drive que no lleva el id: «bytes» y «sha256» (el tamaño y el SHA-256
+//   del PDF como queda en el Drive) en cada uno de «borrados» y en el contrato mismo. Sin la huella no van los «borrados».
+// { reparar: true, area, desde } → { ok, candidatos: [{ id, firmado_at, pdf_drive, anio, carpeta_show, archivo, borrados,
+//   bytes, sha256 }], cursor, mas }: los firmados con link que tienen un borrado o un anulado así, sin el PDF (para revisar
+//   los que guardó el script de antes). Hasta 25 por pedido: si hay más, «mas» y el cursor en el último que va.
+// { pdfs: [id…] } → { ok, contratos: [{ id, pdf }], sin_pdf: [id…], no_estan: [id…] }: hasta 8 por pedido y 3 MB.
+// El script manda esos dos con «enlaces: []»: el servidor de antes los toma como un aviso de links vacío y no hace nada.
 
 import crypto from 'crypto';
 import { cvsHandler } from './_lib/cvs.js';
@@ -30,6 +43,9 @@ export const config = { maxDuration: 60 };
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const TZ = 'America/Argentina/Buenos_Aires';
 const POR_PEDIDO = 8, TOPE_BYTES = 3000000;   // Vercel no deja contestar más de 4,5 MB
+
+const LISTA = 'id,nombre,cuil,conv_id,fecha_show,fecha_firma,solo_documentos,convocatorias(nombre,area,fecha)';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const diaAR = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const limpio = s => String(s == null ? '' : s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -76,6 +92,152 @@ async function sb(servicio, ruta) {
   return { ok: r.ok, data: j };
 }
 
+// 23-dic: la misma persona en dos contratos: el DNI que lleva el CUIL o las palabras del nombre (sin tildes y en cualquier
+// orden, como compara el script los nombres de los archivos). Revisión: el nombre vale aunque los dos CUIL no coincidan (un
+// CUIL corregido en el rehecho, o alguien con el mismo nombre): uno de más no hace daño, porque el script no decide por esto
+// sino por el id o por el contenido de cada archivo (la huella), y el de otra persona no coincide.
+const nucleoDe = cuil => { const d = String(cuil || '').replace(/\D/g, ''); return d.length === 11 ? d.slice(2, 10) : d.length === 7 || d.length === 8 ? d : ''; };
+const nombreClave = n => limpio(n).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(' ').filter(Boolean).sort().join(' ');
+// Los anteriores (anteriores(): firmados que se borraron o se anularon) del mismo show (conv_id) y de la misma persona que el
+// contrato c. La fecha no está en contratos_borrados: en el Arena cada show es una fecha; en un evento de Externos de varios
+// días puede ser de otro día (el script lo resuelve con el contenido o las fechas de los archivos).
+export function gemelos(c, borrados) {
+  if (!c || !c.conv_id) return [];
+  const nu = nucleoDe(c.cuil), nc = nombreClave(c.nombre);
+  return (borrados || []).filter(d => d && d.conv_id === c.conv_id && d.contrato_id !== c.id && ((nu && nucleoDe(d.cuil) === nu) || (nc && nombreClave(d.nombre) === nc)));
+}
+// Los firmados que ya no valen, de los shows de convs (sin el texto ni el PDF):
+// - los que estaban firmados cuando se borraron (contrato_borrar() deja la copia en contratos_borrados), también el firmado
+//   que se anuló y después se borró;
+// - 23-dic (revisión): los firmados que se anularon sin borrarlos (siguen en contratos, con la fecha de firma). El 7-dic
+//   contratos-75-firmados.sql anuló así los firmados por $75 y la revisión automática les mandó el contrato nuevo, con la
+//   misma fecha y el mismo nombre de archivo.
+// De a 100 shows por pedido, para que la dirección no sea muy larga. Cada uno: { contrato_id, nombre, cuil, conv_id,
+// fecha_firma, anulado, tabla, fila } (tabla y fila: dónde está su PDF). null si no se pudieron leer.
+async function anteriores(servicio, convs) {
+  const todos = [];
+  const leer = async (ruta, cada) => {
+    for (let pag = 0; pag < 20; pag++) {
+      const r = await sb(servicio, `${ruta}&limit=1000&offset=${pag * 1000}`);
+      if (!r.ok || !Array.isArray(r.data)) return false;
+      r.data.forEach(d => todos.push(cada(d)));
+      if (r.data.length < 1000) break;
+    }
+    return true;
+  };
+  for (let i = 0; i < convs.length; i += 100) {
+    const estos = convs.slice(i, i + 100).join(',');
+    const ok = await leer(`contratos_borrados?select=id,contrato_id,nombre,cuil,conv_id,fecha_firma&estado=in.(firmado,anulado)&fecha_firma=not.is.null&conv_id=in.(${estos})&order=borrado_at.asc,id.asc`,
+      d => ({ contrato_id: d.contrato_id, nombre: d.nombre, cuil: d.cuil, conv_id: d.conv_id, fecha_firma: d.fecha_firma, anulado: false, tabla: 'contratos_borrados', fila: d.id }))
+      && await leer(`contratos?select=id,nombre,cuil,conv_id,fecha_firma&estado=eq.anulado&fecha_firma=not.is.null&conv_id=in.(${estos})&order=fecha_firma.asc,id.asc`,
+        d => ({ contrato_id: d.id, nombre: d.nombre, cuil: d.cuil, conv_id: d.conv_id, fecha_firma: d.fecha_firma, anulado: true, tabla: 'contratos', fila: d.id }));
+    if (!ok) return null;
+  }
+  return todos;
+}
+// 23-dic (revisión): la huella de un PDF, para que el script sepa de quién es un archivo del Drive que no lleva el id (los
+// que guardó el script de antes y los que sube RR. HH. a mano): el tamaño y el SHA-256 de los bytes, como quedan en el Drive.
+// Con la fecha sola no alcanzaba: un PDF creado después de las dos firmas puede ser del anterior, y uno creado entre las dos,
+// de otra persona con el mismo nombre.
+function huellaDe(pdf) {
+  const s = sinPrefijo(pdf);
+  if (!s) return null;
+  const b = Buffer.from(s, 'base64');
+  return b.length ? { bytes: b.length, sha256: crypto.createHash('sha256').update(b).digest('hex') } : null;
+}
+// La huella del PDF de esas filas de la tabla, leídas de a 5 (cada PDF pesa cientos de KB; no sale de acá). { id: huella o
+// null si no tiene el PDF }, o null si no se pudieron leer.
+async function huellas(servicio, tabla, ids) {
+  const de = {}, unicos = [...new Set(ids.map(String))];
+  for (let i = 0; i < unicos.length; i += 5) {
+    const r = await sb(servicio, `${tabla}?select=id,pdf_firmado&id=in.(${unicos.slice(i, i + 5).join(',')})`);
+    if (!r.ok || !Array.isArray(r.data)) return null;
+    r.data.forEach(x => { de[String(x.id)] = huellaDe(x.pdf_firmado); });
+  }
+  return de;
+}
+// A cada anterior de la lista, la huella de su PDF (d.huella: null si ya no lo tiene). false si no se pudieron leer.
+async function conHuellas(servicio, lista) {
+  for (const tabla of ['contratos_borrados', 'contratos']) {
+    const estos = lista.filter(d => d.tabla === tabla);
+    if (!estos.length) continue;
+    const de = await huellas(servicio, tabla, estos.map(d => d.fila));
+    if (!de) return false;
+    estos.forEach(d => { d.huella = de[String(d.fila)] || null; });
+  }
+  return true;
+}
+// Lo que va al script de cada anterior: el id del contrato, cuándo se firmó, la huella de su PDF (si lo tiene) y si es un
+// anulado que sigue en contratos (el script lo nombra «(contrato anulado)»; los de Borrados, «(contrato borrado)»).
+const anteriorSale = d => Object.assign({ id: d.contrato_id, firmado_at: d.fecha_firma }, d.huella ? { bytes: d.huella.bytes, sha256: d.huella.sha256 } : {}, d.anulado ? { anulado: true } : {});
+// En cada contrato de la lista, sus anteriores (si tiene), con la huella de cada PDF y la del suyo. Si algo no se puede leer,
+// la lista sale como antes (sin «borrados»): el script guarda el nuevo con otro nombre en vez de renombrar el viejo.
+async function sumarBorrados(servicio, contratos, filas) {
+  try {
+    const de = {}; filas.forEach(c => { de[c.id] = c; });
+    const convs = [...new Set(contratos.map(x => de[x.id] && de[x.id].conv_id).filter(Boolean))];
+    if (!convs.length) return;
+    const bs = await anteriores(servicio, convs);
+    if (!bs || !bs.length) return;
+    const g = contratos.map(x => gemelos(de[x.id], bs)), usados = [...new Set(g.flat())];
+    if (!usados.length || !(await conHuellas(servicio, usados))) return;
+    contratos.forEach((x, i) => {
+      const h = g[i].length ? huellaDe(x.pdf) : null;
+      if (h) Object.assign(x, { borrados: g[i].map(anteriorSale), bytes: h.bytes, sha256: h.sha256 });
+    });
+  } catch (_) { /* sin los borrados */ }
+}
+// { reparar: true, area, desde }: los firmados con link del Drive que tienen un borrado o un anulado de la misma persona en
+// el mismo show (los que el script de antes pudo haber dejado con el link del PDF del anterior: lo decide el script, mirando
+// el archivo). De a TANDA en orden de firma, como «enlazar», y los anteriores sólo de los shows de esa tanda: cuando el
+// script ya miró todo, cada pedido lee sólo lo firmado desde la vez anterior. cursor: hasta dónde miró. 23-dic (revisión):
+// cada candidato lleva la huella de su PDF y de los de sus anteriores, que se leen acá: hasta 25 candidatos por pedido.
+async function repararHandler(cuerpo, servicio, res) {
+  const area = ['arena', 'externos', 'espana'].includes(cuerpo.area) ? cuerpo.area : 'arena';
+  const desde = String(cuerpo.desde || '2026-01-01T00:00:00Z');
+  if (isNaN(new Date(desde).getTime())) return res.status(400).json({ error: 'La fecha "desde" no es válida' });
+  const hasta = new Date(Date.now() - 10 * 60000).toISOString(), TANDA = 300;
+  const r = await sb(servicio, `contratos?select=${LISTA},pdf_drive&estado=eq.firmado&pdf_drive=not.is.null&fecha_firma=gt.${encodeURIComponent(desde)}&fecha_firma=lt.${encodeURIComponent(hasta)}&order=fecha_firma.asc,id.asc&limit=${TANDA}`);
+  if (!r.ok) return res.status(500).json({ error: 'No se pudieron leer los contratos', detalle: (r.data && r.data.message) || '' });
+  const todos = r.data || [], del = todos.filter(c => areaDe(c) === area), elegidos = [], TOPE_CANDIDATOS = 25;
+  const convs = [...new Set(del.map(c => c.conv_id).filter(Boolean))];
+  const bs = convs.length ? await anteriores(servicio, convs) : [];
+  if (!bs) return res.status(500).json({ error: 'No se pudieron leer los contratos borrados' });
+  let cursor = todos.length ? todos[todos.length - 1].fecha_firma : null, mas = todos.length === TANDA;
+  for (const c of del) {
+    const g = gemelos(c, bs);
+    if (!g.length) continue;
+    // Uno más de los que van: el pedido siguiente sigue desde el último que va.
+    if (elegidos.length === TOPE_CANDIDATOS) { cursor = elegidos[TOPE_CANDIDATOS - 1].c.fecha_firma; mas = true; break; }
+    elegidos.push({ c, g });
+  }
+  const hc = elegidos.length ? await huellas(servicio, 'contratos', elegidos.map(e => e.c.id)) : {};
+  if (!hc || !(await conHuellas(servicio, [...new Set(elegidos.flatMap(e => e.g))]))) return res.status(500).json({ error: 'No se pudieron leer los PDF de los contratos rehechos' });
+  const candidatos = elegidos.map(({ c, g }) => {
+    const h = hc[String(c.id)];
+    return Object.assign({ id: c.id, firmado_at: c.fecha_firma, pdf_drive: c.pdf_drive }, ubicacion(c, area), { borrados: g.map(anteriorSale) }, h ? { bytes: h.bytes, sha256: h.sha256 } : {});
+  });
+  return res.status(200).json({ ok: true, area, candidatos, cursor, mas });
+}
+// { pdfs: [id…] }: el PDF de esos firmados, de a pocos (Vercel no deja contestar más de 4,5 MB). El que no entra en los 3 MB
+// queda para el pedido siguiente; sin_pdf: el PDF ya no está en la base; no_estan: no es un contrato firmado (o se borró).
+async function pdfsHandler(cuerpo, servicio, res) {
+  const ids = [...new Set(cuerpo.pdfs.map(String))].filter(x => UUID.test(x)).slice(0, POR_PEDIDO);
+  if (!ids.length) return res.status(200).json({ ok: true, contratos: [], sin_pdf: [], no_estan: [] });
+  const rp = await sb(servicio, `contratos?select=id,pdf_firmado&estado=eq.firmado&id=in.(${ids.join(',')})`);
+  if (!rp.ok) return res.status(500).json({ error: 'No se pudieron leer los PDF', detalle: (rp.data && rp.data.message) || '' });
+  const de = {}; (rp.data || []).forEach(x => { de[String(x.id).toLowerCase()] = sinPrefijo(x.pdf_firmado); });
+  const contratos = [], sin_pdf = [], no_estan = [];
+  let bytes = 0;
+  for (const id of ids) {
+    const pdf = de[id.toLowerCase()];
+    if (pdf === undefined) no_estan.push(id);
+    else if (!pdf) sin_pdf.push(id);
+    else if (!contratos.length || bytes + pdf.length <= TOPE_BYTES) { bytes += pdf.length; contratos.push({ id, pdf }); }
+  }
+  return res.status(200).json({ ok: true, contratos, sin_pdf, no_estan });
+}
+
 export default async function handler(req, res) {
   // 7-dic: la mudanza de los CV al almacenamiento (api/_lib/cvs.js) va por acá, con ?cvs=1: Vercel no deja más de 12 funciones.
   if (/[?&]cvs=/.test(String(req.url || '')) || (req.query && req.query.cvs !== undefined)) return cvsHandler(req, res);
@@ -90,6 +252,9 @@ export default async function handler(req, res) {
   if (cuerpo.bbva) return bbvaHandler(cuerpo, servicio, res);
   // 21-dic: los recibos de sueldo que están en Drive, para el legajo (api/_lib/recibos.js). Guarda sólo el índice.
   if (cuerpo.recibos) return recibosHandler(cuerpo, servicio, res);
+  // 23-dic: los contratos rehechos (ver arriba). Antes que «enlaces»: el script los manda con «enlaces: []».
+  if (cuerpo.reparar) return repararHandler(cuerpo, servicio, res);
+  if (Array.isArray(cuerpo.pdfs)) return pdfsHandler(cuerpo, servicio, res);
   // El link del Drive de los que el script acaba de guardar (o de encontrar ya guardados). No toca nada más del contrato.
   if (Array.isArray(cuerpo.enlaces)) {
     const validos = cuerpo.enlaces.filter(x => x && /^[\w-]{6,64}$/.test(String(x.id)) && /^https:\/\/drive\.google\.com\/[\w\-./?=&%]+$/.test(String(x.link))).slice(0, 300);
@@ -107,7 +272,6 @@ export default async function handler(req, res) {
   if (isNaN(desde.getTime())) return res.status(400).json({ error: 'La fecha "desde" no es válida' });
   const hasta = new Date(Date.now() - 10 * 60000).toISOString();
   const base = `estado=eq.firmado&pdf_firmado=not.is.null&fecha_firma=gt.${encodeURIComponent(cuerpo.desde || desde.toISOString())}&fecha_firma=lt.${encodeURIComponent(hasta)}`;
-  const LISTA = 'id,nombre,cuil,fecha_show,fecha_firma,solo_documentos,convocatorias(nombre,area,fecha)';
 
   // Los firmados que todavía no tienen anotado el link del Drive (sin el PDF): el script busca el archivo ya guardado.
   if (cuerpo.enlazar) {
@@ -145,6 +309,8 @@ export default async function handler(req, res) {
     bytes += pdf.length;
     contratos.push(Object.assign({ id: c.id, firmado_at: c.fecha_firma, pdf }, ubicacion(c, area)));
   }
+  // 23-dic: a cada uno, los firmados que se borraron o se anularon de la misma persona en el mismo show (si hay), con la huella.
+  await sumarBorrados(servicio, contratos, toca);
   // Se sigue desde el último que va (los de otra área anteriores ya quedaron mirados).
   cursor = contratos[contratos.length - 1].firmado_at;
   return res.status(200).json({ ok: true, area, contratos, cursor, mas: contratos.length < toca.length || i < lista.length || lista.length === VENTANA });
