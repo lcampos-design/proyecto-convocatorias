@@ -22995,6 +22995,16 @@ function ppMontoFecha(fecha, puesto) {
 }
 const PP_PROBLEMAS = ['sin_persona', 'cuil_incompleto', 'sin_mail', 'sin_monto', 'sin_show', 'sin_plantilla', 'error_mail', 'firmado_ausente', 'doc_distinto', 'antes_del_show'];
 let ppCfg = null, ppMes = '', ppFilas = null, ppContratos = {}, ppAbiertas = new Set();
+// 23-dic (Thomas: que los contratos salgan con los valores base del tarifario sin tener que avisarle a nadie): la huella
+// de «contratos_presentes» tal como se leyó, para que «Guardar montos y bloques» no pise lo que otro guardó después. Es
+// el JSON con las claves ordenadas en todos los niveles (jsonb las devuelve en otro orden que el que se mandó); null si
+// no había fila y false si no se pudo leer (no se sabe qué hay).
+let ppCfgHuella = false, ppGuardandoMontos = false;
+function ppHuella(v) {
+  if (Array.isArray(v)) return '[' + v.map(x => x === undefined ? 'null' : ppHuella(x)).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + ppHuella(v[k])).join(',') + '}';
+  return v === undefined ? 'null' : JSON.stringify(v);
+}
 const ppClave = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 function ppBadge(k) { const [bg, fg, t] = PP_RESULTADO[k] || ['#f3f4f6', '#6b7280', k || '—']; return `<span style="background:${bg};color:${fg};font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap">${e(t)}</span>`; }
 async function renderPorPresente(recargar) {
@@ -23019,6 +23029,8 @@ async function renderPorPresente(recargar) {
     const idsC = [...new Set(ppFilas.map(f => f.contrato_id).filter(Boolean))], tandasC = [];
     for (let i = 0; i < idsC.length; i += 300) tandasC.push(sb.from('contratos').select('id,estado,fecha_show,doc_nucleo').in('id', idsC.slice(i, i + 300)));
     ppContratos = {}; (await Promise.all(tandasC)).forEach(r => (r.data || []).forEach(c => { ppContratos[c.id] = c; }));
+    // La huella, antes de tocar nada: ppCfg es el mismo objeto que vino de la base (abajo se le agrega «meses»).
+    ppCfgHuella = rk.error ? false : rk.data ? ppHuella(rk.data.value) : null;
     ppCfg = (rk.data && rk.data.value && typeof rk.data.value === 'object') ? rk.data.value : { venue: 'Movistar Arena', porDefecto: 'Orientador', sectores: {}, roles: {}, meses: {} };
     if (!ppCfg.meses) ppCfg.meses = {};
     ppFechasCfg = ppFechasLimpias(rkf && rkf.data && rkf.data.value);
@@ -23277,7 +23289,12 @@ async function ppFechaQuitar() {
   b.disabled = false; if (!ok) return;
   closeM('mPpFecha'); toast('Valores del ' + fmtFechaCorta(fecha) + ' quitados'); renderPorPresente();
 }
+// 23-dic: antes de escribir se vuelve a leer el tarifario. Un panel abierto desde antes escribía lo que tenía en memoria
+// (uno abierto el 22-dic, con los valores de la jornada extendida en diciembre, los volvía a poner en todo el mes aunque
+// se estuviera mirando otro; uno cuya primera lectura falló borraba los demás meses). Si cambió desde que se abrió la
+// pantalla, no se escribe nada y se ofrece traer lo de ahora. Un segundo toque mientras guarda no hace nada.
 async function ppGuardarMontos(nPuestos, nBloques, nRoles) {
+  if (ppGuardandoMontos) return;
   const val = id => (document.getElementById(id) || {}).value || '';
   const puestos = {};
   for (let i = 0; i < nPuestos; i++) { const p = val('ppPu' + i).trim(), m = montoANumero(val('ppM' + i)); if (p && m) puestos[p] = m; }
@@ -23289,9 +23306,24 @@ async function ppGuardarMontos(nPuestos, nBloques, nRoles) {
   for (let k = 0; k < (nRoles || 0); k++) { const w = val('ppRn' + k).trim(), p = val('ppR' + k).trim(); if (w && p) roles[w] = p; }
   const nueva = val('ppRNueva').trim(), nuevaP = val('ppRNuevaP').trim(); if (nueva && nuevaP) roles[nueva] = nuevaP;
   const valor = Object.assign({}, ppCfg || {}, { porDefecto, sectores, roles, meses: Object.assign({}, (ppCfg && ppCfg.meses) || {}, { [ppMes]: { puestos } }) });
-  const { error } = await sb.from('config').upsert({ key: 'contratos_presentes', value: valor, updated_at: new Date().toISOString() });
-  if (error) { await avisarError('No se pudieron guardar los montos: ', error); return; }
-  ppCfg = valor; toast('✓ Montos guardados: los contratos que faltaban salen en la próxima vuelta (5 minutos)'); renderPorPresente();
+  const leida = ppCfgHuella; ppGuardandoMontos = true;
+  try {
+    const r = await sb.from('config').select('value').eq('key', 'contratos_presentes').maybeSingle();
+    if (r.error) { await avisarError('No se pudieron guardar los montos: ', r.error); return; }
+    const ahora = r.data ? ppHuella(r.data.value) : null;
+    // Sin sesión la fila no se ve (no es que alguien la haya borrado): al ingreso, como cualquier otro guardado.
+    if (ahora === null && typeof leida === 'string') { const { data: { session } } = await sb.auth.getSession(); if (!session) { sesionCerrada(); return; } }
+    if (leida === false ? ahora !== null : ahora !== leida) {
+      if (confirm((leida === false ? 'Cuando abriste esta pantalla no se pudieron leer los montos y los bloques que ya estaban guardados. Para no pisarlos, no se guardó nada.'
+        : 'Los montos o los bloques cambiaron desde que abriste esta pantalla (los guardó alguien más, desde otro panel). Para no pisar lo suyo, no se guardó nada.')
+        + '\n\n¿Traer los de ahora? Después volvé a hacer tu cambio.')) await renderPorPresente(true);
+      return;
+    }
+    const { error } = await sb.from('config').upsert({ key: 'contratos_presentes', value: valor, updated_at: new Date().toISOString() });
+    if (error) { await avisarError('No se pudieron guardar los montos: ', error); return; }
+    ppCfg = valor; ppCfgHuella = ppHuella(JSON.parse(JSON.stringify(valor)));
+    toast('✓ Montos guardados: los contratos que faltaban salen en la próxima vuelta (5 minutos)'); renderPorPresente();
+  } finally { ppGuardandoMontos = false; }
 }
 
 function renderContratos() {
