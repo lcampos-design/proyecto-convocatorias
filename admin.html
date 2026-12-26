@@ -3238,6 +3238,7 @@ body.vidrio #ctContent .pp-tabla tbody tr:last-child td{border-bottom:0}
 body.vidrio #ctContent .pp-tabla td:not(.pp-det),body.vidrio #ctContent .pp-tabla th{white-space:nowrap}
 #ctContent .pp-tabla td.pp-cuil{font-variant-numeric:tabular-nums;color:#52525b}
 #ctContent .pp-tabla td.pp-marca{text-align:center;color:#52525b}
+#ctContent .pp-tabla td.pp-det a.pp-det-link{color:#18181b;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
 body.vidrio #ctContent .pp-tabla td.pp-det{font-size:12px;color:#71717a;line-height:1.45;border-left:1px solid #ececee;border-bottom:0;min-width:240px}
 /* Las mismas columnas en todas las fechas (el detalle se lleva lo que sobra; un nombre más largo ensancha sólo su tabla) */
 body.vidrio #ctContent .pp-tabla th:nth-child(1){width:200px}
@@ -23930,19 +23931,26 @@ async function renderPorPresente(recargar) {
     const sinCt = filas.filter(ppSinContrato), porSalir = filas.filter(ppPorSalir).length;
     // Cerrada: lo que hay que corregir, junto lo que tiene el mismo problema, y después los que quedaron sin contrato.
     const orden = f => PP_PROBLEMAS.indexOf(f.resultado);
-    const lista = abierta ? filas : problemas.slice().sort((a, b) => orden(a) - orden(b) || String(a.detalle || '').localeCompare(String(b.detalle || ''))).concat(sinCt);
-    const show = filas.find(f => f.show) || {}, arch = filas.find(f => f.archivo_id) || {};
+    const lista = abierta ? filas : problemas.slice().sort((a, b) => orden(a) - orden(b) || String(a.detalle || '').localeCompare(String(b.detalle || '')) || String(a.archivo_id || '').localeCompare(String(b.archivo_id || ''))).concat(sinCt);
+    // 24-dic: con más de una planilla en la fecha (¿una copia del show?), el botón abre la que escribió más filas y cada «P»
+    // retenida lleva el link a la suya: el baile se hace ahí (hecho en la copia, armaba el contrato desde la copia).
+    const porArch = {}; filas.forEach(f => { if (f.archivo_id) porArch[f.archivo_id] = (porArch[f.archivo_id] || 0) + 1; });
+    const archs = Object.keys(porArch).sort((a, b) => porArch[b] - porArch[a]);
+    const show = filas.find(f => f.show) || {}, arch = { archivo_id: archs[0] || '' };
+    const conLink = f => !ppExt && f.resultado === 'antes_del_show' && !f.contrato_id && !!f.archivo_id;
     const estado = f => { const ct = f.contrato_id && ppContratos[f.contrato_id]; return ct ? estadoBadge(ct.estado) : ppBadge(ppSinContrato(f) ? 'sin_contrato' : ppExt && f.resultado === 'antes_del_show' ? 'antes_del_dia' : f.resultado); };
-    // El detalle, una sola vez para las filas seguidas que dicen lo mismo.
+    // El detalle, una sola vez para las filas seguidas que dicen lo mismo (y, las retenidas, que son de la misma planilla).
     const dets = lista.map(f => { const ct = f.contrato_id && ppContratos[f.contrato_id]; return !ct && ppSinContrato(f) ? PP_DETALLE_SIN : f.detalle || ''; });
+    const claves = lista.map((f, i) => dets[i] + (conLink(f) ? '\n' + f.archivo_id : ''));
     const filasHTML = lista.map((f, i) => {
       let det = '';
-      if (!(i && dets[i] && dets[i] === dets[i - 1])) { let k = 1; while (dets[i] && i + k < dets.length && dets[i + k] === dets[i]) k++; det = `<td class="pp-det"${k > 1 ? ` rowspan="${k}"` : ''}>${e(dets[i])}</td>`; }
+      if (!(i && dets[i] && claves[i] === claves[i - 1])) { let k = 1; while (dets[i] && i + k < claves.length && claves[i + k] === claves[i]) k++; det = `<td class="pp-det"${k > 1 ? ` rowspan="${k}"` : ''}>${e(dets[i])}${conLink(f) ? `${dets[i] && !/[.!?]$/.test(dets[i]) ? '.' : ''} <a class="pp-det-link" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(f.archivo_id)}/edit">Hacelo en esta planilla</a>` : ''}</td>`; }
       return `<tr><td>${e([f.apellido, f.nombre].filter(Boolean).join(', ') || f.cuil)}</td><td>${e(sectorTxt(f.sector))}</td><td class="pp-cuil">${e(f.cuil)}</td><td class="pp-marca">${e(f.marca || '—')}</td><td>${estado(f)}</td>${det}</tr>`;
     }).join('');
     const cuenta = (salieron ? [plural(salieron, 'contrato'), plural(firmados, 'firmado')] : ['Sin contratos']).concat(anulados ? [plural(anulados, 'anulado')] : []).join(' · ');
     const marcas = (porSalir ? `<span class="pp-tag">${porSalir} por salir</span>` : '') + (problemas.length ? `<span class="pp-tag pp-rojo">${problemas.length} para corregir</span>` : '')
-      + (!ppExt && ppFechasCfg[fe] ? '<span class="pp-tag pp-neutro" title="Esta fecha tiene sus propios montos (Montos y bloques › Fechas con otro valor)">Valores propios</span>' : '');
+      + (!ppExt && ppFechasCfg[fe] ? '<span class="pp-tag pp-neutro" title="Esta fecha tiene sus propios montos (Montos y bloques › Fechas con otro valor)">Valores propios</span>' : '')
+      + (!ppExt && archs.length > 1 ? `<span class="pp-tag pp-neutro" title="Esta fecha la escribió más de una planilla (¿una copia del show?). «Abrir la planilla» abre la que tiene más filas; cada «P» retenida tiene el link a la suya.">${archs.length} planillas</span>` : '');
     const ojo = porSalir || problemas.length || sinCt.length || fuera.length;
     return { mes: fe.slice(0, 7), ojo, salieron, firmados, anulados, html: `<div class="pp-dia${ojo ? ' pp-ojo' : ''}${abierta ? ' abierta' : ''}">
       <div class="pp-dia-cab"><span class="pp-dia-f">${e(ppDiaTxt(fe))}</span><span class="pp-dia-s" title="${e(show.show || '')}">${e(show.show || '')}</span><span class="pp-dia-n" title="${e(cuenta)}">${cuenta}</span><span class="pp-dia-x">${marcas}</span><span class="pp-dia-acc">${arch.archivo_id ? `<a class="btn btn-sec btn-xs" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(arch.archivo_id)}/edit">Abrir la planilla</a>` : ''}<button class="btn btn-sec btn-xs" onclick="ppVer(${e(JSON.stringify(g))})">${abierta ? 'Ver menos' : 'Ver todos (' + filas.length + ')'}</button></span></div>
