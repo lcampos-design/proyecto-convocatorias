@@ -1709,6 +1709,7 @@ tr.cv-rapida-fila td{background:#eef4ff!important}
 .fbx-cuerpo{min-width:300px}
 .fbx-t{font-size:13px;font-weight:600;color:var(--r-ink)}
 .fbx-t span{font-weight:400;color:var(--r-muted)}
+.fbx-t .fbx-parte,.fbx-parte{font-size:11.5px;font-weight:400;color:var(--r-muted)}
 .fbx-crit{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .fbx-crit span{font-size:11.5px;background:#F4F4F5;color:var(--r-ink2);border-radius:6px;padding:2px 8px;white-space:nowrap}
 .fbx-crit b{font-weight:700;color:var(--r-ink)}
@@ -8258,6 +8259,11 @@ const CBU_BILLETERAS = [
   ['0000003', 'Mercado Pago'], ['0000086', 'Ualá'], ['0000005', 'Personal Pay'], ['3220001', 'Naranja X'],
   ['0000007', 'Lemon Cash'], ['0000004', 'Brubank (billetera)'],
 ];
+// 27-dic (Mercedes: «Brubank no debería dejar, que las viene permitiendo: es un banco digital»): un CBU de Brubank (la
+// entidad 143) no se carga desde el panel, como en el formulario y en Mis datos; la base también lo frena (cbu-brubank.sql).
+// Los que ya lo tenían cargado quedan como están: sólo se mira cuando el CBU cambia, y «Revisar los CBU» no los cuenta.
+const CBU_BRUBANK = 'Es de Brubank, un banco digital: pedile el CBU de una cuenta de un banco tradicional.';
+function cbuEsBrubank(cbu) { return String(cbu || '').replace(/\D/g, '').startsWith('143'); }
 // Los dos dígitos verificadores del CBU (el 8.º y el 22.º): si no dan, hay un número mal copiado.
 function cbuVerifica(cbu) {
   if (!/^\d{22}$/.test(cbu)) return false;
@@ -8274,7 +8280,9 @@ function cbuMotivo(cbu) {
 function avisoCbuPersona() {
   const el = document.getElementById('pCbu'), av = document.getElementById('pCbuAviso'); if (!el || !av) return;
   const cbu = el.value.replace(/\D/g, '');
-  const m = cbu ? cbuMotivo(cbu) : '';
+  // Brubank, sólo si es uno nuevo (el que ya tenía queda).
+  const antes = bancoPersona && bancoPersona.personaId === editPersonId && bancoPersona.antes ? String(bancoPersona.antes.cbu || '').replace(/\D/g, '') : '';
+  const m = cbu ? (cbu !== antes && cbuEsBrubank(cbu) ? CBU_BRUBANK : cbuMotivo(cbu)) : '';
   av.textContent = !cbu ? '' : m ? '⚠ ' + m : '✓ ' + cbu.length + ' números, CBU válido';
   av.style.color = !cbu ? '#9ca3af' : m ? '#9a3412' : '#065f46';
 }
@@ -8321,6 +8329,8 @@ function leerBancoPersona() {
   } else if (cambios.includes('cbu')) {
     // 24-nov: un CBU que no da (22 números y los dígitos verificadores) no se guarda: la base tampoco lo acepta.
     if (d.cbu && (d.cbu.length !== 22 || !cbuVerifica(d.cbu))) { toast('CBU INVÁLIDO: ' + cbuMotivo(d.cbu)); return false; }
+    // 27-dic: uno nuevo de Brubank no se guarda (la base tampoco lo acepta).
+    if (d.cbu && cbuEsBrubank(d.cbu) && d.cbu !== String(b.antes.cbu || '').replace(/\D/g, '')) { toast(CBU_BRUBANK); document.getElementById('pCbu').focus(); return false; }
     // El CBU es con lo que se paga: se confirma mostrando el de antes y el nuevo.
     const m = d.cbu ? cbuMotivo(d.cbu) : '';
     if (d.cbu && !b.nueva && !confirm((m ? '⚠ ' + m + '\n\n' : '') + '¿Cambiar el CBU?\n\nAntes: ' + (b.antes.cbu || '(sin CBU)') + '\nAhora: ' + (d.cbu || '(vacío)'))) return false;
@@ -8349,7 +8359,7 @@ async function guardarBancoPersona({ b, d }, persona) {
     if (r.error && /instagram/.test(r.error.message || '')) { delete fila.instagram; r = await sb.from('solicitudes').insert([fila]).select('id,nombre,area,email,tel,localidad,cuit,puesto_interes,estado,created_at,fecha_nacimiento').single(); }
     if (r.error || !r.data) {
       const msg = (r.error && r.error.message) || '';
-      alert(/CBU INVALIDO/i.test(msg) ? 'No se guardó la inscripción: el CBU no es válido.' : r.error && r.error.code === '23505' ? 'Ya tiene una inscripción con ese CUIL: cerrá, volvé a abrir la ficha y cargá los datos ahí.' : 'No se pudo armar la inscripción con la fecha de nacimiento y los datos bancarios. La persona sí quedó guardada.\n\n' + msg);
+      alert(/CBU INVALIDO/i.test(msg) ? 'No se guardó la inscripción: el CBU no es válido.' : /CBU BRUBANK/i.test(msg) ? 'No se guardó la inscripción: ' + CBU_BRUBANK : r.error && r.error.code === '23505' ? 'Ya tiene una inscripción con ese CUIL: cerrá, volvé a abrir la ficha y cargá los datos ahí.' : 'No se pudo armar la inscripción con la fecha de nacimiento y los datos bancarios. La persona sí quedó guardada.\n\n' + msg);
       return;
     }
     solicitudes.unshift(Object.assign({}, r.data, d)); indexarSolicitudes();
@@ -28460,8 +28470,10 @@ function fbCuerpoHTML(f, conv, sinCargo) {
   const evento = conv ? conv.nombre : fbEventoTxt(p.evento);
   const crit = prom != null ? FB_CRITERIOS.map(c => [c.titulo, f[c.id]]) : p.crit;
   // 7-dic (Mercedes): en Externos, de qué parte del evento es (Acreditaciones o Servicios), para no mezclarlos si estuvo en las dos.
-  const parte = f && PARTES[f.parte] ? PARTES[f.parte] : '';
-  return (evento || p.puesto || parte ? '<div class="fbx-t">' + e(evento || 'Sin show') + (parte ? '<span> · ' + e(parte) + '</span>' : '') + (p.puesto ? '<span> · ' + e(p.puesto) + '</span>' : '') + '</div>' : '')
+  // 27-dic (Mercedes: «que los feedbacks digan si son de servicios o acreditaciones»): también los que no la tienen guardada
+  // (fbParteVisible), chiquito y gris al lado del evento.
+  const pk = fbParteVisible(f, conv), parte = pk ? PARTES[pk] : '';
+  return (evento || p.puesto || parte ? '<div class="fbx-t">' + e(evento || 'Sin show') + (parte ? '<span class="fbx-parte"> · ' + e(parte) + '</span>' : '') + (p.puesto ? '<span> · ' + e(p.puesto) + '</span>' : '') + '</div>' : '')
     + (crit.length ? '<div class="fbx-crit">' + crit.map(([n, v]) => '<span>' + e(n) + ' <b>' + e(v) + '</b></span>').join('') + '</div>' : '')
     + (p.fortalezas ? '<div class="fbx-l"><span>Fortalezas</span>' + e(p.fortalezas) + '</div>' : '')
     + (p.mejorar ? '<div class="fbx-l"><span>A mejorar</span>' + e(p.mejorar) + '</div>' : '')
@@ -28623,7 +28635,7 @@ function renderFeedbacksSec() {
   const fila = x => {
       const nv = fbsNuevo(x);
       return `<tr onclick="${x.p ? `openFbHistory('${x.p.id}')` : ''}" title="${x.p ? 'Ver todos sus feedbacks' : ''}"><td onclick="event.stopPropagation()" title="${x.p ? 'Elegirla para sumarla a un evento' : ''}" style="cursor:default">${x.p ? `<input type="checkbox" class="cb fbscb" data-id="${x.p.id}"${fbsSel.has(x.p.id) ? ' checked' : ''} onchange="fbsMarcar(this.dataset.id, this.checked)" aria-label="Elegir para sumar a un evento">` : ''}</td><td class="fbx-fecha">${fechaDMA(x.fecha)}</td>
-        <td><div class="fbv-nom">${x.p ? eN(x.p.nombre) : 'Persona borrada'}</div>${nv ? `<span class="sv-nuevo-panel fbx-nv">${nv}</span>` : ''}</td>
+        <td><div class="fbv-nom">${x.p ? `<button type="button" class="cn-nom" onclick="event.stopPropagation();nomAbrirFicha('${x.p.id}')" title="Abrir su ficha">${eN(x.p.nombre)}</button>` : 'Persona borrada'}</div>${nv ? `<span class="sv-nuevo-panel fbx-nv">${nv}</span>` : ''}</td>
         <td class="fbx-cuerpo">${fbCuerpoHTML(x.f, x.conv, true)}</td>
         <td class="fbx-cargo">${e(fbCargoTxt(x.f))}</td>
         <td>${fbResultadoHTML(x.f)}</td></tr>`;
@@ -28666,7 +28678,7 @@ function renderFbsFalta(cont) {
 function fbsExcel() {
   const l = fbsFiltradas(fbsFilas());
   const filas = [['Fecha', 'Persona', 'CUIL', 'Área', 'Show', 'Parte', 'Quién lo hizo', 'Nuevo'].concat(FB_CRITERIOS.map(c => c.titulo), ['Promedio', 'Color', 'Comentario'])]
-    .concat(l.map(x => [fechaDMA(x.fecha), x.p ? x.p.nombre : '', x.p ? x.p.cuit || '' : '', areaLargo(x.area), x.conv ? x.conv.nombre : '', PARTES[x.f.parte] || '', x.sup, fbsNuevo(x)]
+    .concat(l.map(x => [fechaDMA(x.fecha), x.p ? x.p.nombre : '', x.p ? x.p.cuit || '' : '', areaLargo(x.area), x.conv ? x.conv.nombre : '', PARTES[fbParteVisible(x.f, x.conv)] || '', x.sup, fbsNuevo(x)]
       .concat(FB_CRITERIOS.map(c => x.prom != null ? x.f[c.id] : ''), [x.prom != null ? Number(x.prom.toFixed(2)) : '', x.prom != null ? NOMBRE_COLOR[colorDePromedio(x.prom)] : esFbOps(x.f) ? 'Operaciones' + (x.f.puntaje_ops ? ' ' + x.f.puntaje_ops + '/5' : '') : x.f.puntaje ? NOMBRE_COLOR[x.f.puntaje] : 'Comentario', [x.f.comentario, x.f.tener_en_cuenta && 'A tener en cuenta: ' + x.f.tener_en_cuenta].filter(Boolean).join(' · ')])));
   descargarLibro('feedbacks-' + hoyLocalISO() + '.xlsx', [{ nombre: 'Feedbacks', titulo: 'Feedbacks', subtitulo: l.length + ' feedback' + (l.length === 1 ? '' : 's') + ' · lo más nuevo arriba', filas }]);
 }
@@ -28674,7 +28686,7 @@ function hiSupDetalle(fbs) {
   const l = fbs.slice().sort((a, b) => String(b.fecha || b.created_at || '').localeCompare(String(a.fecha || a.created_at || ''))).slice(0, 300);
   return '<table style="width:100%"><tbody>' + l.map(f => {
     const p = personaPorId(f.persona_id), conv = f.conv_id ? convs.find(c => c.id === f.conv_id) : null, pr = promedioFb(f);
-    return `<tr><td style="width:90px">${fechaDMA(f.fecha || String(f.created_at || '').slice(0, 10))}</td><td>${p ? `<a href="#" onclick="event.preventDefault();openFbHistory('${p.id}')">${eN(p.nombre)}</a>` : 'Persona borrada'}</td><td>${conv ? e(conv.nombre) : '—'}</td>
+    return `<tr><td style="width:90px">${fechaDMA(f.fecha || String(f.created_at || '').slice(0, 10))}</td><td>${p ? `<a href="#" onclick="event.preventDefault();openFbHistory('${p.id}')">${eN(p.nombre)}</a>` : 'Persona borrada'}</td><td>${conv ? e(conv.nombre) + (fbParteVisible(f, conv) ? '<span class="fbx-parte"> · ' + PARTES[fbParteVisible(f, conv)] + '</span>' : '') : '—'}</td>
       <td style="white-space:nowrap">${pr != null ? '<span class="sem sem-' + colorDePromedio(pr) + '" style="vertical-align:middle">' + colorDePromedio(pr) + '</span> ' + pr.toFixed(2) : f.puntaje == null ? '<span class="fb-obs">Observación</span>' : '<span class="sem sem-' + f.puntaje + '">' + f.puntaje + '</span>'}</td><td>${e(f.comentario || '')}</td></tr>`;
   }).join('') + '</tbody></table>' + (fbs.length > 300 ? '<div class="fbi-sub">Los 300 más nuevos de ' + fbs.length + '.</div>' : '');
 }
@@ -29644,7 +29656,7 @@ function calcSemaforo(personaId) { return semaforoDeLista(feedbacks.filter(f => 
 let fbParteCache = null;
 function fbPorParte() {
   if (fbParteCache && fbParteCache.f === feedbacks && fbParteCache.n === feedbacks.length && fbParteCache.c === convs && fbParteCache.p === posts && fbParteCache.np === posts.length) return fbParteCache.m;
-  const m = new Map(), convPorId = new Map(convs.map(c => [c.id, c])), partesEn = new Map();
+  const m = new Map(), deF = new Map(), convPorId = new Map(convs.map(c => [c.id, c])), partesEn = new Map();
   const partesDe = (c, pid) => { const k = c.id + '|' + pid; if (!partesEn.has(k)) partesEn.set(k, new Set(posts.filter(x => x.convId === c.id && x.personaId === pid && x.estado !== 'rechazado').map(x => parteDePost(c, x)))); return partesEn.get(k); };
   feedbacks.forEach(f => {
     let parte = PARTES[f.parte] ? f.parte : null;
@@ -29655,10 +29667,26 @@ function fbPorParte() {
       else if (!parte && ((c && !conPartes(c)) || pu)) parte = 'servicios';
     }
     if (!parte) return;
+    deF.set(f.id || f, parte);
     const k = f.persona_id + '|' + parte; let l = m.get(k); if (!l) m.set(k, l = []); l.push(f);
   });
-  fbParteCache = { f: feedbacks, n: feedbacks.length, c: convs, p: posts, np: posts.length, m };
+  fbParteCache = { f: feedbacks, n: feedbacks.length, c: convs, p: posts, np: posts.length, m, deF };
   return m;
+}
+// La parte que se muestra al lado del evento (27-dic, Mercedes: «que los feedbacks digan si son de servicios o
+// acreditaciones»). Sólo en los eventos de Externos con las dos partes: la guardada en el feedback o, si no la tiene, la
+// misma que usa fbPorParte (la parte en la que estuvo la persona en ese evento, si fue una sola, o por el puesto). En el
+// Arena, en los eventos sin partes y cuando no hay manera de saberlo (estuvo en las dos), nada. Un feedback con la parte
+// guardada de un evento que el panel no tiene cargado la muestra igual.
+function fbParteVisible(f, conv) {
+  if (!f) return '';
+  const c = conv !== undefined ? conv : (f.conv_id ? convs.find(x => x.id === f.conv_id) : null);
+  if (c && !conPartes(c)) return '';
+  if (PARTES[f.parte]) return f.parte;
+  if (!c) return '';
+  fbPorParte();
+  const k = fbParteCache && fbParteCache.deF ? fbParteCache.deF.get(f.id || f) : '';
+  return PARTES[k] ? k : '';
 }
 function fbsDe(personaId, parte) { return PARTES[parte] ? (fbPorParte().get(personaId + '|' + parte) || []) : feedbacks.filter(f => f.persona_id === personaId); }
 // Lo que se ve en chiquito: cuántos, cuántos con puntaje, el promedio y el semáforo (0 sin evaluar). Sin parte, todos.

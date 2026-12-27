@@ -469,7 +469,7 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
       </div>
       <div id="ctaSiCampos" style="display:none">
       <div class="bank-info">
-        Te pedimos estos datos para adelantar tareas administrativas y tenerlos a disposición para futuros pagos. Solo se aceptan <strong>cuentas bancarias</strong>. No se aceptan alias ni billeteras virtuales (Mercado Pago, Ualá, Personal Pay, etc.). La cuenta debe estar a tu nombre.
+        Te pedimos estos datos para adelantar tareas administrativas y tenerlos a disposición para futuros pagos. Solo se aceptan <strong>cuentas bancarias</strong>. No se aceptan alias, billeteras virtuales (Mercado Pago, Ualá, Personal Pay, etc.) ni cuentas de Brubank. La cuenta debe estar a tu nombre.
       </div>
       <div class="fg">
         <label>CBU <span class="req">*</span></label>
@@ -707,6 +707,10 @@ const WALLETS = [
   { prefix: '0000007', nombre: 'Lemon Cash' },
   { prefix: '0000004', nombre: 'Brubank (billetera)' },
 ];
+// 27-dic (Mercedes: «Brubank no debería dejar, que las viene permitiendo: es un banco digital»): la entidad 143. La base
+// también lo frena (cbu-brubank.sql); a quien ya lo tenía cargado no se le pide que lo cambie.
+const CBU_BRUBANK = 'Es de Brubank, un banco digital: poné el CBU de una cuenta de un banco tradicional.';
+const cbuEsBrubank = cbu => String(cbu || '').startsWith('143');
 
 // Los dos dígitos verificadores del CBU (el 8.º y el 22.º): si no dan, hay un número mal copiado y no se puede pagar.
 // 24-nov (Mercedes): si el CBU no es válido, no se inscribe ("CBU INVÁLIDO"). La base lo frena igual (cbu-valido.sql).
@@ -738,6 +742,12 @@ function validarCbu(input) {
   const wallet = WALLETS.find(w => val.startsWith(w.prefix));
   if (wallet) {
     warn.innerHTML = `⚠ Este CBU pertenece a <strong>${wallet.nombre}</strong>, una billetera virtual. No se aceptan billeteras virtuales. Ingresá el CBU de tu cuenta bancaria.`;
+    warn.style.display = 'block';
+    input.style.borderColor = '#f97316';
+    return;
+  }
+  if (cbuEsBrubank(val)) {
+    warn.innerHTML = '⚠ ' + CBU_BRUBANK;
     warn.style.display = 'block';
     input.style.borderColor = '#f97316';
     return;
@@ -920,6 +930,7 @@ async function submitForm() {
     if (cbu.length !== 22) { showErr('El CBU debe tener exactamente 22 dígitos.'); return; }
     const wallet = WALLETS.find(w => cbu.startsWith(w.prefix));
     if (wallet)       { showErr(`No se aceptan billeteras virtuales (${wallet.nombre}). Ingresá el CBU de tu cuenta bancaria.`); return; }
+    if (cbuEsBrubank(cbu)) { showErr(CBU_BRUBANK); return; }
     if (!cbuVerifica(cbu)) { showErr(CBU_INVALIDO); return; }
     if (!nroCuenta)   { showErr('El número de cuenta es obligatorio.'); return; }
     if (!banco)       { showErr('El banco es obligatorio.'); return; }
@@ -1031,7 +1042,7 @@ async function submitForm() {
     btn.disabled = false; btn.textContent = 'Enviar solicitud →';
     document.getElementById('progressBar').style.display = 'none';
     // La base frena una segunda inscripción con el mismo documento (seguridad-cbu.sql).
-    showErr(/CBU INVALIDO/i.test(error.message || '') ? CBU_INVALIDO : error.code === '23505' ? 'Ya hay una inscripción con ese CUIL/CUIT. Para pasarte de área (por ejemplo, a Externos), cambiar los puestos que te interesan o tus datos, entrá a convocatorias.show-bs.com/mis-datos con tu CUIL.' : 'Hubo un error al enviar. Intentá de nuevo en unos minutos.');
+    showErr(/CBU INVALIDO/i.test(error.message || '') ? CBU_INVALIDO : /CBU BRUBANK/i.test(error.message || '') ? CBU_BRUBANK : error.code === '23505' ? 'Ya hay una inscripción con ese CUIL/CUIT. Para pasarte de área (por ejemplo, a Externos), cambiar los puestos que te interesan o tus datos, entrá a convocatorias.show-bs.com/mis-datos con tu CUIL.' : 'Hubo un error al enviar. Intentá de nuevo en unos minutos.');
     return;
   }
 

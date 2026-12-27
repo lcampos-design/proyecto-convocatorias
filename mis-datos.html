@@ -361,6 +361,10 @@ function elegirGestion(si) {
   $('gestSiCampos').classList.toggle('oculto', si !== true); $('gestNoInfo').classList.toggle('oculto', si !== false);
 }
 const BILLETERAS = [['0000003', 'Mercado Pago'], ['0000086', 'Ualá'], ['0000005', 'Personal Pay'], ['3220001', 'Naranja X'], ['0000007', 'Lemon Cash'], ['0000004', 'Brubank (billetera)']];
+// 27-dic (Mercedes): Brubank (la entidad 143) es un banco digital y no se acepta. Sólo un CBU nuevo: quien ya lo tenía
+// cargado lo mantiene y puede cambiar sus otros datos (la base mira lo mismo: cbu-brubank.sql).
+const CBU_BRUBANK = 'Es de Brubank, un banco digital: poné el CBU de una cuenta de un banco tradicional.';
+let cbuCargado = '';
 function cbuVerifica(cbu) {
   if (!/^\d{22}$/.test(cbu)) return false;
   const dv = (desde, pesos) => (10 - pesos.reduce((s, w, i) => s + w * Number(cbu[desde + i]), 0) % 10) % 10;
@@ -370,6 +374,7 @@ function cbuMotivo(cbu) {
   if (cbu.length !== 22) return 'El CBU tiene que tener 22 números (tiene ' + cbu.length + ').';
   const b = BILLETERAS.find(([pre]) => cbu.startsWith(pre));
   if (b) return 'Es de ' + b[1] + ', una billetera virtual: poné el CBU de una cuenta bancaria.';
+  if (cbu.startsWith('143') && cbu !== cbuCargado) return CBU_BRUBANK;
   if (!cbuVerifica(cbu)) return 'CBU INVÁLIDO: los números no dan. Revisá que esté bien copiado.';
   return '';
 }
@@ -427,6 +432,7 @@ async function cargar() {
   $('gestPregunta').classList.toggle('oculto', !gestSabe);
   if (!gestSabe) elegirGestion(true);
   else if (d.gestionar_cuenta === true || d.gestionar_cuenta === false) elegirGestion(d.gestionar_cuenta);
+  cbuCargado = String(d.cbu || '').replace(/\D/g, '');
   $('cbu').value = d.cbu || ''; $('nroCuenta').value = d.numero_cuenta || ''; $('banco').value = d.banco || ''; avisoCbu();
   $('apellido').value = d.apellido || ''; $('nombres').value = d.nombres || ''; $('domicilio').value = d.domicilio || ''; $('cp').value = d.codigo_postal || '';
   if (d.nacionalidad) {
@@ -560,7 +566,8 @@ async function guardar() {
   const btn = $('guardarBtn'); btn.disabled = true; btn.textContent = 'Guardando…';
   try {
     const { data, error } = await sb.rpc('mis_datos_guardar', { p_token: TOKEN, p_datos: datos });
-    if (error || !data) { mostrarError('No se pudo guardar. Probá de nuevo en un rato.'); return; }
+    if (error || !data) { mostrarError(error && /CBU BRUBANK/i.test(error.message || '') ? CBU_BRUBANK : 'No se pudo guardar. Probá de nuevo en un rato.'); return; }
+    if (data.ok) cbuCargado = tieneCuenta ? cbu : '';
     if (data.ok && mdConArea) mdAreaHoy = areaElegida;
     if (!data.ok) { mostrarError(data.motivo === 'vencido' ? 'El link venció. Pedí uno nuevo con tu CUIL para guardar los cambios.' : (data.mensaje || 'Revisá los datos.')); return; }
     $('listo').innerHTML = data.cambios
