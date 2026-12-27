@@ -1,9 +1,10 @@
 /* Navidad en la plataforma (8-dic-2026, Thomas: «nieve y estrellas y el arbolito… algo como SBS te desea felices
-   fiestas… toda la plataforma con lo mismo»). Va hasta que él avise: no tiene fecha de fin.
+   fiestas… toda la plataforma con lo mismo»). Se apaga sola después de Reyes (27-dic, Thomas: «en Reyes cortamos»):
+   va hasta el 6 de enero de 2027 inclusive, hora de Buenos Aires.
 
    Un solo archivo para todo: el panel, la app de supervisores (Arena y Externos), la gerencia, los informes (también
    el PDF que arma el servidor y el del mail de la noche, que leen este archivo del sitio) y las páginas públicas.
-   Para sacarlo: ACTIVA = false (o borrar el archivo; las páginas siguen andando sin él).
+   Para sacarlo antes: ACTIVA = false (o borrar el archivo; las páginas siguen andando sin él).
 
    - La nieve: pocos copitos, con CSS (sólo transform), sin tapar clics, debajo de las ventanas y los menús. No sale al
      imprimir ni con «reducir movimiento». Se pausa tocando el saludo (queda guardado en ese dispositivo).
@@ -11,7 +12,8 @@
      cada lugar. En el informe, quieto, arriba a la derecha. */
 (function (w) {
   'use strict';
-  var ACTIVA = true;
+  var HASTA = Date.UTC(2027, 0, 7, 3, 0, 0);   // el 7 de enero de 2027 a las 0:00 de Buenos Aires (UTC−3)
+  var ACTIVA = Date.now() < HASTA;
   var TEXTO = '<b>SBS</b> TE DESEA <b>FELICES FIESTAS</b>';   // en mayúsculas, «SBS» y «FELICES FIESTAS» en negrita (8-dic, Thomas)
 
   // El copito de nieve (8-dic, Thomas: «estilo copito de nieve»; después, «sacar contorno de los copitos»): seis
@@ -57,7 +59,7 @@
       + '<svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="align-self:flex-start"><path fill="#D4A72C" d="M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z"/></svg>'
       + arbolSVG(24, true) + '<span>' + TEXTO + '</span></div>';
   }
-  w.sbsNavidad = { activa: ACTIVA, informe: informe };
+  w.sbsNavidad = { activa: ACTIVA, hasta: HASTA, informe: informe };
   if (!ACTIVA || typeof document === 'undefined' || !document.documentElement) return;
 
   var raiz = document.documentElement;
