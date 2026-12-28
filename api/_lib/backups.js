@@ -26,6 +26,20 @@ const CUENTAN = ['confirmacion', 'recordatorio'];
 
 const respondio = p => p.estado === 'confirmado' || p.confirmacion === 'si' || Object.values((p.asignaciones && typeof p.asignaciones === 'object') ? p.asignaciones : {}).includes('confirmado');
 
+// Servicios fijos (28-dic): el panel anota en el mail guardado los días que dice («<!--dias:id,id-->»). Al mandarlo, el comentario
+// se saca, los días quedan en turnos_mails y los que siguen «Sin mail» pasan a «Mail enviado». Sin el comentario (el Arena, los
+// demás eventos y lo guardado antes), todo como antes.
+const DIAS_RE = /<!--dias:([\w,-]*)-->/;
+export function diasDelGuardado(html) { const m = DIAS_RE.exec(String(html || '')); return m ? m[1].split(',').filter(Boolean) : []; }
+export function sinDiasGuardados(html) { return String(html || '').replace(new RegExp(DIAS_RE.source, 'g'), ''); }
+// Sus asignaciones con esos días de «Sin mail» a «Mail enviado», o null si no cambia nada.
+export function avisadosDe(asig, dias) {
+  if (!asig || typeof asig !== 'object' || Array.isArray(asig)) return null;
+  const m = Object.assign({}, asig); let n = 0;
+  (dias || []).forEach(k => { if (m[k] === 'propuesto') { m[k] = 'avisado'; n++; } });
+  return n ? m : null;
+}
+
 // Qué hay que hacer en un puesto. Sin tocar nada: sólo decide.
 // posts: las postulaciones del puesto · mails: turnos_mails de esas postulaciones · cola: backups_cola del puesto.
 export function planPuesto({ cupos, posts, mails, cola, horas, ahora, tope }) {
@@ -137,25 +151,33 @@ export async function pasadaBackups({ servicio, resend, simular }) {
     let hechos = 0, cortar = false;
     for (const s of plan.suben) {
       const p = postDe.get(s.id), q = colaDe.get(s.id);
-      let resendId = null;
+      let resendId = null, mandado = false;
+      const dias = q ? diasDelGuardado(q.html) : [];
       if (s.mandar) {
         if (!q) continue;
         let adjuntos = [];
         for (const ad of (Array.isArray(q.adjuntos) ? q.adjuntos : [])) { if (ad && ad.url) { try { const x = await adjuntoDeImagen(ad); if (x) adjuntos.push(x); } catch (_) {} } }
         const cc = (Array.isArray(q.cc) ? q.cc : []).filter(x => String(x || '').includes('@'));
-        const envio = await mandar(resend, Object.assign({ from: q.de, to: [String(q.email).trim()], subject: q.asunto, text: q.texto, html: q.html }, cc.length ? { cc } : {}, adjuntos.length ? { attachments: adjuntos } : {}));
+        const envio = await mandar(resend, Object.assign({ from: q.de, to: [String(q.email).trim()], subject: q.asunto, text: q.texto, html: sinDiasGuardados(q.html) }, cc.length ? { cc } : {}, adjuntos.length ? { attachments: adjuntos } : {}));
         if (!envio.ok) {
           if (envio.tope) { cortar = true; break; }   // Resend pidió esperar: sigue en la próxima pasada
           total.problemas++;
           await sbFetch(servicio, `backups_cola?postulacion_id=eq.${s.id}`, { method: 'PATCH', body: { error: String(envio.error || '').slice(0, 200) } });
           continue;
         }
-        resendId = envio.id; total.mails++; quedan--;
+        resendId = envio.id; mandado = true; total.mails++; quedan--;
         await sbFetch(servicio, `backups_cola?postulacion_id=eq.${s.id}`, { method: 'PATCH', body: { enviado_at: new Date().toISOString(), error: null } });
-        await sbFetch(servicio, 'turnos_mails', { method: 'POST', body: { conv_id: conv.id, postulacion_id: s.id, persona_id: p.persona_id || null, email: q.email, turnos: /<!--preaviso-->/.test(String(q.html || '')) ? ['preaviso'] : [], tipo: 'confirmacion', enviado_por: 'Automático (back-ups)', resend_id: resendId, estado: 'sent' } });
+        await sbFetch(servicio, 'turnos_mails', { method: 'POST', body: { conv_id: conv.id, postulacion_id: s.id, persona_id: p.persona_id || null, email: q.email, turnos: (/<!--preaviso-->/.test(String(q.html || '')) ? ['preaviso'] : []).concat(dias), tipo: 'confirmacion', enviado_por: 'Automático (back-ups)', resend_id: resendId, estado: 'sent' } });
         await espera(550);
       }
-      const sube = await sbFetch(servicio, `postulaciones?id=eq.${s.id}`, { method: 'PATCH', body: { backup: false } });
+      // Servicios fijos: los días que llevó el mail pasan a «Mail enviado» (leídos justo antes; si no se pueden leer, no se tocan).
+      const cambio = { backup: false };
+      if (mandado && dias.length) {
+        const ra = await sbJson(servicio, `postulaciones?select=asignaciones&id=eq.${s.id}`);
+        const m = ra.ok && Array.isArray(ra.data) && ra.data[0] ? avisadosDe(ra.data[0].asignaciones, dias) : null;
+        if (m) cambio.asignaciones = m;
+      }
+      const sube = await sbFetch(servicio, `postulaciones?id=eq.${s.id}`, { method: 'PATCH', body: cambio });
       if (!sube.ok) { total.problemas++; continue; }
       hechos++; fila.subieron++; total.subieron++;
       // Pasados los lugares libres, cada uno que sube ocupa el lugar de alguien que no respondió.
