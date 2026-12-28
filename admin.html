@@ -599,6 +599,7 @@ button.dt-card span{font-size:12.5px;color:var(--r-muted);line-height:1.45}
 .dp-link2-t{font-weight:600}
 .dp-top .dp-ayuda{margin-top:8px;font-size:12px;color:var(--r-muted)}
 .dp-top .dp-jornadas{margin:8px 0 0}
+.dp-jornadas .dp-jor{width:auto;min-width:220px;max-width:360px;padding:5px 10px;font-size:12.5px;background:#fff}
 .disp-datos .pos-chip.ocupo{background:#fff;border-color:#d4d4d8;color:#3f3f46;font-weight:500}
 .dp-tabla{width:100%;font-size:13px}
 .dp-th{padding:10px 8px;font-size:12px;font-weight:600;color:var(--r-ink2);border-bottom:1px solid var(--r-line);text-align:center;white-space:nowrap;vertical-align:bottom}
@@ -25745,7 +25746,16 @@ function dispQueEsHTML(c, f) {
   let h = '<div class="dp-top"><div class="dp-top-fila"><span class="dp-lbl2">Respuestas de</span>' + ver + elegir + (juntas ? '' : dispLinkHTML(c, f)) + '</div>'
     + '<div class="dp-ayuda">' + e(que) + quitar + '</div>';
   const jornadas = !ajena && gen ? dispConvsDeLaGeneral(f) : [];
-  if (jornadas.length) h += '<div class="dp-jornadas"><span>Convocatorias de estas jornadas:</span>' + jornadas.map(x => '<button type="button" onclick="dispIrAConv(\'' + x.id + '\', \'' + f.id + '\')" title="Abrir esa convocatoria con los de esta general que pueden ese día">' + e(x.nombre) + ' →</button>').join('') + '</div>';
+  // 28-dic (Thomas: «minimizar el recuadro de todos los eventos, porque quiero ver la disponibilidad y no puedo… es muy
+  // invasivo»): con más de tres, una sola lista para elegir, por mes, en vez de un botón por convocatoria.
+  if (jornadas.length > 3) {
+    const porMes = new Map(); jornadas.forEach(x => { const d = (slotsDe(x)[0] || {}).fecha || '', k = d.slice(0, 7); if (!porMes.has(k)) porMes.set(k, []); porMes.get(k).push(x); });
+    const mesTxt = k => /^\d{4}-\d{2}$/.test(k) ? MESES_LARGOS[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4) : 'Sin fecha';
+    h += '<div class="dp-jornadas"><span>Convocatorias de estas jornadas:</span><select class="filt dp-jor" onchange="if (this.value) dispIrAConv(this.value, \'' + f.id + '\')" title="Abrir esa convocatoria con los de esta general que pueden ese día" aria-label="Ir a la convocatoria de una jornada">'
+      + '<option value="">Ir a una de las ' + jornadas.length + '…</option>'
+      + [...porMes.entries()].map(([k, l]) => '<optgroup label="' + e(mesTxt(k)) + '">' + l.map(x => '<option value="' + x.id + '">' + e(x.nombre) + '</option>').join('') + '</optgroup>').join('') + '</select></div>';
+  }
+  else if (jornadas.length) h += '<div class="dp-jornadas"><span>Convocatorias de estas jornadas:</span>' + jornadas.map(x => '<button type="button" onclick="dispIrAConv(\'' + x.id + '\', \'' + f.id + '\')" title="Abrir esa convocatoria con los de esta general que pueden ese día">' + e(x.nombre) + ' →</button>').join('') + '</div>';
   else if (!ajena && gen) h += '<div class="dp-ayuda" style="margin-top:6px">Todavía no hay convocatorias con estas fechas: creá la de cada jornada y, desde su disponibilidad, vas a ver a esta gente.</div>';
   return h + '</div>';
 }
