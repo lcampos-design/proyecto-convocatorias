@@ -2183,7 +2183,7 @@ button.cn-nom:hover{text-decoration:underline;text-underline-offset:3px}
 .fbs-falta-cab .falta-chip{margin-left:auto}
 .fbs-falta-gente{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px}
 .fbs-falta-p{display:inline-flex;align-items:center;gap:7px;padding:3px 4px 3px 11px;border-radius:999px;border:1px solid var(--r-line);background:#fafafa;font-size:12px;color:var(--r-ink)}
-.fbs-falta-p a{color:var(--r-ink);font-weight:600;text-decoration:none}.fbs-falta-p a:hover{text-decoration:underline}
+.fbs-falta-p a,.fbs-falta-p .fbs-falta-n{color:var(--r-ink);font-weight:600;text-decoration:none}.fbs-falta-p a:hover{text-decoration:underline}
 .fbs-falta-p small{font-size:10.5px;color:var(--r-muted)}
 .fbs-falta-p .btn{padding:2px 10px;font-size:11px;border-radius:999px}
 .vac-tile{border-style:dashed}
@@ -3953,7 +3953,7 @@ body.vidrio #ctContent .pp-tabla th:nth-child(5){width:184px}
     <div class="sec-cab-t"><b class="cc-ruta"><button type="button" class="cc-miga" onclick="hiIr('portada')">Legajos</button><span class="cc-sep">›</span><span>Feedbacks</span></b><span>Evaluaciones y comentarios: de qué show, quién lo hizo y si era nuevo</span></div>
     <div class="cc-seg cc-tabs" role="tablist" aria-label="Feedbacks">
       <button class="on" id="fbsTabTodos" role="tab" onclick="fbsTab('todos')">Todos</button>
-      <button id="fbsTabFalta" role="tab" onclick="fbsTab('falta')" title="Los de cada show que todavía no tienen feedback (desde el 3-dic, todos; antes, sólo los nuevos)">Falta feedback<b class="fbs-tab-n" id="fbsFaltaN" style="display:none"></b></button>
+      <button id="fbsTabFalta" role="tab" onclick="fbsTab('falta')" title="Los de cada show que todavía no tienen feedback (desde el 3-dic, todos; antes, sólo los nuevos). En Externos y en los servicios fijos, por evento: quien tuvo un presente cualquier día y no tiene ningún feedback de ese evento">Falta feedback<b class="fbs-tab-n" id="fbsFaltaN" style="display:none"></b></button>
       <button id="fbsTabSup" role="tab" onclick="fbsTab('sup')">Por supervisor</button>
     </div>
   </div>
@@ -27514,44 +27514,143 @@ function fbIndice() {
 function diaSiguiente(f) { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); }
 // ¿Tiene feedback de ese show? Por la fecha del feedback; si no la tiene, por la convocatoria; y si tampoco, por el día
 // en que se cargó (o el siguiente: los shows terminan tarde).
+// 28-dic: en un evento de Externos, España o un servicio fijo, cualquier feedback de esa convocatoria vale, con cualquier
+// fecha (en un servicio fijo de diciembre estaban guardados el 19/12 y «Falta feedback» los buscaba el 10/12). El Arena, por la fecha.
 function fbDelShow(pid, s) {
   const a = fbIndice().get(pid); if (!a) return null;
-  const fs = s.fechas && s.fechas.length ? s.fechas : [s.fecha];
+  const fs = s.fechas && s.fechas.length ? s.fechas : [s.fecha], ev = hiEsEvento(s);
   return a.find(x => {
     if (x.conv && s.convId && x.conv !== s.convId) return false;
+    if (ev && x.conv) return true;
     if (x.real) return fs.includes(x.fecha);
     if (x.conv && s.convId) return true;
     if (x.conv) return x.fechasConv.some(f => fs.includes(f));
     return fs.includes(x.fecha) || fs.some(f => diaSiguiente(f) === x.fecha);
   }) || null;
 }
+// ── EL FEEDBACK POR EVENTO (28-dic, Mercedes, por un servicio fijo de diciembre y un festival de diez días: «en los servicios
+// fijos y en los shows de varias fechas, "Falta feedback" tendría que mirar el show completo y no un solo día: que tome
+// como pendiente a cualquiera que tenga al menos un presente en cualquier fecha del show, y que cuente como hecho
+// cualquier feedback de ese show, sin importar con qué fecha se guardó») ──
+// En Externos, España y los servicios fijos el feedback es del evento, como en la app de los supervisores desde el 8-dic.
+// hiShowsTodos sigue por fecha (el Historial, los legajos, la trayectoria); hiEventos junta los días de cada convocatoria
+// en uno solo, con quién estuvo y qué días. El Arena sigue por show: cada fecha es un show.
+function hiEsEvento(s) { return !!(s && s.convId && s.area !== 'movistar_arena'); }
+let hiEvCache = null;
+function hiEventos() {
+  const l = hiShowsTodos(); if (hiEvCache && hiEvCache.l === l) return hiEvCache;
+  const porConv = new Map(), lista = [], convPorId = new Map(convs.map(c => [c.id, c]));
+  l.forEach(s => {
+    if (!hiEsEvento(s)) { lista.push(s); return; }
+    let u = porConv.get(s.convId);
+    if (!u) {
+      const conv = convPorId.get(s.convId);
+      u = { k: 'ev|' + s.convId, ev: true, area: s.area, fijo: s.fijo || '', convId: s.convId, evento: conv ? conv.nombre : s.evento, fecha: s.fecha, fechas: [], gente: new Map(), fuentes: new Set() };
+      porConv.set(s.convId, u); lista.push(u);
+    }
+    const fs = s.fechas && s.fechas.length ? s.fechas : [s.fecha];
+    fs.forEach(f => { if (!u.fechas.includes(f)) u.fechas.push(f); }); s.fuentes.forEach(f => u.fuentes.add(f));
+    s.gente.forEach((g, clave) => {
+      const ya = u.gente.get(clave);
+      if (!ya) { u.gente.set(clave, Object.assign({}, g, { hids: g.hids.slice(), dias: fs.slice() })); return; }
+      fs.forEach(f => { if (!ya.dias.includes(f)) ya.dias.push(f); });
+      g.hids.forEach(h => { if (!ya.hids.includes(h)) ya.hids.push(h); });
+      if (!ya.puesto && g.puesto) ya.puesto = g.puesto;
+      String(g.fuente || '').split(' · ').forEach(f => { if (f && !String(ya.fuente || '').split(' · ').includes(f)) ya.fuente = ya.fuente ? ya.fuente + ' · ' + f : f; });
+    });
+  });
+  porConv.forEach(u => { u.fechas.sort(); u.fecha = u.fechas[0]; u.gente.forEach(g => g.dias.sort()); });
+  lista.sort((a, b) => b.fecha.localeCompare(a.fecha) || String(a.evento).localeCompare(String(b.evento), 'es'));
+  hiEvCache = { l, lista, porConv };
+  return hiEvCache;
+}
+function hiEventoDe(convId) { return hiEventos().porConv.get(convId) || null; }
+// El evento de un día (en el Arena, el mismo show).
+function hiUnidad(s) { return (s && !s.ev && hiEsEvento(s) && hiEventoDe(s.convId)) || s; }
+function hiUltimo(s) { return s.ev ? s.fechas[s.fechas.length - 1] : s.fecha; }
+function hiMesesDe(s) { return s.ev ? [...new Set(s.fechas.map(f => f.slice(0, 7)))] : [s.fecha.slice(0, 7)]; }
+// «10/12 al 27/12/2026 · 18 días»
+function hiRangoTxt(s) {
+  if (!s.ev || s.fechas.length < 2) return fechaDMA(s.fecha);
+  const a = s.fechas[0], b = s.fechas[s.fechas.length - 1];
+  return (a.slice(0, 4) === b.slice(0, 4) ? fechaDMA(a).slice(0, 5) : fechaDMA(a)) + ' al ' + fechaDMA(b) + ' · ' + s.fechas.length + ' días';
+}
+// Un show del Historial o un evento («ev|» y la convocatoria), por su clave.
+function hiShowPorK(k) { k = String(k || ''); return k.startsWith('ev|') ? hiEventoDe(k.slice(3)) : hiShowsTodos().find(x => x.k === k) || null; }
+// Todas las fichas de un documento (personaPorDoc da sólo la primera).
+let pDocsLista = null, pDocsLargo = -1, pDocsIdx = new Map();
+function fichasPorDoc(d) {
+  if (!d) return [];
+  if (pDocsLista !== people || pDocsLargo !== people.length) {
+    pDocsLista = people; pDocsLargo = people.length; pDocsIdx = new Map();
+    people.forEach(p => { const k = docNucleo(p.cuit || ''); if (!k) return; const a = pDocsIdx.get(k); if (a) a.push(p); else pDocsIdx.set(k, [p]); });
+  }
+  return pDocsIdx.get(d) || [];
+}
+// La gente de un show, una vez por persona (28-dic): dos fichas con el mismo CUIL son una (el documento es el de la ficha,
+// no el del contrato, que puede venir mal escrito) y el feedback de cualquiera de sus fichas vale. La misma ficha dos veces
+// en la convocatoria ya entra una sola vez (hiShowsTodos la junta por ficha).
+function hiGrupos(s) {
+  const m = new Map();
+  s.gente.forEach((g, clave) => {
+    const p = g.personaId ? personaPorId(g.personaId) : null, d = p ? docNucleo(p.cuit || '') : g.personaId ? '' : (g.doc || '');
+    const gk = d ? 'd' + d : clave;
+    let x = m.get(gk); if (!x) m.set(gk, x = { gk, claves: [], g, pids: [], dias: [] });
+    x.claves.push(clave);
+    if (g.personaId && !x.pids.includes(g.personaId)) x.pids.push(g.personaId);
+    if (!x.g.personaId && g.personaId) x.g = g;
+    (g.dias || []).forEach(f => { if (!x.dias.includes(f)) x.dias.push(f); });
+  });
+  m.forEach(x => { if (x.gk.charAt(0) === 'd') fichasPorDoc(x.gk.slice(1)).forEach(p => { if (!x.pids.includes(p.id)) x.pids.push(p.id); }); x.dias.sort(); });
+  return m;
+}
 // Por show: cuántos nuevos (o primera vez), cuántos con feedback y los nuevos sin feedback (los que faltan: a los
 // nuevos el feedback es obligatorio). Se guarda hasta que cambie el historial o los feedbacks.
+// 28-dic: una vez por persona (hiGrupos); un evento de Externos o de un servicio fijo, entero (hiEventos), y cada uno de
+// sus días con lo de su evento: quien tiene un feedback del evento lo tiene en todos sus días.
 let hiResCache = { l: null, m: new Map() };
 const FB_TODOS_DESDE = '2026-12-03';
 function hiResumen(s) {
   const l = hiTrayectorias().l;
   if (hiResCache.l !== l || hiResCache.f !== feedbacks || hiResCache.n !== feedbacks.length) hiResCache = { l, f: feedbacks, n: feedbacks.length, m: new Map() };
   let r = hiResCache.m.get(s.k); if (r) return r;
+  const u = hiUnidad(s), ru = u !== s ? hiResumen(u) : null;
   const conv = s.convId ? convs.find(c => c.id === s.convId) : null, fuera = conv ? convFechasArr(conv) : null;
-  r = { total: s.gente.size, conFb: 0, nuevos: 0, faltan: [], porClave: new Map() };
-  s.gente.forEach((g, clave) => {
-    const t = g.personaId ? trayRapida(g.personaId, s.area, s.fecha, fuera) : null, fb = g.personaId ? fbDelShow(g.personaId, s) : null;
-    const nv = !!(t && (t.nuevo || t.primeraVez));
-    if (fb) r.conFb++;
-    if (nv) r.nuevos++;
-    // Desde el 3-dic el feedback es obligatorio para todos; en los shows de antes, sólo para los nuevos.
-    if (!fb && (nv || s.fecha >= FB_TODOS_DESDE)) r.faltan.push({ g, t });
-    r.porClave.set(clave, { t, fb, nv });
+  // Desde el 3-dic el feedback es obligatorio para todos; en los shows de antes, sólo para los nuevos (un evento, si
+  // alguno de sus días es desde entonces).
+  const todos = hiUltimo(s) >= FB_TODOS_DESDE;
+  r = { total: 0, conFb: 0, nuevos: 0, faltan: [], porClave: new Map(), porGrupo: new Map() };
+  hiGrupos(s).forEach(x => {
+    let v = ru ? ru.porGrupo.get(x.gk) : null;
+    if (!v) {
+      const ts = x.pids.map(pid => trayRapida(pid, s.area, s.fecha, fuera));
+      const t = ts.length ? { primeraVez: ts.every(y => y.primeraVez), nuevo: ts.every(y => y.nuevo) } : null;
+      let fb = null; for (const pid of x.pids) { fb = fbDelShow(pid, s); if (fb) break; }
+      const nv = !!(t && (t.nuevo || t.primeraVez));
+      v = { t, fb, nv, falta: !fb && (nv || todos) };
+    }
+    r.total++;
+    if (v.fb) r.conFb++;
+    if (v.nv) r.nuevos++;
+    if (v.falta) r.faltan.push({ g: x.g, t: v.t, gk: x.gk, dias: x.dias });
+    r.porGrupo.set(x.gk, v);
+    x.claves.forEach(c => r.porClave.set(c, v));
   });
   hiResCache.m.set(s.k, r);
   return r;
 }
 // Cargar el feedback de un show (desde lo que falta o desde el detalle del show): queda con la convocatoria y la fecha.
+// En un evento, con el último día en que estuvo esa persona (cualquier feedback del evento vale para todos sus días).
 function fbCargarDeShow(pid, kEnc) {
-  const k = decodeURIComponent(kEnc), s = hiShowsTodos().find(x => x.k === k); if (!s) return;
-  openFeedback(pid, s.convId || null, s.fecha);
-  const tit = document.getElementById('mFbTitle'); if (tit) tit.textContent += ' · ' + s.evento + ' ' + s.fecha.slice(8, 10) + '/' + s.fecha.slice(5, 7);
+  const s = hiShowPorK(decodeURIComponent(kEnc)); if (!s) return;
+  let fecha = s.fecha;
+  if (s.ev) {
+    const p = personaPorId(pid), d = p ? docNucleo(p.cuit || '') : '', ids = new Set([pid].concat(fichasPorDoc(d).map(x => x.id))), ds = [];
+    s.gente.forEach(g => { if (ids.has(g.personaId)) (g.dias || []).forEach(f => ds.push(f)); });
+    fecha = ds.sort().pop() || hiUltimo(s);
+  }
+  openFeedback(pid, s.convId || null, fecha);
+  const tit = document.getElementById('mFbTitle'); if (tit) tit.textContent += ' · ' + s.evento + ' ' + fecha.slice(8, 10) + '/' + fecha.slice(5, 7);
 }
 // Después de guardar un feedback: lo que esté a la vista se pone al día (Feedbacks, Historial, el show abierto).
 function fbsRefrescarVistas() {
@@ -28377,7 +28476,7 @@ async function corpQuitar(id) {
   await corpCargar();
 }
 
-const HI_FUENTES = { contratos: 'Contratos', convocatoria: 'Convocatoria', planilla: 'Planilla', cargado: 'Cargado a mano' };
+const HI_FUENTES = { contratos: 'Contratos', convocatoria: 'Convocatoria', presente: 'Presentes', planilla: 'Planilla', cargado: 'Cargado a mano' };
 const HI_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 function hiMesNombre(ym) { const [y, m] = String(ym).split('-'); return (HI_MESES[+m - 1] || ym) + ' ' + (y || ''); }
 function hiNorm(s) { return nomPelar(s).replace(/\s+/g, ' ').trim(); }
@@ -28450,6 +28549,32 @@ function hiShowsTodos() {
     s.fuentes.add('convocatoria');
     sumar(s, { personaId: x.personaId || '', doc: docNucleo(x.cuit || ''), nombre: x.nombre || '', puesto: ((conv.puestos || []).find(q => q.id === x.puestoId) || {}).nombre || '', fuente: 'Convocatoria' });
   });
+  // 28-dic (Mercedes, por un servicio fijo: «que tome como pendiente a cualquiera que tenga al menos un presente en cualquier
+  // fecha del show»): en Externos, España y los servicios fijos, el presente de un día cuenta aunque no haya contrato de ese
+  // día (el del total del período lleva sólo el primero, o el contrato todavía no salió). Quien ya está ese día queda como
+  // estaba. El Arena, como antes.
+  const fechaSlot = new Map();
+  const fechaPres = (conv, k) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k)) return k;
+    let m = fechaSlot.get(conv.id); if (!m) fechaSlot.set(conv.id, m = new Map(slotsDe(conv).map(z => [String(z.id), z.fecha || ''])));
+    return m.get(k) || '';
+  };
+  posts.forEach(x => {
+    const pr = presentesDe(x), ks = Object.keys(pr).filter(k => pr[k] === 'presente'); if (!ks.length) return;
+    const conv = convPorId.get(x.convId); if (!conv || areaDeShow(conv.area) === 'movistar_arena' || esGeneral(conv)) return;
+    const dias = [...new Set(ks.map(k => fechaPres(conv, k)))].filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f) && f < hoy).sort(); if (!dias.length) return;
+    // La convocatoria que ya terminó y no tiene contratos va entera, como arriba.
+    const fs = convFechasArr(conv).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort(), entera = !conContratos.has(conv.id) && fs.length && fs[fs.length - 1] < hoy;
+    const doc = docNucleo(x.cuit || ''), per = x.personaId ? personaPorId(x.personaId) : personaPorDoc(doc);
+    const clave = per ? per.id : x.personaId || (doc ? 'd' + doc : 'n' + hiNorm(x.nombre || ''));
+    const puesto = ((conv.puestos || []).find(q => q.id === x.puestoId) || {}).nombre || '';
+    (entera ? [fs[0]] : dias).forEach(f => {
+      const s = show(areaDeShow(conv.area), f, conv.nombre, entera ? { convId: conv.id, fechas: fs, fijo: fijoDeConv(conv) } : { convId: conv.id, fijo: fijoDeConv(conv) });
+      if (s.gente.has(clave)) return;
+      s.fuentes.add('presente');
+      sumar(s, { personaId: x.personaId || '', doc, nombre: x.nombre || '', puesto, fuente: 'Presente' });
+    });
+  });
   historialShows.forEach(h => {
     const s = show(h.area, String(h.fecha).slice(0, 10), h.evento);
     s.fuentes.add(h.origen === 'planilla' ? 'planilla' : 'cargado');
@@ -28484,7 +28609,11 @@ function renderHistorialSec() {
     && (!q || (doc ? [...s.gente.values()].some(g => g.doc === doc) : hiNorm(s.evento).includes(q) || [...s.gente.values()].some(g => hiNorm(g.nombre).includes(q)))));
   if (!l0.length) { cont.innerHTML = aviso + '<div class="empty">' + (todos.length ? 'Nada con ese filtro.' : 'Todavía no hay shows en el historial. Cargá uno a mano o subí las planillas del año.') + '</div>'; return; }
   const res = new Map(l0.map(s => [s.k, hiResumen(s)]));
-  const conFalta = l0.filter(s => res.get(s.k).faltan.length), faltan = conFalta.reduce((t, s) => t + res.get(s.k).faltan.length, 0);
+  // 28-dic: lo que falta se cuenta como en Feedbacks › Falta feedback: en un evento de Externos o un servicio fijo, una vez
+  // por persona en todo el evento (no una por día).
+  const unidades = new Map(); l0.forEach(s => { const u = hiUnidad(s); unidades.set(u.k, u); });
+  const conFaltaU = [...unidades.values()].filter(u => hiResumen(u).faltan.length), faltan = conFaltaU.reduce((t, u) => t + hiResumen(u).faltan.length, 0);
+  const conFalta = l0.filter(s => res.get(s.k).faltan.length);
   if (!conFalta.length) hiSoloFalta = false;
   const l = hiSoloFalta ? conFalta : l0;
   const suma = k => l0.reduce((t, s) => t + res.get(s.k)[k], 0), tot = l0.reduce((t, s) => t + s.gente.size, 0);
@@ -28492,14 +28621,14 @@ function renderHistorialSec() {
   const chips = `<div class="nchips nchips-suelto">
       <button class="nchip${hiSoloFalta ? '' : ' on'}" onclick="hiFalta(false)" title="Todos los shows del filtro">${pl(l0.length, 'show', 'shows')}</button>
       <span class="nchip fijo">${pl(tot, 'presencia', 'presencias')}</span><span class="nchip fijo">${pl(suma('nuevos'), 'nuevo', 'nuevos')}</span><span class="nchip fijo">${pl(suma('conFb'), 'con feedback', 'con feedback')}</span><span class="sep"></span>
-      ${faltan ? `<button class="nchip alerta${hiSoloFalta ? ' on' : ''}" onclick="hiFalta(${!hiSoloFalta})" title="Los shows con nuevos que todavía no tienen feedback de ese show (a los nuevos es obligatorio)">Falta feedback: ${pl(faltan, 'nuevo', 'nuevos')} en ${conFalta.length} show${conFalta.length === 1 ? '' : 's'}</button>
+      ${faltan ? `<button class="nchip alerta${hiSoloFalta ? ' on' : ''}" onclick="hiFalta(${!hiSoloFalta})" title="Los shows con nuevos que todavía no tienen feedback de ese show (a los nuevos es obligatorio). En Externos y en los servicios fijos, una vez por persona en cada evento">Falta feedback: ${pl(faltan, 'nuevo', 'nuevos')} en ${conFaltaU.length} show${conFaltaU.length === 1 ? '' : 's'}</button>
         <button class="btn btn-sec btn-xs" onclick="hiIrAFaltan()" title="La lista de los que faltan (con esta área y este mes), para cargarles el feedback">Cargar los que faltan</button>` : '<span class="ok-chip">✓ Todos los nuevos tienen feedback</span>'}</div>`;
   const porMes = new Map(); l.forEach(s => { const m = s.fecha.slice(0, 7); if (!porMes.has(m)) porMes.set(m, []); porMes.get(m).push(s); });
   const cab = '<thead><tr><th style="width:96px">Fecha</th><th>Show</th><th style="width:100px">Área</th><th style="width:84px">Personas</th><th style="width:84px">Nuevos</th><th style="width:170px">Con feedback</th><th style="width:150px"></th></tr></thead>';
   const todoAbierto = !!(q || mesAct || hiSoloFalta);
   cont.innerHTML = aviso + chips
     + [...porMes.entries()].map(([m, ss]) => {
-      const abierto = todoAbierto || hiMesesAbiertos.has(m), fm = ss.reduce((t, s) => t + res.get(s.k).faltan.length, 0);
+      const abierto = todoAbierto || hiMesesAbiertos.has(m), fm = new Set(ss.flatMap(s => res.get(s.k).faltan.map(x => hiUnidad(s).k + '|' + x.gk))).size;
       const boton = hiMesBoton('hi', m, abierto, ss.length + ' show' + (ss.length === 1 ? '' : 's'), fm ? '<span class="falta-chip">Faltan ' + fm.toLocaleString('es-AR') + ' nuevo' + (fm === 1 ? '' : 's') + '</span>' : '');
       if (!abierto) return boton;
       return boton + `<div class="fbv-tabla hi-tabla hi-mes-cuerpo"><table>${cab}<tbody>${ss.map(s => { const r = res.get(s.k), pc = r.total ? Math.round(r.conFb * 100 / r.total) : 0; return `<tr onclick="hiVer('${hiAttr(s.k)}')">
@@ -28515,14 +28644,16 @@ function renderHistorialSec() {
 // ── Un show: quiénes fueron, sumar o quitar ──
 let hiVerK = '';
 function hiVer(kEnc) { hiVerK = decodeURIComponent(kEnc); document.getElementById('hiVerBus').value = ''; document.getElementById('hiVerRes').innerHTML = ''; renderHiVer(); showM('mHiVer'); }
-function hiShowActual() { return hiShowsTodos().find(s => s.k === hiVerK) || null; }
+function hiShowActual() { return hiShowPorK(hiVerK); }
 // 24-nov: con la trayectoria (nuevo, primera vez) y el feedback de ese show; arriba, a los nuevos que les falta.
 function renderHiVer() {
   const s = hiShowActual(), lista = document.getElementById('hiVerLista');
   if (!s) { lista.innerHTML = '<div class="empty">Ya no queda nadie en este show.</div>'; document.getElementById('hiVerBorrar').style.display = 'none'; return; }
   const r = hiResumen(s), k = hiAttr(s.k);
   document.getElementById('hiVerTit').textContent = s.evento;
-  document.getElementById('hiVerSub').textContent = (s.fechas && s.fechas.length > 1 ? s.fechas.map(fechaDMA).join(', ') : fechaDMA(s.fecha)) + ' · ' + areaLargo(s.fijo || s.area) + ' · ' + s.gente.size + ' persona' + (s.gente.size === 1 ? '' : 's')
+  // 28-dic: un evento entero (desde Falta feedback) se ve con sus días; para sumar a alguien, desde el día en el Historial.
+  { const bus = document.getElementById('hiVerBus'), fg = bus && bus.closest('.fg'); if (fg) fg.style.display = s.ev ? 'none' : ''; }
+  document.getElementById('hiVerSub').textContent = (s.ev ? fechasTexto(s.fechas) + (s.fechas.length > 1 ? ' · ' + s.fechas.length + ' días' : '') : s.fechas && s.fechas.length > 1 ? s.fechas.map(fechaDMA).join(', ') : fechaDMA(s.fecha)) + ' · ' + areaLargo(s.fijo || s.area) + ' · ' + r.total + ' persona' + (r.total === 1 ? '' : 's')
     + (r.nuevos ? ' · ' + r.nuevos + ' nuevo' + (r.nuevos === 1 ? '' : 's') : '') + ' · ' + r.conFb + ' con feedback' + (r.faltan.length ? ' · a ' + r.faltan.length + (r.faltan.length === 1 ? ' nuevo le falta' : ' nuevos les falta') : '');
   const filas = [...s.gente.entries()].map(([c, g]) => Object.assign({ g }, r.porClave.get(c) || {}));
   const falta = x => (x.nv && !x.fb) ? 1 : 0;
@@ -28537,10 +28668,11 @@ function renderHiVer() {
     <td>${e(g.puesto || '—')}</td>
     <td>${tray}</td>
     <td style="white-space:nowrap">${fbCel}</td>
-    <td>${e(g.fuente)}${g.archivo ? '<div class="fbv-sub">' + e(g.archivo) + '</div>' : ''}</td>
-    <td style="text-align:right">${g.hids.length ? `<button class="btn btn-sec btn-xs" onclick="hiQuitar(['${g.hids.join("','")}'])" title="Quitar lo cargado (a mano o con planilla) de esta persona en este show">Quitar</button>` : ''}</td></tr>`;
+    <td>${e(g.fuente)}${g.archivo ? '<div class="fbv-sub">' + e(g.archivo) + '</div>' : ''}${s.ev && g.dias && g.dias.length ? '<div class="fbv-sub">' + (g.dias.length === 1 ? 'El ' : g.dias.length + ' días: ') + e(fechasTexto(g.dias)) + '</div>' : ''}</td>
+    <td style="text-align:right">${g.hids.length && !s.ev ? `<button class="btn btn-sec btn-xs" onclick="hiQuitar(['${g.hids.join("','")}'])" title="Quitar lo cargado (a mano o con planilla) de esta persona en este show">Quitar</button>` : ''}</td></tr>`;
   }).join('') + '</tbody></table>';
-  document.getElementById('hiVerBorrar').style.display = filas.some(x => x.g.hids.length) ? '' : 'none';
+  // En un evento entero no se quita nada (sería de varios días a la vez): se quita desde cada día del Historial.
+  document.getElementById('hiVerBorrar').style.display = !s.ev && filas.some(x => x.g.hids.length) ? '' : 'none';
 }
 // En la nómina: por documento (desde 6 números) o por nombre (todas las palabras).
 function hiBuscarNomina(q) {
@@ -29025,11 +29157,15 @@ function renderFeedbacksSec() {
 }
 // 24-nov: "Falta feedback". Los nuevos (o primera vez) de cada show que todavía no tienen el feedback de ese show: a los
 // nuevos es obligatorio (Mercedes). Por defecto, los últimos 60 días; con un mes elegido, ese mes.
+// 28-dic: en Externos, España y los servicios fijos, un renglón por evento (hiEventos), con quien tuvo un presente
+// cualquier día y no tiene ningún feedback del evento; reciente y en un mes, por cualquiera de sus días. El número de la
+// pestaña, el del Dashboard y el de Legajos salen de acá.
 const FBS_FALTA_DIAS = 60;
 function fbsFaltaShows() {
   const hoy = hoyLocalISO(), d = new Date(hoy + 'T12:00:00'); d.setDate(d.getDate() - FBS_FALTA_DIAS);
   const desde = d.toISOString().slice(0, 10);
-  return hiShowsTodos().filter(s => s.fecha < hoy).map(s => ({ s, r: hiResumen(s) })).filter(x => x.r.faltan.length).map(x => Object.assign(x, { reciente: x.s.fecha >= desde }));
+  return hiEventos().lista.filter(s => s.fecha < hoy).map(s => ({ s, r: hiResumen(s) })).filter(x => x.r.faltan.length).map(x => Object.assign(x, { reciente: hiUltimo(x.s) >= desde }))
+    .sort((a, b) => hiUltimo(b.s).localeCompare(hiUltimo(a.s)));
 }
 function fbsFaltaBadge() {
   const b = document.getElementById('fbsFaltaN'); if (!b) return;
@@ -29038,16 +29174,26 @@ function fbsFaltaBadge() {
 }
 function renderFbsFalta(cont) {
   const todos = fbsFaltaShows();
-  fbsMesesSelect([...new Set(todos.map(x => x.s.fecha.slice(0, 7)))].sort().reverse());
+  fbsMesesSelect([...new Set(todos.flatMap(x => hiMesesDe(x.s)))].sort().reverse());
   const area = document.getElementById('fbsArea').value, mes = document.getElementById('fbsMes').value, q = hiNorm(document.getElementById('fbsSrch').value);
-  const l = todos.filter(x => (mes ? x.s.fecha.startsWith(mes) : x.reciente) && enAreaHist(x.s, area)
+  const l = todos.filter(x => (mes ? hiMesesDe(x.s).includes(mes) : x.reciente) && enAreaHist(x.s, area)
     && (!q || hiNorm(x.s.evento).includes(q) || x.r.faltan.some(({ g }) => hiNorm(g.nombre).includes(q))));
   const tot = l.reduce((t, x) => t + x.r.faltan.length, 0);
   const cab = `<div class="nchips nchips-suelto"><span class="nchip fijo"><b>${tot.toLocaleString('es-AR')}</b> sin feedback en ${l.length} show${l.length === 1 ? '' : 's'}</span><span class="sep"></span><span class="nchip fijo">${mes ? hiMesNombre(mes) : 'Los últimos ' + FBS_FALTA_DIAS + ' días · para ver otro, elegí el mes'}</span></div>`;
   if (!l.length) { cont.innerHTML = cab + '<div class="empty">' + (q || area || mes ? 'Nada con ese filtro.' : '✓ No falta ningún feedback.') + '</div>'; return; }
-  cont.innerHTML = cab + l.map(({ s, r }) => `<div class="fbs-falta"><div class="fbs-falta-cab"><b>${e(s.evento)}</b><span>${fechaDMA(s.fecha)}</span><span class="a-badge ${areaClase(s.fijo || s.area)}">${s.fijo ? e(areaLargo(s.fijo)) : areaCorto(s.area)}</span>
-      <span>${r.nuevos} nuevo${r.nuevos === 1 ? '' : 's'} · ${r.conFb} de ${r.total} con feedback</span><button class="btn btn-sec btn-xs" onclick="hiVer('${hiAttr(s.k)}')">Ver el show</button><span class="falta-chip">Faltan ${r.faltan.length}</span></div>
-    <div class="fbs-falta-gente">${r.faltan.slice().sort((a, b) => String(a.g.nombre).localeCompare(String(b.g.nombre), 'es')).map(({ g, t }) => `<span class="fbs-falta-p"><a href="#" onclick="event.preventDefault();openFbHistory('${g.personaId}')" title="Ver sus feedbacks">${eN(g.nombre || 'Sin nombre')}</a><small>${t.primeraVez ? 'Primera vez' : 'Nuevo'}${g.puesto ? ' · ' + e(g.puesto) : ''}</small><button class="btn btn-primary btn-xs" onclick="fbCargarDeShow('${g.personaId}','${hiAttr(s.k)}')">+ Feedback</button></span>`).join('')}</div></div>`).join('');
+  // Cada persona: si es nueva o primera vez (los demás, sin rótulo: antes decía «Nuevo» a todos), su puesto y, en un
+  // evento, qué día estuvo o cuántos (todos, al pasar el mouse).
+  const persona = (s, { g, t, dias }) => {
+    const nv = t && t.primeraVez ? 'Primera vez' : t && t.nuevo ? 'Nuevo' : '', ds = s.ev && dias && dias.length ? dias : [];
+    const sub = [nv, g.puesto, ds.length === 1 ? fechaDMA(ds[0]).slice(0, 5) : ds.length ? ds.length + ' días' : ''].filter(Boolean);
+    return `<span class="fbs-falta-p"${ds.length ? ` title="${e((ds.length === 1 ? 'El ' : ds.length + ' días: ') + fechasTexto(ds))}"` : ''}>`
+      + (g.personaId ? `<a href="#" onclick="event.preventDefault();openFbHistory('${g.personaId}')" title="Ver sus feedbacks">${eN(g.nombre || 'Sin nombre')}</a>` : `<span class="fbs-falta-n">${eN(g.nombre || 'Sin nombre')}</span>`)
+      + (sub.length ? '<small>' + sub.map(e).join(' · ') + '</small>' : '')
+      + (g.personaId ? `<button class="btn btn-primary btn-xs" onclick="fbCargarDeShow('${g.personaId}','${hiAttr(s.k)}')">+ Feedback</button>` : '<small>No está en la nómina</small>') + '</span>';
+  };
+  cont.innerHTML = cab + l.map(({ s, r }) => `<div class="fbs-falta"><div class="fbs-falta-cab"><b>${e(s.evento)}</b><span>${e(hiRangoTxt(s))}</span><span class="a-badge ${areaClase(s.fijo || s.area)}">${s.fijo ? e(areaLargo(s.fijo)) : areaCorto(s.area)}</span>
+      <span>${r.nuevos} nuevo${r.nuevos === 1 ? '' : 's'} · ${r.conFb} de ${r.total} con feedback</span><button class="btn btn-sec btn-xs" onclick="hiVer('${hiAttr(s.k)}')">Ver el ${s.ev ? 'evento' : 'show'}</button><span class="falta-chip">Faltan ${r.faltan.length}</span></div>
+    <div class="fbs-falta-gente">${r.faltan.slice().sort((a, b) => String(a.g.nombre).localeCompare(String(b.g.nombre), 'es')).map(x => persona(s, x)).join('')}</div></div>`).join('');
 }
 function fbsExcel() {
   const l = fbsFiltradas(fbsFilas());
