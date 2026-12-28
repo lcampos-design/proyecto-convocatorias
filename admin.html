@@ -565,6 +565,12 @@ button.dt-card span{font-size:12.5px;color:var(--r-muted);line-height:1.45}
 #mDispAdmin #dispBody>*{flex:none}
 #mDispAdmin #dispBody>.disp-scroll{flex:1 1 auto;min-height:170px;max-height:none}
 #mDispAdmin .ma{flex:none;margin-top:10px}
+/* 28-dic: «Pantalla completa»: toda la pantalla y sólo la tabla (dispGrande). */
+#mDispAdmin.dp-grande{padding:0}
+#mDispAdmin.dp-grande .modal{max-width:none!important;width:100%;height:100vh;max-height:100vh;border-radius:0;padding:10px 18px 12px}
+#mDispAdmin.dp-grande .modal-title{margin-bottom:8px}
+#mDispAdmin.dp-grande .dp-top,#mDispAdmin.dp-grande .dp-ley,#mDispAdmin.dp-grande .ma,#mDispAdmin.dp-grande .disp-masivo:has(>.dp-pasos){display:none}
+#mDispAdmin.dp-grande .disp-filtros{margin-bottom:8px}
 /* La disponibilidad (30-nov): de quién son, el link, los pasos y la tabla, cada cosa en su lugar */
 #mDispAdmin .modal{max-width:1160px}
 .dp-cab{align-items:flex-start}
@@ -25683,6 +25689,7 @@ async function openDispAdmin(fuenteId) {
   document.getElementById('mDispTitle').textContent = c.nombre || '';
   document.getElementById('dispBody').innerHTML = '<div class="empty">Cargando…</div>';
   dispBusqueda = ''; dispFiltro = ''; dispSel = new Set(); dispFuenteId = null;
+  document.getElementById('mDispAdmin').classList.toggle('dp-grande', dispGrandeOn);
   showM('mDispAdmin');
   const gens = dispGeneralesPara(c);
   await cargarConteosDisp([c.id].concat(gens.map(g => g.id)));
@@ -25704,6 +25711,16 @@ async function openDispAdmin(fuenteId) {
   else if (fijas.length && gens.some(g => g.id === fijas[0].id)) dispFuenteId = fijas[0].id;
   else if (!(dispConteos.get(c.id) > 0)) { const g = gens.find(x => dispConteos.get(x.id) > 0); if (g) dispFuenteId = g.id; }
   await dispCargarFilas();
+  renderDispBody();
+}
+// 28-dic (Thomas: «agregame la posibilidad de expandir sólo lo que sería el forms para que pueda trabajarlo en pantalla
+// grande y sólo esa info», en la lista y en la planilla): la ventana ocupa toda la pantalla y queda sólo la tabla, con los
+// filtros y lo de sumar a un puesto cuando hay tildados; sin el link, las convocatorias, los pasos ni la leyenda. Queda así
+// hasta que se toca «Achicar» (también al volver a abrir otra disponibilidad).
+let dispGrandeOn = false;
+function dispGrande(v) {
+  dispGrandeOn = v == null ? !dispGrandeOn : !!v;
+  document.getElementById('mDispAdmin').classList.toggle('dp-grande', dispGrandeOn);
   renderDispBody();
 }
 // La disponibilidad que se miró la última vez en cada convocatoria (queda en este navegador).
@@ -25813,6 +25830,7 @@ function renderDispBody() {
     <select class="filt" id="dispOrden" onchange="dispOrden=this.value;renderDispBody()" title="En qué orden">${opc([['nombre', 'Por nombre'], ['fb', 'Mejor feedback primero'], ['dias', 'Más días disponibles']], dispOrden)}</select>`}
     <button class="btn btn-sec btn-sm" onclick="dispPlanilla[currentConvId]=!dispEsPlanilla(convs.find(x=>x.id===currentConvId));renderDispBody()" title="La planilla: una fila por respuesta y SI o NO en cada fecha, para pintar a quién se convoca. La lista: tildar a varios y sumarlos juntos a un puesto">${pl ? 'Ver como lista' : 'Ver como planilla'}</button>
     <button class="btn btn-sec btn-sm" onclick="exportarDisponibilidad()" title="Baja la tabla en Excel; se abre en Google Sheets con Archivo → Importar">↓ Excel</button>
+    <button class="btn btn-sec btn-sm dp-grande-btn" onclick="dispGrande()" title="${dispGrandeOn ? 'Volver a la ventana de siempre, con el link, las convocatorias y los pasos' : 'Sólo la tabla, en toda la pantalla, para trabajar con ella (los filtros y el tilde siguen)'}">${dispGrandeOn ? 'Achicar' : '⤢ Pantalla completa'}</button>
     <button class="btn btn-sec btn-sm dp-otra" onclick="dispOtraPestana()" title="La disponibilidad a pantalla completa, como planilla, en una pestaña aparte">Abrir en otra pestaña ↗</button>
   </div>`;
   if (!dispRows.length) { html += dispVacioHTML(c, f); document.getElementById('dispBody').innerHTML = html; return; }
