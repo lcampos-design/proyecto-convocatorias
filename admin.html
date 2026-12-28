@@ -3043,6 +3043,7 @@ body.vidrio .cc-tiles .cc-tile.fj-foto.fj-foto .cc-ico{color:#fff;background:var
 .cfe-vp-cab select{max-width:280px;padding:4px 8px;font-size:13px}
 .cfe-prog{font-size:13px;margin:10px 0 0;color:#374151}
 .cfe-prog:empty{display:none}
+.cfe-otro{margin-right:auto;align-self:center;border:none;background:none;padding:0;color:#6b7280;text-decoration:underline;cursor:pointer;font-family:inherit;font-size:12.5px}
 .cv-m68{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .cv-m68 small{display:block;font-size:11.5px;color:#6b7280;margin-top:4px}
 @media(max-width:640px){.mm-datos{grid-template-columns:90px minmax(0,1fr)}.mm-barra .filt{flex:1 1 130px;min-width:0}.mm-tab thead{display:none}.mm-tab tr{display:grid;grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid #e4e4e7;padding:8px 0}.mm-tab td{border:0;padding:2px 4px}.mm-tab .mm-para{order:-1}.mm-tab .mm-cuando{order:0;text-align:right}.mm-g .mm-g-f{display:none}.mm-tab td{border:0!important}.mm-tipos{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.mm-tipos .nchip{flex:none}}
@@ -5299,7 +5300,7 @@ body.vidrio #ctContent .pp-tabla th:nth-child(5){width:184px}
     <div class="vp-meta" id="cfeVpMeta"></div>
     <div id="cfeVp"></div>
     <div class="cfe-prog" id="cfeProg"></div>
-    <div class="ma"><button class="btn btn-sec" onclick="closeM('mCfEnvio')">Cancelar</button><button class="btn btn-primary" id="cfeBtn" onclick="cfeMandar()">Enviar</button></div>
+    <div class="ma"><button type="button" class="cfe-otro" id="cfeOtro" style="display:none" onclick="cfeOtroEnvio()" title="El envío de siempre, para mandarles un documento o un solo mail con todos en copia oculta">Otro envío: un documento o en copia oculta</button><button class="btn btn-sec" id="cfeCancelar" onclick="cfeCancelar()">Cancelar</button><button class="btn btn-primary" id="cfeBtn" onclick="cfeMandar()">Enviar</button></div>
   </div>
 </div>
 
@@ -15101,6 +15102,13 @@ async function cvGuardarMontosFijo(d) {
   const ins = ['cMontoH6', 'cMontoH8'].map(id => document.getElementById(id));
   if (ins.some(i => !i) || cvMontoFijoK !== normArea(d.area)) return;
   if (!ins.some(i => montoTexto(i.value) !== montoTexto(i.dataset.antes || ''))) return;
+  // 27-dic (revisión): vaciar uno lo borra para todos los meses del servicio: se pregunta, con el aviso de Montos. Si no, queda el que estaba.
+  const vacios = [[ins[0], '6 hs.', 'lunes a sábado'], [ins[1], '8 hs.', 'los domingos']].filter(([i]) => !montoTexto(i.value) && montoTexto(i.dataset.antes || ''));
+  if (vacios.length && !confirm((vacios.length === 1 ? 'Quedó vacío el monto de ' + vacios[0][1] + ' de ' + areaLargo(d.area) + ': vale para todos sus meses y, sin él, el contrato de ' + vacios[0][2] + ' no sale.'
+    : 'Quedaron vacíos los montos de 6 y 8 hs. de ' + areaLargo(d.area) + ': valen para todos sus meses y, sin ellos, el contrato no sale.') + '\n\n¿' + (vacios.length === 1 ? 'Borrarlo' : 'Borrarlos') + ' igual? (Si no, ' + (vacios.length === 1 ? 'queda el que estaba' : 'quedan los que estaban') + '.)')) {
+    vacios.forEach(([i]) => { i.value = montoTexto(i.dataset.antes); });
+    if (!ins.some(i => montoTexto(i.value) !== montoTexto(i.dataset.antes || ''))) return;
+  }
   const m = {}; if (montoTexto(ins[0].value)) m.h6 = montoTexto(ins[0].value); if (montoTexto(ins[1].value)) m.h8 = montoTexto(ins[1].value);
   if (!(await montosFijoGuardar(normArea(d.area), m))) return;
   ins.forEach(i => { i.dataset.antes = montoTexto(i.value); });
@@ -15768,8 +15776,8 @@ async function gmCargar(convId) {
   let filas = [], cols = true;
   try {
     const q = campos => sb.from('turnos_mails').select(campos).eq('conv_id', convId).order('fecha', { ascending: false }).range(0, 1999);
-    let r = await q('id,postulacion_id,email,tipo,enviado_por,fecha,resend_id,estado,detalle');
-    if (r.error) { cols = false; r = await q('id,postulacion_id,email,tipo,enviado_por,fecha'); }
+    let r = await q('id,postulacion_id,email,tipo,enviado_por,fecha,resend_id,estado,detalle,turnos');
+    if (r.error) { cols = false; r = await q('id,postulacion_id,email,tipo,enviado_por,fecha,turnos'); }
     if (!r.error) filas = r.data || [];
   } catch (_) {}
   gm.convId = convId; gm.filas = filas; gm.cols = cols;
@@ -15870,15 +15878,16 @@ function gEnviarA(lista, preparar) {
   renderGestList();
   document.querySelectorAll('#gTbody .gcb').forEach(cb => { cb.checked = ids.has(cb.dataset.id); });
   checkGestBulk();
-  openBulkMail();
+  openBulkMail(false, preparar === true);
   if (preparar && bulkMailRecipients.length) { bmPreparar = true; bmPintarRecap(); }
 }
 // Anota un mail que salió (o que no salió) desde la lista del puesto. r: { postulacionId, personaId, email }.
-async function gmRegistrar(r, convId, tipo, resp, falla, cco) {
+async function gmRegistrar(r, convId, tipo, resp, falla, cco, dias) {
   if (!r || !r.postulacionId || !convId) return;
   const id = (crypto.randomUUID && crypto.randomUUID()) || null;
   const pre = !falla && (tipo === 'confirmacion' || tipo === 'recordatorio') && preavisoDe(convs.find(x => x.id === convId));
-  const base = { conv_id: convId, postulacion_id: r.postulacionId, persona_id: r.personaId || null, email: r.email || null, turnos: pre ? ['preaviso'] : [], tipo, enviado_por: currentUserName || null };
+  // dias (27-dic, revisión; sólo los servicios fijos): los días que llevó el mail (sus turnos), para saber después si son los de ahora.
+  const base = { conv_id: convId, postulacion_id: r.postulacionId, persona_id: r.personaId || null, email: r.email || null, turnos: (pre ? ['preaviso'] : []).concat(!falla && Array.isArray(dias) ? dias : []), tipo, enviado_por: currentUserName || null };
   if (id) base.id = id;
   const extra = { resend_id: (!cco && resp && resp.id) || null, estado: falla ? 'fallo' : 'sent', detalle: falla ? String(falla).slice(0, 200) : cco ? 'cco' : null };
   let fila = null;
@@ -17823,7 +17832,7 @@ async function tgAsignar(personaId) {
       await sbInsert('postulaciones', [{ id: post.id, conv_id: c.id, puesto_id: puestoId, persona_id: personaId, nombre: per.nombre, estado: 'aprobado', notas: null, asignaciones: post.asignaciones }]);
       posts.push(post);
     } else {
-      const a = Object.assign({}, asignacionesDe(post), { [t.id]: 'propuesto' }), cambios = { asignaciones: a };
+      const a = asigFusion(await asigDeBase(post), asignacionesDe(post), Object.assign({}, asignacionesDe(post), { [t.id]: 'propuesto' })), cambios = { asignaciones: a };   // 27-dic (revisión)
       if (!esAprobado(post)) cambios.estado = 'aprobado';
       await sbUpdate('postulaciones', post.id, cambios); Object.assign(post, cambios);
     }
@@ -17869,7 +17878,26 @@ function tgMenu(ev, postId, slotId) {
     <button type="button" class="tg-pop-b peligro" onclick="tgSacar('${postId}','${e(slotId)}')">Sacar del turno</button>`;
   tgUbicarPop(ev.currentTarget);
 }
-async function tgGuardarAsig(x, a) { try { await sbUpdate('postulaciones', x.id, { asignaciones: a }); x.asignaciones = a; return true; } catch (_) { return false; } }
+// 27-dic (revisión): los días se escriben sobre lo que hay en la base, leído justo antes, y cambian sólo los que se tocan: así no
+// se pisa lo que cambió mientras tanto (el Confirmo, que en un servicio fijo pasa sus días a «Confirmó», u otra pestaña). Si
+// no se puede leer, como antes (lo de la memoria).
+async function asigDeBase(x) {
+  try {
+    const { data, error } = await sb.from('postulaciones').select('id,asignaciones').in('id', [x.id]);
+    const r = !error && Array.isArray(data) ? data.find(z => z && z.id === x.id) : null; if (!r) return null;
+    return r.asignaciones && typeof r.asignaciones === 'object' && !Array.isArray(r.asignaciones) ? r.asignaciones : {};
+  } catch (_) { return null; }
+}
+function asigFusion(base, antes, a) {
+  if (!base) return a;
+  const r = Object.assign({}, base);
+  new Set([...Object.keys(antes || {}), ...Object.keys(a || {})]).forEach(k => { if ((antes || {})[k] === (a || {})[k]) return; if ((a || {})[k] !== undefined) r[k] = a[k]; else delete r[k]; });
+  return r;
+}
+async function tgGuardarAsig(x, a) {
+  const m = asigFusion(await asigDeBase(x), asignacionesDe(x), a);
+  try { await sbUpdate('postulaciones', x.id, { asignaciones: m }); x.asignaciones = m; return true; } catch (_) { return false; }
+}
 async function tgEstado(postId, slotId, est) {
   const x = posts.find(p => p.id === postId); if (!x) return;
   tgCerrarPop();
@@ -17877,7 +17905,8 @@ async function tgEstado(postId, slotId, est) {
 }
 async function tgQuitar(x, slotId) {
   await presentesAlDia([x]);
-  const a = Object.assign({}, asignacionesDe(x)); delete a[slotId];
+  const a0 = Object.assign({}, asignacionesDe(x)); delete a0[slotId];
+  const a = asigFusion(await asigDeBase(x), asignacionesDe(x), a0);   // 27-dic (revisión): sólo ese día, sobre lo de la base
   const pr = Object.assign({}, presentesDe(x)), teniaP = pr[slotId] === 'presente'; delete pr[slotId];
   try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
   const cq = convs.find(z => z.id === x.convId);
@@ -17907,7 +17936,7 @@ async function tgSacar(postId, slotId) {
 // como disponible para ese turno. Para sacarla sin marca está «Sacar del turno».
 async function tgNoPuede(x, slotId) {
   await presentesAlDia([x]);
-  const a = Object.assign({}, asignacionesDe(x), { [slotId]: 'rechazado' });
+  const a = asigFusion(await asigDeBase(x), asignacionesDe(x), Object.assign({}, asignacionesDe(x), { [slotId]: 'rechazado' }));   // 27-dic (revisión)
   const pr = Object.assign({}, presentesDe(x)), teniaP = pr[slotId] === 'presente'; delete pr[slotId];
   try { await sbUpdate('postulaciones', x.id, { asignaciones: a, presentes: pr, asistencia: resumenAsistencia(pr) }); x.asignaciones = a; x.presentes = pr; x.asistencia = resumenAsistencia(pr); } catch (_) { return false; }
   const cq = convs.find(z => z.id === x.convId);
@@ -18663,6 +18692,8 @@ function tgMailBotonesHTML(c) {
 }
 async function tgAvisarTodos(modo) {
   const c = convs.find(z => z.id === tgConvId); if (!c) return;
+  // 27-dic (revisión): en un servicio fijo el mail para confirmar es uno solo, el del puesto: se abre la ventana del calendario.
+  if (esFijo(c.area) && c.id === currentConvId) { tgCerrarPop(); cfMandar(modo === 'reenviar' ? 'reenviar' : 'sin'); return; }
   const lista = modo === 'reenviar' ? tgSinRespuesta(c) : tgSinMail(c); if (!lista.length) return;
   // El recordatorio del grupo (6-dic): si todavía no está, se avisa antes de mandar.
   const sinGrupo = tgConGrupo(c) && !tgGrupoWa(c).link ? '\n\nOjo: todavía no cargaste el grupo de WhatsApp (arriba de la grilla). Si lo cargás después, lo ven cuando vuelvan a entrar a su link.' : '';
@@ -18676,6 +18707,7 @@ async function tgAvisarTodos(modo) {
 async function tgAvisarUno(postId, slotId) {
   const x = posts.find(p => p.id === postId), c = convs.find(z => z.id === tgConvId); if (!x || !c) return;
   tgCerrarPop();
+  if (esFijo(c.area) && c.id === currentConvId) { cfMandarUno(postId); return; }   // 27-dic (revisión): el mail del puesto
   const r = await tgMandarAviso(x, c), quien = tgPila(x), slot = slotId || null;
   tgAviso = r === 'ok' ? { slot, texto: 'Le avisamos a ' + quien + ' por mail' } : r === 'sin_mail' ? { slot, texto: quien + ' no tiene mail en la nómina', warn: true } : r === 'firma' ? { slot, texto: 'Falta correr turnos-acreditaciones.sql en Supabase', warn: true } : { slot, texto: 'No salió el aviso: probá de nuevo', warn: true };
   renderTurnosAcr();
@@ -20471,6 +20503,8 @@ function showM(id) {
   m.style.display = 'flex';
 }
 function closeM(id) {
+  // 27-dic (revisión): mientras salen las confirmaciones de un servicio fijo, su ventana no se cierra (se corta con «Cortar el envío»).
+  if (id === 'mCfEnvio' && cfeEnvio) { toast('Están saliendo las confirmaciones: para frenarlas, tocá «Cortar el envío»'); return; }
   if (id === 'mCvView' || id === 'mSolView') soltarCvBlobs();
   if (id === 'mDispAdmin' && cvRapidaOrigen === 'disp') cvRapidaCerrar();
   document.getElementById(id).style.display = 'none'; }
@@ -21246,7 +21280,10 @@ async function sendConfirmationMail() {
   // y, si ya le salió uno, se pregunta.
   if (mailFromArea !== 'movistar') { const malos = ccMalos(v('mailCc')); if (malos.length) { toast('Revisá la copia (CC): ' + malos.join(', ') + (malos.length === 1 ? ' no es un mail' : ' no son mails')); return; } }
   if (mailFijoCtx && queMandas('mail') === 'conf') {
+    if (cfeOcupado()) return;
     if (mailFijoCtx.sinDias) { toast('No tiene días en el calendario del mes: asignáselos antes de mandar'); return; }
+    // 27-dic (revisión): con un dato sin cargar («[COMPLETAR …]») no sale.
+    const huecos = fijoHuecos(subject + '\n' + body); if (huecos.length) { toast('No se mandó: ' + (huecos.length > 1 ? 'faltan ' : 'falta ') + huecosTexto(huecos) + (huecos.length > 1 ? '. Completalos en el mail o cargalos con Editar.' : '. Completalo en el mail o cargalo con Editar.')); return; }
     if ((mailFijoCtx.ya || mailFijoCtx.yaCal) && !confirm((mailFijoCtx.ya ? 'Ya le salió un mail de confirmación el ' + mailFijoCtx.ya + '.' : 'Sus días ya están en «Mail enviado» en el calendario del mes.') + '\n\n¿Mandarle otro?')) return;
   }
 
@@ -21311,7 +21348,7 @@ async function sendConfirmationMail() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || data.error || 'Error al enviar');
     if (contratoRow && !diferido) await marcarContratoEnviado(contratoRow.id);
-    if (postMail && !soloContrato) { await gmRegistrar({ postulacionId: postMail.id, personaId: postMail.personaId, email: to }, postMail.convId, 'confirmacion', data); gmPintar(); }
+    if (postMail && !soloContrato) { await gmRegistrar({ postulacionId: postMail.id, personaId: postMail.personaId, email: to }, postMail.convId, 'confirmacion', data, null, false, mailFijoCtx ? fijoIdsDe(postMail) : null); gmPintar(); }
     // 27-dic: en un servicio fijo, sus días pasan a «Mail enviado» en el calendario del mes (el puesto y el calendario ven lo
     // mismo y no se le manda dos veces sin saberlo) y, si se tildó, la copia queda para todos los meses del servicio.
     let ccFijo = '';
@@ -21347,11 +21384,13 @@ function cuitDePost(post) {
 let bulkMailRecipients = [], bmFromArea = null, bmSinEmail = 0;
 
 let bmRecordatorio = false, bmPreparar = false;
-function openBulkMail(recordatorio) {
+function openBulkMail(recordatorio, deSiempre) {
   // 27-dic: en un servicio fijo, «Enviar confirmación» con varios (y «Enviarles el mail» y «Recordarles por mail») abre el
   // mismo envío del calendario del mes: el mail de cada uno con sus días, a la vista antes de mandarlo.
+  // Revisión: sólo la confirmación de a uno. Dejarlo guardado para los back-ups, un documento o la copia oculta siguen por
+  // el envío de siempre (deSiempre: lo piden «dejar guardado» y «Otro envío» de esa ventana).
   { const cF = convs.find(x => x.id === currentConvId);
-    if (cF && esFijo(cF.area)) { const ids = gSelIds(); if (!ids.length) { toast('Seleccioná al menos una persona'); return; } bulkMailRecipients = []; cfEnvioAbrir({ ids, rec: recordatorio === true }); return; } }
+    if (cF && esFijo(cF.area) && deSiempre !== true) { const ids = gSelIds(); if (!ids.length) { toast('Seleccioná al menos una persona'); return; } bulkMailRecipients = []; cfEnvioAbrir({ ids, rec: recordatorio === true, otro: true }); return; } }
   bmRecordatorio = recordatorio === true; bmPreparar = false; document.getElementById('bmSendBtn').textContent = 'Enviar a todos →';
   const ids = gSelIds();
   if (!ids.length) { toast('Seleccioná al menos una persona'); return; }
@@ -21564,6 +21603,13 @@ function prepBulkTemplate(area) {
       document.getElementById('bmCc').value = ccLista([...new Set(mds.map(m => m.cc || ''))].join(',')).join(', ');
       pintarImgMail('bm', img);
       bmExtraCtx.preaviso = preavisoDe(conv);
+      // 27-dic (revisión): en un servicio fijo (dejarlo guardado para los back-ups, un documento o en copia oculta), la
+      // remuneración de 6 y 8 hs. y, si todos tienen días en el calendario, los de cada uno ({fecha}; en copia oculta, el mes).
+      if (esFijo(conv.area) && !bmModoConv) {
+        document.getElementById('bmFMonto').value = mailDatosPuesto(conv, currentPuestoId).monto;
+        const xs = bulkMailRecipients.map(r => posts.find(x => x.id === r.postulacionId));
+        if (xs.length && xs.every(x => x && fijoDiasDe(conv, x).length)) document.getElementById('bmFFecha').value = '{fecha}';
+      }
     }
     bmExtra.style.display = 'flex';
   }
@@ -21611,6 +21657,12 @@ async function sendBulkMail() {
   }
   if (bmPreparar) { await bmGuardarPreparados(subject, bodyTpl, que); return; }
   if (bmModo() === 'cco') { await sendBulkMailCco(subject, bodyTpl); return; }
+  // 27-dic (revisión): en un servicio fijo, la confirmación de a uno es la del calendario (cada uno con sus días, a la vista).
+  { const cF = convs.find(c => c.id === currentConvId);
+    if (cF && esFijo(cF.area) && que === 'conf' && !bmModoConv) {
+      const ids = bulkMailRecipients.map(r => r.postulacionId).filter(Boolean); if (cfeOcupado()) return;
+      closeM('mBulkMail'); toast('La confirmación de un servicio fijo sale desde esta ventana, con los días de cada uno'); cfEnvioAbrir({ ids, rec: bmRecordatorio, otro: true }); return;
+    } }
   if (!confirm(`¿Enviar ${queTxt} a ${bulkMailRecipients.length} persona(s)?`)) return;
   const from = bmFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
   const btn = document.getElementById('bmSendBtn'); btn.disabled = true;
@@ -25284,10 +25336,16 @@ async function guardarPlantillaMail() {
     // Se lee lo guardado antes de escribir: otra persona pudo cambiar la plantilla de otro evento mientras tanto.
     const { data, error } = await sb.from('config').select('value').eq('key', 'mail_plantillas').maybeSingle(); if (error) throw error;
     const base = Object.assign({}, (data && data.value && typeof data.value === 'object') ? data.value : {});
-    // En un servicio fijo se guarda en la del servicio y se sacan las de cada mes (lo de cada mes ya está en lo que se ve).
+    // En un servicio fijo se guarda en la del servicio. 27-dic (revisión): lo propio de los otros meses (su asunto, su imagen,
+    // el segundo mail apagado) queda; de ellos sólo se saca la copia (manda la del servicio). Del mes abierto se saca lo que se
+    // ve en esta ventana (ya quedó en la del servicio).
     const clave = fijo ? plFijoClave(c) : c.id;
     if (Object.keys(nueva).length) base[clave] = nueva; else delete base[clave];
-    if (fijo) convs.filter(x => normArea(x.area) === normArea(c.area)).forEach(x => { delete base[x.id]; });
+    if (fijo) convs.filter(x => normArea(x.area) === normArea(c.area)).forEach(x => {
+      const o = base[x.id]; if (!o || typeof o !== 'object') return;
+      const r = Object.assign({}, o); (x.id === c.id ? PL_CAMPOS.map(z => z[1]).concat(['imagen', 'preaviso', 'sin_vestimenta']) : ['cc']).forEach(k => { delete r[k]; });
+      if (Object.keys(r).length) base[x.id] = r; else delete base[x.id];
+    });
     const ahora = new Date().toISOString();
     const r = await sb.from('config').upsert({ key: 'mail_plantillas', value: base, updated_at: ahora }); if (r.error) throw r.error;
     mailPlantillas = base;
@@ -25369,12 +25427,19 @@ function fijoMailDe(c, x, rec) {
 async function fijoHtmlDe(c, texto, cuit) {
   return renderEmailHtml(texto, FROM_EXTERNOS, 'externos', cuit ? { cuit, convId: c.id, firma: await confFirma(cuit, c.id) } : null);
 }
-// Sus días sin mail pasan a «Mail enviado» (los que ya confirmó o dijo que no puede quedan como están).
-async function fijoMarcarAvisado(x) {
-  const a = Object.assign({}, asignacionesDe(x)); let n = 0;
-  Object.keys(a).forEach(k => { if (a[k] === 'propuesto') { a[k] = 'avisado'; n++; } });
+// Sus días sin mail pasan a «Mail enviado» (los que ya confirmó o dijo que no puede quedan como están). 27-dic (revisión): con
+// «Marcar como confirmado» (ya respondió Confirmo a ese mail), a «Confirmó».
+async function fijoMarcarAvisado(x, comoQue) {
+  const nuevo = comoQue === 'confirmado' ? 'confirmado' : 'avisado', a = Object.assign({}, asignacionesDe(x)); let n = 0;
+  Object.keys(a).forEach(k => { if (a[k] === 'propuesto') { a[k] = nuevo; n++; } });
   return n ? tgGuardarAsig(x, a) : true;
 }
+// Los días que lleva su mail (sus turnos, menos los que dijo que no puede): quedan anotados con el mail (gmRegistrar).
+function fijoIdsDe(x) { const a = asignacionesDe(x); return Object.keys(a).filter(k => a[k] && a[k] !== 'rechazado').sort(); }
+// Lo que le falta al mail («[COMPLETAR HORARIO]»…), dicho como se carga.
+const FIJO_HUECOS = { 'HORARIO': 'el horario', 'VENUE': 'el lugar', 'REMUNERACIÓN': 'la remuneración por jornada (6 y 8 hs.)', 'LINK WHATSAPP': 'el link del grupo de WhatsApp', 'PUESTO': 'el puesto', 'FECHA': 'los días' };
+function fijoHuecos(texto) { return [...new Set((String(texto || '').match(/\[COMPLETAR[^\]]*\]/g) || []).map(h => h.slice(10, -1).trim()))]; }
+function huecosTexto(hs) { return listaY(hs.map(h => FIJO_HUECOS[h] || h.toLowerCase())); }
 // La copia (CC) para todos los meses del servicio: en su plantilla; la de cada mes, si tenía, se saca.
 async function fijoGuardarCc(c, cc) {
   const { data, error } = await sb.from('config').select('value').eq('key', 'mail_plantillas').maybeSingle(); if (error) throw error;
@@ -25393,8 +25458,10 @@ function vpMarco(cont, html) {
   if (!cont) return;
   const fr = document.createElement('iframe'); fr.className = 'vp-marco'; fr.title = 'El mail como le llega'; fr.setAttribute('sandbox', 'allow-same-origin');
   fr.onload = () => { try { const d = fr.contentDocument; d.addEventListener('click', ev => { if (ev.target && ev.target.closest && ev.target.closest('a')) ev.preventDefault(); }, true); fr.style.height = Math.min(3000, d.documentElement.scrollHeight + 4) + 'px'; } catch (_) {} };
-  fr.srcdoc = html; cont.innerHTML = ''; cont.appendChild(fr);
+  fr.srcdoc = vpSinFirma(html); cont.innerHTML = ''; cont.appendChild(fr);
 }
+// 27-dic (revisión): en la vista previa, los botones Confirmo / No confirmo van sin su link firmado (href="#").
+function vpSinFirma(html) { return String(html || '').replace(/href="[^"]*\/confirmar\?[^"]*"/g, 'href="#"'); }
 // La vista previa del sobre (mMailConf): fuera del Arena y con la confirmación, el mail como sale, con lo que se escribe.
 let mailVpT = null, mailVpN = 0;
 function mailVpLuego(ms) { clearTimeout(mailVpT); mailVpT = setTimeout(mailVpPintar, ms == null ? 300 : ms); }
@@ -29180,7 +29247,8 @@ function renderCalFijo() {
   const semanas = []; dias.forEach(d => { if (!semanas.length || cfDow(d) === 1) semanas.push([]); semanas[semanas.length - 1].push(d); });
   const dm = d => d.slice(8, 10) + '/' + d.slice(5, 7), fin = d => cfDow(d) % 6 === 0;
   // 27-dic: quien ya respondió el mail de confirmación (Confirmo o No confirmo) no cuenta para reenviar.
-  const sinMail = tgSinMail(c).length, sinResp = tgSinRespuesta(c).filter(x => !x.confirmacion).length;
+  // Revisión: quien está como «No viene» no está en el calendario: tampoco cuenta acá.
+  const sinMail = tgSinMail(c).filter(x => x.estado !== 'rechazado').length, sinResp = tgSinRespuesta(c).filter(x => !x.confirmacion && x.estado !== 'rechazado').length;
   const n = { prop: 0, falta: 0, conf: 0, no: 0 };
   gente.forEach(x => dias.forEach(d => { const k = TG_CLASE[cfEstado(x, c, d)]; if (k) n[k]++; }));
   let h = '<div class="cf-cab"><div class="cf-cab-t"><b>Calendario del mes</b><span>' + gente.length + (gente.length === 1 ? ' persona' : ' personas') + ' · ' + dias.length + ' días</span></div>'
@@ -29316,14 +29384,24 @@ async function cfAgregar(personaId, conDias) {
 // veces sin darme cuenta»; «el botón del calendario no tiene vista previa»): el calendario manda el mismo mail que el puesto
 // (fijoMailDe), en una ventana con quiénes, sus días, la copia y el mail como sale antes de mandarlo.
 function cfMandar(modo) { cfEnvioAbrir(modo === 'reenviar' ? { modo, rec: true } : { modo: 'sin' }); }
-// ── LA VENTANA DEL ENVÍO (mCfEnvio) ── o: { modo: 'sin' | 'reenviar', ids: [postulaciones], rec: recordatorio }.
+// ── LA VENTANA DEL ENVÍO (mCfEnvio) ── o: { modo: 'sin' | 'reenviar', ids: [postulaciones], rec: recordatorio, otro: viene de
+// la lista del puesto (deja ir al envío de siempre, para un documento o en copia oculta) }.
+// 27-dic (revisión): cfeEnvio es el envío en curso. Mientras sale, la ventana no se cierra (Cancelar pasa a «Cortar el envío»,
+// que frena después del mail que está saliendo) y no arranca ningún otro envío de confirmaciones de un servicio fijo: ni volver
+// a abrir esta ventana (Mandar, Reenviar, el calendario de una persona, la grilla), ni el sobre del puesto. (var: closeM lo mira.)
 let cfe = null;
+var cfeEnvio = null;
+function cfeOcupado() { if (!cfeEnvio) return false; toast('Están saliendo las confirmaciones: esperá a que termine el envío'); return true; }
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && cfeEnvio && cfe === cfeEnvio.ses) { const m = document.getElementById('mCfEnvio'); if (m) m.style.display = 'flex'; } });
 async function cfEnvioAbrir(o) {
+  if (cfeOcupado()) return;
   const c = convs.find(x => x.id === currentConvId); if (!c || !esFijo(c.area)) return;
   if (gm.convId !== c.id) { try { await gmCargar(c.id); } catch (_) {} }
-  if (currentConvId !== c.id) return;
+  if (currentConvId !== c.id || cfeOcupado()) return;
   const rec = !!o.rec;
-  const lista = (o.ids ? o.ids.map(id => posts.find(p => p.id === id)) : o.modo === 'reenviar' ? tgSinRespuesta(c).filter(x => !x.confirmacion) : tgSinMail(c)).filter(x => x && x.convId === c.id);
+  // Revisión: quien está como «No viene» (dijo que no puede o lo sacaron) no está en el calendario: tampoco acá. Elegido en la
+  // lista del puesto, aparece sin poder tildarse.
+  const lista = (o.ids ? o.ids.map(id => posts.find(p => p.id === id)) : (o.modo === 'reenviar' ? tgSinRespuesta(c).filter(x => !x.confirmacion) : tgSinMail(c)).filter(x => x.estado !== 'rechazado')).filter(x => x && x.convId === c.id);
   if (!lista.length) { toast('No hay a quién mandarle'); return; }
   const filas = lista.map(x => cfeFila(c, x, rec)).sort((a, b) => (b.ok - a.ok) || tgNombreCorto(a.x).localeCompare(tgNombreCorto(b.x), 'es'));
   const ccDef = ccLista(mailDefEvento(c).cc).join(', ');
@@ -29333,7 +29411,10 @@ async function cfEnvioAbrir(o) {
   document.getElementById('cfeCc').value = ccDef;
   document.getElementById('cfeCcGuardar').checked = false;
   document.getElementById('cfeCcGuardarTxt').textContent = 'Que quede para todos los meses de ' + areaLargo(c.area);
-  document.getElementById('cfeProg').textContent = '';
+  document.getElementById('cfeOtro').style.display = o.otro ? '' : 'none';
+  // Revisión: si al mail le falta un dato, se dice desde el principio (y no sale hasta que esté).
+  const falta = cfeFaltan(c, filas.filter(f => f.ok && f.def).map(f => f.x), rec);
+  document.getElementById('cfeProg').textContent = falta ? 'Ojo: ' + falta : '';
   const sel = document.getElementById('cfeVpQuien'), conDias = filas.filter(f => f.ok);
   sel.innerHTML = conDias.map(f => '<option value="' + e(f.x.id) + '">' + e(tgNombreDe(f.x)) + '</option>').join('');
   sel.value = (conDias.find(f => cfe.sel.has(f.x.id)) || conDias[0] || { x: {} }).x.id || '';
@@ -29344,16 +29425,38 @@ async function cfEnvioAbrir(o) {
 }
 // Cada persona: si se puede mandar, si va tildada y qué pasa con ella.
 function cfeFila(c, x, rec) {
-  const a = Object.values(asignacionesDe(x)), prop = a.includes('propuesto'), env = a.some(v => v === 'avisado' || v === 'confirmado');
+  const asig = asignacionesDe(x), a = Object.values(asig), prop = a.includes('propuesto'), env = a.some(v => v === 'avisado' || v === 'confirmado');
   const email = String(getPersonaEmail(x) || '').trim(), dias = fijoDiasDe(c, x), ult = gmDe(x.id).find(f => gmClave(f.estado) !== 'fallo') || null;
-  const f = { x, email, dias, ok: true, def: true, nota: '', ojo: false, marcar: false };
+  const f = { x, email, dias, ok: true, def: true, nota: '', ojo: false, marcar: false, resp: false };
   if (!email.includes('@')) { f.ok = false; f.def = false; f.nota = 'Sin mail en la nómina'; }
   else if (!dias.length) { f.ok = false; f.def = false; f.nota = 'Sin días en el calendario'; }
-  else if (rec ? !!x.confirmacion : !prop) { f.def = false; f.nota = x.confirmacion === 'si' ? 'Ya confirmó' : x.confirmacion === 'no' ? 'Dijo que no puede' : 'Ya tiene el mail' + (ult ? ' (' + tgFechaHora(ult.fecha) + ')' : ''); }
-  else if (!rec && !env && ult) { f.def = false; f.marcar = true; f.ojo = true; f.nota = 'Ya le salió un mail de confirmación el ' + tgFechaHora(ult.fecha) + ', pero sus días siguen sin mail en el calendario. Si ya está bien, tocá «Marcar como enviado»; si no, tildala para mandarle este.'; }
+  // Revisión: a quien dijo que no puede (o está como «No viene») no le llega: su Confirmo ya no contaría.
+  else if (x.estado === 'rechazado' || x.confirmacion === 'no') { f.ok = false; f.def = false; f.nota = x.confirmacion === 'no' ? 'Dijo que no puede' : 'Está como «No viene»'; }
+  else if (rec ? !!x.confirmacion : !prop) { f.def = false; f.nota = x.confirmacion === 'si' ? 'Ya confirmó' : 'Ya tiene el mail' + (ult ? ' (' + tgFechaHora(ult.fecha) + ')' : ''); }
+  else if (!rec && !env && ult) {
+    // El mail anterior. Si anotó sus días (desde la revisión del 27-dic): sólo si son los de ahora se ofrece marcarlo. Si no los
+    // anotó (los de antes, que decían el mes entero), se ofrece, a revisar. Si ya respondió Confirmo a ese mail, «Marcar como confirmado».
+    const enMail = (Array.isArray(ult.turnos) ? ult.turnos : []).filter(t => t !== 'preaviso'), ahora = fijoIdsDe(x), cuando = tgFechaHora(ult.fecha);
+    if (enMail.length && !(enMail.length === ahora.length && ahora.every(k => enMail.includes(k)))) { f.ojo = true; f.nota = 'Ya le salió un mail de confirmación el ' + cuando + ', con otros días: va tildada para mandarle este, con sus días de ahora.'; }
+    else {
+      f.def = false; f.marcar = true; f.ojo = true;
+      f.resp = x.confirmacion === 'si' && (!x.confirmacion_at || !ult.fecha || Date.parse(x.confirmacion_at) >= Date.parse(ult.fecha));
+      const b = f.resp ? '«Marcar como confirmado»' : '«Marcar como enviado»';
+      f.nota = 'Ya le salió un mail de confirmación el ' + cuando + (f.resp ? ' y respondió Confirmo' : '') + ', pero sus días siguen sin mail en el calendario. ' + (enMail.length ? 'Ese mail tenía estos mismos días: tocá ' + b + '.' : 'Si sus días no cambiaron desde ese mail, tocá ' + b + '; si cambiaron, tildala para mandarle este.');
+    }
+  }
   else if (!rec && env) f.nota = 'Tiene días nuevos, sin mail';
+  // Revisión: los back-ups van sin tildar (esperan a que se libere un lugar); se pueden tildar.
+  if (f.ok && x.backup) { f.def = false; f.nota = 'Back-up' + (f.nota ? ' · ' + f.nota : ''); }
   if (f.ok && !cuitDePost(x)) { f.nota = (f.nota ? f.nota + ' · ' : '') + 'Sin CUIL cargado: le llega sin los botones para confirmar'; f.ojo = true; }
   return f;
+}
+// Revisión: lo que le falta al mail de alguno de ellos («[COMPLETAR …]»), o ''.
+function cfeFaltan(c, xs, rec) {
+  const que = new Set(), quien = [];
+  xs.forEach(x => { const m = fijoMailDe(c, x, rec), h = fijoHuecos(m.asunto + '\n' + m.texto); if (h.length) { h.forEach(z => que.add(z)); quien.push(tgNombreDe(x)); } });
+  if (!que.size) return '';
+  return (que.size > 1 ? 'al mail le faltan ' : 'al mail le falta ') + huecosTexto([...que]) + (quien.length < xs.length ? ' (a ' + listaY(quien.slice(0, 3)) + (quien.length > 3 ? ' y ' + (quien.length - 3) + ' más' : '') + ')' : '') + (que.size > 1 ? '. Cargalos con Editar.' : '. Cargalo con Editar.');
 }
 function cfePintar() {
   if (!cfe) return;
@@ -29362,22 +29465,38 @@ function cfePintar() {
     + '<input type="checkbox" class="cb"' + (cfe.sel.has(f.x.id) ? ' checked' : '') + (f.ok && !cfe.mandando ? '' : ' disabled') + ' onchange="cfeTocar(\'' + e(f.x.id) + '\', this.checked)" aria-label="' + e(tgNombreDe(f.x)) + '">'
     + '<span>' + e(tgNombreDe(f.x)) + '</span>'
     + '<span class="cfe-d">' + (f.dias.length ? f.dias.length + (f.dias.length === 1 ? ' día · ' : ' días · ') + e(fechasTexto(f.dias)) : '') + '</span>'
-    + (f.marcar ? '<button type="button" class="btn btn-sec btn-xs" onclick="cfeMarcar(\'' + e(f.x.id) + '\')"' + (cfe.mandando ? ' disabled' : '') + ' title="Pasa sus días a «Mail enviado» sin mandarle nada">Marcar como enviado</button>' : '<span></span>')
+    + (f.marcar ? '<button type="button" class="btn btn-sec btn-xs" onclick="cfeMarcar(\'' + e(f.x.id) + '\')"' + (cfe.mandando ? ' disabled' : '') + ' title="' + (f.resp ? 'Pasa sus días a «Confirmó» sin mandarle nada' : 'Pasa sus días a «Mail enviado» sin mandarle nada') + '">' + (f.resp ? 'Marcar como confirmado' : 'Marcar como enviado') + '</button>' : '<span></span>')
     + (f.nota ? '<span class="cfe-e' + (f.ojo ? ' ojo' : '') + '">' + e(f.nota) + '</span>' : '') + '</div>').join('');
   const b = document.getElementById('cfeBtn'); b.disabled = !n || cfe.mandando;
   b.textContent = cfe.mandando ? 'Enviando…' : n ? (n === 1 ? 'Enviar a 1 persona' : 'Enviar a ' + n + ' personas') : 'Enviar';
+  const k = document.getElementById('cfeCancelar'), cortando = !!(cfeEnvio && cfeEnvio.ses === cfe && cfeEnvio.cortar);
+  if (k) { k.textContent = cfe.mandando ? (cortando ? 'Cortando…' : 'Cortar el envío') : 'Cancelar'; k.disabled = cortando; }
+  const o = document.getElementById('cfeOtro'); if (o) o.disabled = cfe.mandando;
 }
-function cfeTocar(id, si) { if (!cfe) return; if (si) cfe.sel.add(id); else cfe.sel.delete(id); cfePintar(); if (si) { const s = document.getElementById('cfeVpQuien'); if (s && s.value !== id && [...s.options].some(o => o.value === id)) { s.value = id; cfeVpLuego(0); } } }
-// Sus días sin mail pasan a «Mail enviado» sin mandarle nada (para quien ya lo recibió desde el puesto antes del 27-dic).
+function cfeTocar(id, si) { if (!cfe || cfe.mandando) return; if (si) cfe.sel.add(id); else cfe.sel.delete(id); cfePintar(); if (si) { const s = document.getElementById('cfeVpQuien'); if (s && s.value !== id && [...s.options].some(o => o.value === id)) { s.value = id; cfeVpLuego(0); } } }
+// Cancelar: sin envío en curso, cierra; con uno, lo corta después del mail que está saliendo.
+function cfeCancelar() {
+  if (!cfeEnvio) { closeM('mCfEnvio'); return; }
+  if (cfeEnvio.cortar) return;
+  cfeEnvio.cortar = true; cfePintar();
+  document.getElementById('cfeProg').textContent = 'Cortando: termina el mail que está saliendo y no sale ninguno más.';
+}
+// Desde la lista del puesto: el envío de siempre, para mandarles un documento o un solo mail en copia oculta.
+function cfeOtroEnvio() { if (!cfe || cfeEnvio) return; const rec = cfe.rec; closeM('mCfEnvio'); openBulkMail(rec, true); }
+// Sus días sin mail pasan a «Mail enviado» sin mandarle nada (para quien ya lo recibió desde el puesto antes del 27-dic) o, si
+// ya respondió Confirmo a ese mail, a «Confirmó» (revisión).
 async function cfeMarcar(id) {
-  const c = convs.find(x => x.id === (cfe && cfe.convId)), x = posts.find(p => p.id === id); if (!c || !x) return;
-  if (!confirm('¿Pasar los días de ' + tgNombreDe(x) + ' a «Mail enviado», sin mandarle nada?\n\nEs para cuando el mail ya le salió desde el puesto.')) return;
-  if (!(await fijoMarcarAvisado(x))) { toast('No se pudo guardar'); return; }
-  cfe.sel.delete(id); cfe.filas = cfe.filas.map(f => f.x.id === id ? cfeFila(c, x, cfe.rec) : f);
-  cfePintar(); renderCalFijo(); try { if (cfPersona) cfPintarPersona(); } catch (_) {}
-  toast('Días de ' + tgPila(x) + ' en «Mail enviado»');
+  if (!cfe || cfeEnvio) return;
+  const c = convs.find(x => x.id === cfe.convId), x = posts.find(p => p.id === id), f = cfe.filas.find(z => z.x.id === id); if (!c || !x || !f || !f.marcar) return;
+  const ses = cfe, est = f.resp ? '«Confirmó»' : '«Mail enviado»';
+  if (!confirm('¿Pasar los días de ' + tgNombreDe(x) + ' a ' + est + ', sin mandarle nada?\n\n' + (f.resp ? 'Ya respondió Confirmo al mail que le salió desde el puesto.' : 'Es para cuando el mail ya le salió desde el puesto.'))) return;
+  if (!(await fijoMarcarAvisado(x, f.resp ? 'confirmado' : 'avisado'))) { toast('No se pudo guardar'); return; }
+  ses.sel.delete(id); ses.filas = ses.filas.map(z => z.x.id === id ? cfeFila(c, x, ses.rec) : z);
+  if (cfe === ses) cfePintar();
+  renderCalFijo(); try { if (cfPersona) cfPintarPersona(); } catch (_) {}
+  toast('Días de ' + tgPila(x) + ' en ' + est);
 }
-// La vista previa: el mail de la persona elegida, igual al que sale (el mismo armado, la misma firma de los botones).
+// La vista previa: el mail de la persona elegida, igual al que sale (el mismo armado; los botones, sin su link: vpMarco).
 let cfeVpT = null, cfeVpN = 0;
 function cfeVpLuego(ms) { clearTimeout(cfeVpT); cfeVpT = setTimeout(cfeVpPintar, ms == null ? 300 : ms); }
 async function cfeVpPintar() {
@@ -29390,42 +29509,53 @@ async function cfeVpPintar() {
   if (n === cfeVpN) vpMarco(cont, html);
 }
 async function cfeMandar(retomar) {
-  const c = convs.find(x => x.id === (cfe && cfe.convId)); if (!c || !cfe || cfe.mandando) return;
-  const lista = cfe.filas.filter(f => f.ok && cfe.sel.has(f.x.id)); if (!lista.length) { toast('Tildá a quién se lo mandás'); return; }
-  const ccTxt = v('cfeCc'), malos = ccMalos(ccTxt);
+  // Revisión: todo lo del envío queda fijo al empezar (ses, rec, la lista): abrir otra ventana no lo cambia.
+  const ses = cfe, c = convs.find(x => x.id === (ses && ses.convId)); if (!c || !ses || ses.mandando || cfeEnvio) return;
+  const rec = ses.rec, lista = ses.filas.filter(f => f.ok && ses.sel.has(f.x.id)); if (!lista.length) { toast('Tildá a quién se lo mandás'); return; }
+  const prog = document.getElementById('cfeProg'), ccTxt = v('cfeCc'), malos = ccMalos(ccTxt);
   if (malos.length) { toast('Revisá la copia (CC): ' + malos.join(', ') + (malos.length === 1 ? ' no es un mail' : ' no son mails')); return; }
+  // Revisión: si al mail de alguno le falta un dato, no sale ninguno y se dice qué falta.
+  const falta = cfeFaltan(c, lista.map(f => f.x), rec);
+  if (falta) { const t = 'No se mandó: ' + falta; toast(t); prog.textContent = t; return; }
   const cc = ccLista(ccTxt);
-  if (retomar !== true && !confirm((cfe.rec ? '¿Volver a mandar' : '¿Mandar') + ' la confirmación a ' + (lista.length === 1 ? tgNombreDe(lista[0].x) : lista.length + ' personas') + (cc.length ? ', con copia a ' + cc.join(', ') : '') + '?')) return;
-  let ccGuardada = '';
-  if (document.getElementById('cfeCcGuardar').checked) {
-    try { await fijoGuardarCc(c, cc); cfe.cc = cc.join(', '); document.getElementById('cfeCcGuardar').checked = false; ccGuardada = ' · la copia quedó para todos los meses'; }
-    catch (_) { ccGuardada = ' · la copia no quedó guardada para los otros meses'; }
-  }
-  cfe.mandando = true; cfePintar();
-  const prog = document.getElementById('cfeProg'), tipo = cfe.rec ? 'recordatorio' : 'confirmacion';
-  let ok = 0, fail = 0, tope = null;
-  for (let i = 0; i < lista.length; i++) {
-    const f = lista[i]; prog.textContent = 'Enviando ' + (i + 1) + ' de ' + lista.length + '…';
-    const m = fijoMailDe(c, f.x, cfe.rec), to = f.email, ccR = cc.filter(z => z !== to.toLowerCase()), img = m.f.md.imagen;
-    const adj = img ? [{ filename: img.nombre || 'imagen.jpg', url: img.url }] : [], r = { postulacionId: f.x.id, personaId: f.x.personaId || null, email: to };
-    try {
-      const html = await fijoHtmlDe(c, m.texto, m.f.cuit);
-      const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-        body: JSON.stringify({ from: FROM_EXTERNOS, to: [to], ...(ccR.length ? { cc: ccR } : {}), subject: m.asunto, html, text: m.texto, ...(adj.length ? { attachments: adj } : {}) }) });
-      const data = await res.json().catch(() => null);
-      if (res.ok) { ok++; cfe.sel.delete(f.x.id); await gmRegistrar(r, c.id, tipo, data); await fijoMarcarAvisado(f.x); }
-      else if (data && data.cuota) { tope = data; break; }
-      else { fail++; await gmRegistrar(r, c.id, tipo, null, (data && data.error) || 'El servidor no aceptó el envío.'); }
-    } catch (_) { fail++; }
-    if (i < lista.length - 1) await new Promise(z => setTimeout(z, 600));
-  }
-  cfe.mandando = false;
-  cfe.filas = cfe.filas.map(f => cfeFila(c, f.x, cfe.rec));
-  try { renderCalFijo(); gmPintar(); if (cfPersona) cfPintarPersona(); } catch (_) {}
-  if (tope) { cfePintar(); prog.innerHTML = topeMailHTML(tope, ok, cfe.filas.filter(f => f.ok && cfe.sel.has(f.x.id)).length, 'cfeMandar(true)'); return; }
-  toast((ok ? (ok === 1 ? 'Mail enviado a 1 persona' : 'Mail enviado a ' + ok + ' personas') : 'No salió ningún mail') + (fail ? ' · ' + fail + ' no salieron' : '') + ccGuardada);
-  if (!fail) { closeM('mCfEnvio'); return; }
-  cfePintar(); prog.textContent = fail === 1 ? 'Uno no salió: quedó tildado para volver a probar.' : fail + ' no salieron: quedaron tildados para volver a probar.';
+  if (retomar !== true && !confirm((rec ? '¿Volver a mandar' : '¿Mandar') + ' la confirmación a ' + (lista.length === 1 ? tgNombreDe(lista[0].x) : lista.length + ' personas') + (cc.length ? ', con copia a ' + cc.join(', ') : '') + '?')) return;
+  if (cfeEnvio || ses.mandando) return;
+  cfeEnvio = { ses, cortar: false }; ses.mandando = true; cfePintar();
+  const tipo = rec ? 'recordatorio' : 'confirmacion';
+  let ok = 0, fail = 0, tope = null, cortado = false, ccGuardada = '';
+  try {
+    if (document.getElementById('cfeCcGuardar').checked) {
+      try { await fijoGuardarCc(c, cc); ses.cc = cc.join(', '); document.getElementById('cfeCcGuardar').checked = false; ccGuardada = ' · la copia quedó para todos los meses'; }
+      catch (_) { ccGuardada = ' · la copia no quedó guardada para los otros meses'; }
+    }
+    for (let i = 0; i < lista.length; i++) {
+      if (cfeEnvio.cortar) { cortado = true; break; }
+      const f = lista[i]; prog.textContent = 'Enviando ' + (i + 1) + ' de ' + lista.length + '…';
+      const m = fijoMailDe(c, f.x, rec), to = f.email, ccR = cc.filter(z => z !== to.toLowerCase()), img = m.f.md.imagen, dias = fijoIdsDe(f.x);
+      const adj = img ? [{ filename: img.nombre || 'imagen.jpg', url: img.url }] : [], r = { postulacionId: f.x.id, personaId: f.x.personaId || null, email: to };
+      try {
+        const html = await fijoHtmlDe(c, m.texto, m.f.cuit);
+        const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+          body: JSON.stringify({ from: FROM_EXTERNOS, to: [to], ...(ccR.length ? { cc: ccR } : {}), subject: m.asunto, html, text: m.texto, ...(adj.length ? { attachments: adj } : {}) }) });
+        const data = await res.json().catch(() => null);
+        if (res.ok) { ok++; ses.sel.delete(f.x.id); await gmRegistrar(r, c.id, tipo, data, null, false, dias); await fijoMarcarAvisado(f.x); }
+        else if (data && data.cuota) { tope = data; break; }
+        else { fail++; await gmRegistrar(r, c.id, tipo, null, (data && data.error) || 'El servidor no aceptó el envío.'); }
+      } catch (_) { fail++; }
+      if (cfeEnvio.cortar && i < lista.length - 1) prog.textContent = 'Cortando: termina el mail que está saliendo y no sale ninguno más.';
+      if (i < lista.length - 1 && !cfeEnvio.cortar) await new Promise(z => setTimeout(z, 600));
+    }
+  } finally { cfeEnvio = null; ses.mandando = false; }
+  ses.filas = ses.filas.map(f => cfeFila(c, f.x, rec));
+  try { renderCalFijo(); gmPintar(); if (cfPersona) cfPintarPersona(); if (document.getElementById('mTurnosAcr').style.display === 'flex') renderTurnosAcr(); } catch (_) {}
+  const quedan = ses.filas.filter(f => f.ok && ses.sel.has(f.x.id)).length, aca = cfe === ses;
+  const resumen = (ok ? (ok === 1 ? 'Mail enviado a 1 persona' : 'Mail enviado a ' + ok + ' personas') : 'No salió ningún mail') + (fail ? ' · ' + fail + ' no salieron' : '') + ccGuardada;
+  if (aca) cfePintar();
+  if (tope) { if (aca) prog.innerHTML = topeMailHTML(tope, ok, quedan, 'cfeMandar(true)'); return; }
+  if (cortado) { toast(resumen + ' · se cortó el envío'); if (aca) prog.textContent = 'Se cortó el envío: ' + (ok === 1 ? 'salió 1 mail' : 'salieron ' + ok) + (quedan ? '; ' + (quedan === 1 ? 'queda 1 tildada' : 'quedan ' + quedan + ' tildadas') + ' sin mandar.' : '.'); return; }
+  toast(resumen);
+  if (!fail) { if (aca) closeM('mCfEnvio'); return; }
+  if (aca) prog.textContent = fail === 1 ? 'Uno no salió: quedó tildado para volver a probar.' : fail + ' no salieron: quedaron tildados para volver a probar.';
 }
 // El calendario de una persona (como la tarjeta de Cargas): el mes de lunes a domingo; tocar un día lo asigna o lo saca.
 function cfAbrirPersona(postId) {
@@ -31040,10 +31170,13 @@ async function guardarRespConv() {
     const p = x.post, ahora = new Date().toISOString();
     const cambios = v === 'no' ? { estado: 'rechazado', confirmacion: 'no', confirmacion_at: ahora } : { estado: 'confirmado', confirmacion: 'si', confirmacion_at: ahora };
     try { await sbUpdate('postulaciones', p.id, cambios); Object.assign(p, cambios); if (v === 'no') no++; else si++; } catch (_) { mal++; }
+    // 27-dic (revisión): con días (servicios fijos y la grilla), sus días como quedaron en la base: con confirmacion-fijos.sql,
+    // «Confirmó» pasa los que tenían mail a «Confirmó» (sin el SQL quedan como estaban).
+    if (v === 'si' && Object.keys(asignacionesDe(p)).length) { const b = await asigDeBase(p); if (b) p.asignaciones = b; }
     if (!x.r.leido) { try { await sbUpdate('respuestas', x.r.id, { leido: true }); x.r.leido = true; } catch (_) {} }
   }
   btn.disabled = false; closeM('mRespConv');
-  try { renderGestList(); renderPuestos(); renderDetStats(); refreshRespBadge(); } catch (_) {}
+  try { renderGestList(); renderPuestos(); renderDetStats(); refreshRespBadge(); renderCalFijo(); } catch (_) {}
   toast([no && no + ' marcad' + (no === 1 ? 'o' : 'os') + ' «No viene»', si && si + ' «Confirmó»', mal && mal + ' no se guardaron'].filter(Boolean).join(' · ') || 'Sin cambios');
 }
 function refreshRespBadge() {
