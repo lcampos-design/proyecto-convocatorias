@@ -74,6 +74,12 @@
  *    falta, CARPETA_FIRMADOS_ESPANA = el link o el código de la carpeta, con una subcarpeta opcional detrás
  *    ("código/03 - CONTRATOS DIGITALES": la crea si no está). Para otro año, otra carpeta: "2026:código, 2027:código".
  *    Un área sin su propiedad no se guarda (y queda para cuando se ponga).
+ *  - Servicios fijos (27-dic): con la propiedad CARPETA_FIRMADOS_FIJOS (el mismo formato, por ejemplo
+ *    "código/CONTRATOS DIGITALES": la subcarpeta la crea si no está), los contratos de los servicios fijos (Teatro Colón y
+ *    los que se suman), de SBS o de LEG, van a esa carpeta: una por convocatoria (cada una es un mes), sin la lista de
+ *    días, "01- Colón Fábrica · Enero 2027 - Contratos" (si el nombre no trae el mes y el año, se agregan), y adentro
+ *    "Nombre - Contrato 13-12.pdf". Los de los eventos de Externos siguen en la suya. Los fijos que ya estaban guardados
+ *    en la carpeta de Externos quedan ahí: no se mueven ni se repiten. Sin la propiedad, van con Externos.
  *  - La cuenta del script tiene que poder agregar archivos en esas carpetas (colaborador de la unidad compartida).
  *  - "probar_firmados": cuántos faltan guardar y en qué carpetas, sin guardar nada.
  *  - "guardar_firmados": los guarda ya (sin esperar los 15 minutos).
@@ -104,7 +110,7 @@
  *  Para apagarlo: ejecutar "desinstalar".
  */
 
-var VERSION = '23-dic, contratos firmados al Drive: el PDF de un contrato rehecho (el firmado se borró o se anuló) se guarda aparte, el anterior queda como «(contrato borrado)» o «(contrato anulado)», y se corrigen solos los links que habían quedado con el PDF del anterior';
+var VERSION = '27-dic, contratos firmados al Drive: los de los servicios fijos van a su carpeta (propiedad CARPETA_FIRMADOS_FIJOS; sin ella, siguen con Externos) y los que ya estaban guardados con Externos quedan ahí';
 var URL_PLATAFORMA = 'https://convocatorias.show-bs.com/api/presentes-planilla';
 var HORAS_ATRAS = 36;   // qué planillas mira: las que cambiaron en el último día y medio
 // El contrato sale al instante: en la vuelta siguiente a la P (el script corre cada 5 minutos). Thomas,
@@ -1315,7 +1321,7 @@ function htmlReporte_(s, logo) {
 // la carpeta del show y el nombre del archivo; acá se guardan y se recuerda hasta cuál (firmados_desde_<área>).
 var URL_FIRMADOS = 'https://convocatorias.show-bs.com/api/contratos-firmados';
 var FIRMADOS_CADA_MIN = 15;
-var FIRMADOS_AREAS = { arena: 'CARPETA_FIRMADOS_ARENA', externos: 'CARPETA_FIRMADOS_EXTERNOS', espana: 'CARPETA_FIRMADOS_ESPANA' };
+var FIRMADOS_AREAS = { arena: 'CARPETA_FIRMADOS_ARENA', externos: 'CARPETA_FIRMADOS_EXTERNOS', espana: 'CARPETA_FIRMADOS_ESPANA', fijos: 'CARPETA_FIRMADOS_FIJOS' };
 function pedirFirmados_(clave, cuerpo) {
   var resp = UrlFetchApp.fetch(URL_FIRMADOS, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-clave': clave }, payload: JSON.stringify(cuerpo) });
   try { return JSON.parse(resp.getContentText()); } catch (_) { return { ok: false, status: resp.getResponseCode() }; }
@@ -1484,6 +1490,50 @@ function fallaDeCuenta_(e, raizDe, anio) {
 }
 function sinDrive_(e) { return 'el Drive no responde, se sigue en la vuelta siguiente · ' + e + (/auth\/drive|permiso para llamar|permission to call/i.test(String(e)) ? ' → falta el permiso de Google para guardar en el Drive: ejecutar "autorizar" y aceptar todo' : ''); }
 
+// ── 27-dic: los servicios fijos, a su carpeta ──
+// Thomas: «contratos firmados de LEG: si son de Externos, en Externos; si no, en la carpeta de Servicios fijos». Va por el tipo
+// de convocatoria: los de los servicios fijos (de SBS o de LEG) a CARPETA_FIRMADOS_FIJOS; los de los eventos de Externos, a la
+// suya. Sin esa propiedad todo sigue como antes (los fijos, con Externos). Con ella, a la plataforma se le pide Externos sin los
+// fijos ({ fijos_aparte: true }) y los fijos aparte ({ area: 'fijos' }: sólo los que todavía no tienen el link del Drive).
+function fijosAparte_(props) { return destinos_(props.getProperty(FIRMADOS_AREAS.fijos)).length > 0; }
+function conFijos_(aparteFijos, cuerpo) { if (aparteFijos && cuerpo.area === 'externos') cuerpo.fijos_aparte = true; return cuerpo; }
+// La plataforma de antes toma el área 'fijos' como 'arena' (y contesta «area: 'arena'»): lo que da no es de los fijos.
+var SIN_FIJOS_ = 'la plataforma todavía no separa los servicios fijos (siguen yendo con Externos)';
+function otraArea_(r, area) { return area === 'fijos' && !!r && !!r.ok && r.area !== 'fijos'; }
+// La primera vez con la carpeta de los fijos, la lista y la revisión de los fijos arrancan donde están las de Externos: lo de
+// antes ya se guardó (y se revisó) con Externos, en su carpeta, y no se repite. Desde ahí, Externos sigue sin los fijos.
+function arrancarFijos_(props) {
+  ['firmados_desde_', 'reparar_desde_'].forEach(function (p) {
+    if (!props.getProperty(p + 'fijos')) props.setProperty(p + 'fijos', props.getProperty(p + 'externos') || '2026-01-01T00:00:00Z');
+  });
+}
+// Desde dónde mira la lista (para contar): la de los fijos, si todavía no arrancó, desde donde está la de Externos.
+function desdeFirmados_(props, area) { return props.getProperty('firmados_desde_' + area) || (area === 'fijos' && props.getProperty('firmados_desde_externos')) || '2026-01-01T00:00:00Z'; }
+function idDeLink_(l) { var m = String(l || '').match(/\/d\/([\w-]{10,})/) || String(l || '').match(/[?&]id=([\w-]{10,})/); return m ? m[1] : ''; }
+// La carpeta del área para un año (la de la propiedad, con sus subcarpetas), una vez por vuelta. crear: la subcarpeta que no
+// está se crea (para guardar); si no, null (para buscar).
+function raizDeLista_(lista, crear) {
+  var raices = {};
+  return function (anio) {
+    var d = destinoDe_(lista, anio); if (!d) return null;
+    var k = d.anio + '|' + d.codigo + '|' + d.sub.join('/');
+    if (crear) { if (!raices[k]) { var f = DriveApp.getFolderById(d.codigo); d.sub.forEach(function (n) { f = subcarpeta_(f, n); }); raices[k] = f; } }
+    else if (raices[k] === undefined) { var g = DriveApp.getFolderById(d.codigo); for (var j = 0; g && j < d.sub.length; j++) { var it = g.getFoldersByName(d.sub[j]); g = it.hasNext() ? it.next() : null; } raices[k] = g; }
+    return raices[k];
+  };
+}
+// Un servicio fijo en la carpeta de Externos (donde se guardaban hasta el 27-dic), sin crear nada: pdf(c), el PDF de ese
+// contrato ahí (suyo_) o null; delLink(c), la carpeta de su evento ahí si tiene el archivo del link del contrato, o null.
+// La carpeta de Externos tiene otro nombre (con los días del mes): la plataforma lo manda en c.carpeta_externos.
+function enExternos_(props) {
+  var raiz = raizDeLista_(destinos_(props.getProperty(FIRMADOS_AREAS.externos)), false);
+  var carpeta = function (c) { var r = raiz(c.anio); return r ? carpetaShowSiEsta_(r, c.carpeta_externos || c.carpeta_show) : null; };
+  return {
+    pdf: function (c) { var d = carpeta(c); return d ? suyo_(d, c) : null; },
+    delLink: function (c) { var id = idDeLink_(c.pdf_drive), d = id ? carpeta(c) : null; return d && archivos_(d).some(function (x) { return x.id === id; }) ? d : null; }
+  };
+}
+
 // forzar: sin esperar los 15 minutos (guardar_firmados). Corta a los 2 minutos y medio; sigue en la vuelta siguiente.
 function firmados_(clave, forzar) {
   var props = PropertiesService.getScriptProperties(), ahora = Date.now();
@@ -1492,19 +1542,17 @@ function firmados_(clave, forzar) {
   // Mientras quedan por guardar (la primera vez, todos los de antes), no espera los 15 minutos.
   if (!forzar && props.getProperty('firmados_quedan') !== 'si' && ahora - Number(props.getProperty('firmados_ultima') || 0) < FIRMADOS_CADA_MIN * 60000) return;
   props.setProperty('firmados_ultima', String(ahora));
+  // 27-dic: con la carpeta de los servicios fijos, Externos va sin ellos y los fijos, aparte.
+  var aparteFijos = fijosAparte_(props), ext = aparteFijos ? enExternos_(props) : null;
+  if (aparteFijos) arrancarFijos_(props);
   var quedan = false, resumen = [], raicesDe = {}, fallaron = {};
   areas.forEach(function (area) {
-    var lista = destinos_(props.getProperty(FIRMADOS_AREAS[area])), raices = {};
-    var raizDe = raicesDe[area] = function (anio) {
-      var d = destinoDe_(lista, anio); if (!d) return null;
-      var k = d.anio + '|' + d.codigo + '|' + d.sub.join('/');
-      if (!raices[k]) { var f = DriveApp.getFolderById(d.codigo); d.sub.forEach(function (n) { f = subcarpeta_(f, n); }); raices[k] = f; }
-      return raices[k];
-    };
+    var raizDe = raicesDe[area] = raizDeLista_(destinos_(props.getProperty(FIRMADOS_AREAS[area])), true);
     var desde = props.getProperty('firmados_desde_' + area) || '2026-01-01T00:00:00Z', guardados = 0, ya = 0, sinCarpeta = 0, aparte = 0, aparteAnulado = 0, otroNombre = 0;
     while (Date.now() - ahora < 150000) {
-      var r = pedirFirmados_(clave, { area: area, desde: desde }), enlaces = [], listo = desde, fallo = '';
+      var r = pedirFirmados_(clave, conFijos_(aparteFijos, { area: area, desde: desde })), enlaces = [], listo = desde, fallo = '';
       if (!r || !r.ok) { resumen.push(area + ': no se pudieron pedir · ' + JSON.stringify(r)); fallaron[area] = true; return; }
+      if (otraArea_(r, area)) { resumen.push(area + ': ' + SIN_FIJOS_); fallaron[area] = true; return; }
       for (var i = 0; i < r.contratos.length; i++) {
         var c = r.contratos[i];
         try {
@@ -1512,7 +1560,9 @@ function firmados_(clave, forzar) {
           if (!raiz) sinCarpeta++;
           else {
             // 23-dic: el que ya está tiene que ser de este contrato (suyo_); si no, se guarda aparte (guardarPdf_).
-            var dest = carpetaShow_(raiz, c.carpeta_show), x = suyo_(dest, c);
+            // 27-dic: un servicio fijo que ya estaba guardado con Externos (sin el link anotado) no se repite en la de los fijos.
+            var x = area === 'fijos' && ext ? ext.pdf(c) : null, dest = x ? null : carpetaShow_(raiz, c.carpeta_show);
+            if (!x) x = suyo_(dest, c);
             if (x) ya++;
             else { var g = guardarPdf_(dest, c); x = g.x; guardados++; if (g.como === 'aparte') { if (g.anulado) aparteAnulado++; else aparte++; } else if (g.como) otroNombre++; }
             var lk = linkDe_(x); if (lk) enlaces.push({ id: c.id, link: lk });
@@ -1541,7 +1591,7 @@ function firmados_(clave, forzar) {
   areas.forEach(function (area) {
     if (fallaron[area]) return;
     if (Date.now() - ahora >= 150000) { quedan = true; return; }
-    try { if (reparar_(clave, area, raicesDe[area], ahora, resumen)) quedan = true; }
+    try { if (reparar_(clave, area, raicesDe[area], ahora, resumen, aparteFijos, area === 'fijos' ? ext : null)) quedan = true; }
     catch (e) { resumen.push(area + ': no se pudieron revisar los contratos rehechos · ' + e); }
   });
   props.setProperty('firmados_quedan', quedan ? 'si' : 'no');
@@ -1554,7 +1604,9 @@ function firmados_(clave, forzar) {
 // guarda el PDF del contrato como cualquier rehecho (guardarPdf_) y se corrige el link. Cada uno se mira una vez: hasta dónde
 // se miró (reparar_desde_<área>) se anota después de mandar los links. Los PDF se piden de a pocos (hasta 8 por pedido; la
 // plataforma corta en 3 MB). Lo que no entra en el tiempo de la vuelta sigue en la siguiente. true si quedó algo.
-function reparar_(clave, area, raizDe, ahora, resumen) {
+// 27-dic: aparteFijos: los servicios fijos van aparte (conFijos_); ext (sólo para 'fijos'): el fijo cuyo link es de un archivo de la
+// carpeta de Externos (guardado ahí hasta el 27-dic) se arregla en esa carpeta, donde está el PDF anterior.
+function reparar_(clave, area, raizDe, ahora, resumen, aparteFijos, ext) {
   var props = PropertiesService.getScriptProperties(), prop = 'reparar_desde_' + area, desde = props.getProperty(prop) || '2026-01-01T00:00:00Z';
   var corregidos = 0, sinPdf = 0, sinCarpeta = 0, enlaces = [], listo = '', pdfs = {}, faltan = {}, quedan = false, problema = '';
   var hayTiempo = function () { return Date.now() - ahora < 150000; };
@@ -1565,9 +1617,10 @@ function reparar_(clave, area, raizDe, ahora, resumen) {
   };
   fuera: while (true) {
     if (!hayTiempo()) { quedan = true; break; }
-    var r = pedirFirmados_(clave, { enlaces: [], reparar: true, area: area, desde: desde });
+    var r = pedirFirmados_(clave, conFijos_(aparteFijos, { enlaces: [], reparar: true, area: area, desde: desde }));
     // La plataforma de antes toma este pedido como un aviso de links vacío y contesta sin «candidatos»: no hay nada que hacer.
     if (!r || !r.ok || !Array.isArray(r.candidatos)) { if (!r || !r.ok) problema = 'no se pudieron pedir los contratos rehechos · ' + JSON.stringify(r); break; }
+    if (otraArea_(r, area)) { problema = SIN_FIJOS_; break; }
     var l = r.candidatos;
     for (var i = 0; i < l.length; i++) {
       if (!hayTiempo()) { quedan = true; break fuera; }
@@ -1588,10 +1641,10 @@ function reparar_(clave, area, raizDe, ahora, resumen) {
       }
       if (faltan[c.id]) { if (faltan[c.id] === 'sin_pdf') sinPdf++; listo = c.firmado_at; continue; }
       try {
-        var raiz = raizDe(c.anio);
-        if (!raiz) sinCarpeta++;
+        var dest = ext ? ext.delLink(c) : null, raiz = dest ? null : raizDe(c.anio);
+        if (!dest && !raiz) sinCarpeta++;
         else {
-          var dest = carpetaShow_(raiz, c.carpeta_show), x = suyo_(dest, c);
+          dest = dest || carpetaShow_(raiz, c.carpeta_show); var x = suyo_(dest, c);
           if (!x) { c.pdf = pdfs[c.id]; x = guardarPdf_(dest, c).x; }
           var lk = linkDe_(x);
           if (lk && lk !== c.pdf_drive) { enlaces.push({ id: c.id, link: lk }); corregidos++; }
@@ -1624,16 +1677,20 @@ function probar_firmados() {
   var props = PropertiesService.getScriptProperties(), clave = props.getProperty('CLAVE');
   if (!clave) throw new Error('Falta la propiedad CLAVE.');
   Logger.log('Versión del script: ' + VERSION);
+  var aparteFijos = fijosAparte_(props);
   Object.keys(FIRMADOS_AREAS).forEach(function (area) {
     var lista = destinos_(props.getProperty(FIRMADOS_AREAS[area]));
-    if (!lista.length) { Logger.log(area + ': sin la propiedad ' + FIRMADOS_AREAS[area] + ' (no se guarda).'); return; }
+    // 27-dic: sin su propiedad, los servicios fijos van con Externos.
+    if (!lista.length) { Logger.log(area + ': sin la propiedad ' + FIRMADOS_AREAS[area] + (area === 'fijos' ? ' (van con Externos).' : ' (no se guarda).')); return; }
     lista.forEach(function (d) {
       try { Logger.log(area + (d.anio ? ' ' + d.anio : '') + ': carpeta «' + DriveApp.getFolderById(d.codigo).getName() + '»' + (d.sub.length ? ' › ' + d.sub.join(' › ') : '') + ' (la abro bien).'); }
       catch (e) { Logger.log(area + ': NO puedo abrir la carpeta ' + d.codigo + ' — ¿la cuenta del script es colaboradora de la unidad compartida? · ' + e); }
     });
-    var r = pedirFirmados_(clave, { area: area, desde: props.getProperty('firmados_desde_' + area) || '2026-01-01T00:00:00Z', contar: true });
+    var r = pedirFirmados_(clave, conFijos_(aparteFijos, { area: area, desde: desdeFirmados_(props, area), contar: true }));
     if (!r || !r.ok) { Logger.log(area + ': no se pudo preguntar · ' + JSON.stringify(r)); return; }
-    Logger.log(area + ': faltan revisar ' + r.pendientes + ' contrato(s) firmado(s) (los que ya están en la carpeta no se repiten).');
+    if (otraArea_(r, area)) { Logger.log(area + ': ' + SIN_FIJOS_ + '.'); return; }
+    Logger.log(area + ': faltan revisar ' + r.pendientes + ' contrato(s) firmado(s) (los que ya están en la carpeta no se repiten)'
+      + (area === 'fijos' ? '; los que ya estaban guardados con Externos quedan ahí' : area === 'externos' && r.fijos_aparte === true ? '; sin los servicios fijos, que van a su carpeta' : '') + '.');
     Object.keys(r.carpetas || {}).forEach(function (k) { Logger.log('   · ' + k + ': ' + r.carpetas[k]); });
   });
 }
@@ -1654,24 +1711,24 @@ function enlazar_firmados() {
   var props = PropertiesService.getScriptProperties(), clave = props.getProperty('CLAVE'), ahora = Date.now();
   if (!clave) throw new Error('Falta la propiedad CLAVE.');
   Logger.log('Versión del script: ' + VERSION);
+  // 27-dic: con la carpeta de los servicios fijos, Externos va sin ellos; un fijo se busca en la suya y, si no está, en la de
+  // Externos (donde se guardaban hasta el 27-dic).
+  var aparteFijos = fijosAparte_(props), ext = aparteFijos ? enExternos_(props) : null;
   Object.keys(FIRMADOS_AREAS).forEach(function (area) {
-    var lista = destinos_(props.getProperty(FIRMADOS_AREAS[area])), raices = {};
+    var lista = destinos_(props.getProperty(FIRMADOS_AREAS[area]));
     if (!lista.length) return;
-    var raizDe = function (anio) {
-      var d = destinoDe_(lista, anio); if (!d) return null;
-      var k = d.anio + '|' + d.codigo + '|' + d.sub.join('/');
-      if (raices[k] === undefined) { var f = DriveApp.getFolderById(d.codigo); for (var j = 0; f && j < d.sub.length; j++) { var it = f.getFoldersByName(d.sub[j]); f = it.hasNext() ? it.next() : null; } raices[k] = f; }
-      return raices[k];
-    };
+    var raizDe = raizDeLista_(lista, false);
     var desde = props.getProperty('enlazar_desde_' + area) || '2026-01-01T00:00:00Z', anotados = 0, sinArchivo = 0, quedan = false;
     while (true) {
       if (Date.now() - ahora > 240000) { quedan = true; break; }
-      var r = pedirFirmados_(clave, { area: area, desde: desde, enlazar: true });
+      var r = pedirFirmados_(clave, conFijos_(aparteFijos, { area: area, desde: desde, enlazar: true }));
       if (!r || !r.ok) { Logger.log(area + ': no se pudo preguntar · ' + JSON.stringify(r)); return; }
+      if (otraArea_(r, area)) { Logger.log(area + ': ' + SIN_FIJOS_ + '.'); return; }
       var enlaces = [];
       r.contratos.forEach(function (c) {
         // 23-dic: el PDF de este contrato (suyo_), no el de otro con el mismo nombre (un contrato rehecho).
         var raiz = raizDe(c.anio), dest = raiz ? carpetaShowSiEsta_(raiz, c.carpeta_show) : null, lk = dest ? linkDe_(suyo_(dest, c)) : '';
+        if (!lk && area === 'fijos' && ext) lk = linkDe_(ext.pdf(c));
         if (lk) enlaces.push({ id: c.id, link: lk }); else sinArchivo++;
       });
       if (enlaces.length) { var re = pedirFirmados_(clave, { enlaces: enlaces }); if (!re || !re.ok) { Logger.log(area + ': no se pudo anotar · ' + JSON.stringify(re)); return; } anotados += re.anotados || 0; }

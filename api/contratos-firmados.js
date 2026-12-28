@@ -31,6 +31,17 @@
 //   los que guardó el script de antes). Hasta 25 por pedido: si hay más, «mas» y el cursor en el último que va.
 // { pdfs: [id…] } → { ok, contratos: [{ id, pdf }], sin_pdf: [id…], no_estan: [id…] }: hasta 8 por pedido y 3 MB.
 // El script manda esos dos con «enlaces: []»: el servidor de antes los toma como un aviso de links vacío y no hace nada.
+// 27-dic, Thomas: «contratos firmados de LEG: si son de Externos, en Externos; si no, en la carpeta de Servicios fijos». Va por
+// el tipo de convocatoria, no por la empresa: los de los servicios fijos (esFijo: Teatro Colón y los «fijo_…»), de SBS o de
+// LEG, a su carpeta. Lo pide sólo el script nuevo, cuando tiene la propiedad CARPETA_FIRMADOS_FIJOS:
+// - { area: 'fijos', … }: sólo los de los servicios fijos. En la lista y en «contar», sólo los que todavía no tienen el link
+//   del Drive: los que ya se guardaron (en la carpeta de Externos, hasta hoy) no se vuelven a guardar. La carpeta, una por
+//   convocatoria (cada una es un mes) sin la lista de días: "Colón Fábrica · Enero 2027 - Contratos" (ver ubicacion). En cada
+//   contrato va también «carpeta_externos», la de ese mismo contrato en Externos (con los días), para buscar lo que ya estaba.
+// - { area: 'externos', fijos_aparte: true, … }: Externos sin los servicios fijos.
+// Vale para la lista, «contar», «enlazar» y «reparar»; la respuesta lo repite («fijos_aparte: true»). Sin eso, 'externos' sigue
+// trayendo también los fijos, como siempre (el script de antes no cambia en nada). El servidor de antes toma 'fijos' como
+// 'arena' y contesta «area: 'arena'»: el script nuevo mira el área de la respuesta antes de guardar nada.
 
 import crypto from 'crypto';
 import { cvsHandler } from './_lib/cvs.js';
@@ -51,11 +62,19 @@ const diaAR = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numer
 const limpio = s => String(s == null ? '' : s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 // El área del contrato, por su show: Externos (y los servicios fijos, 9-dic) y España, las suyas; lo demás (Arena y
-// "ambas"), Arena.
-export function areaDe(c) {
+// "ambas"), Arena. 27-dic: con fijosAparte, los servicios fijos son 'fijos' (van a su carpeta).
+export function areaDe(c, fijosAparte) {
   const a = String((c && c.convocatorias && c.convocatorias.area) || '').toLowerCase();
-  return a === 'externos' || esFijo(a) ? 'externos' : a === 'espana' ? 'espana' : 'arena';
+  if (esFijo(a)) return fijosAparte ? 'fijos' : 'externos';
+  return a === 'externos' ? 'externos' : a === 'espana' ? 'espana' : 'arena';
 }
+// 27-dic: el área que pide el script y si los servicios fijos van aparte ('fijos', o 'externos' con «fijos_aparte: true»).
+// Un área que no se conoce, como siempre: 'arena'.
+export function areaPedida(cuerpo) {
+  const area = ['arena', 'externos', 'espana', 'fijos'].includes(cuerpo && cuerpo.area) ? cuerpo.area : 'arena';
+  return { area, aparte: area === 'fijos' || (area === 'externos' && !!cuerpo && cuerpo.fijos_aparte === true) };
+}
+const conAparte = (aparte, o) => (aparte ? Object.assign(o, { fijos_aparte: true }) : o);
 // La fecha del contrato: la del show (por presente) o, si no, la primera del show; si no tiene, la de la firma.
 export function fechaDe(c) {
   if (/^\d{4}-\d{2}-\d{2}/.test(String(c.fecha_show || ''))) return String(c.fecha_show).slice(0, 10);
@@ -65,14 +84,23 @@ export function fechaDe(c) {
 // Dónde va y cómo se llama, como lo que RR. HH. ya guardaba a mano (18-nov):
 //   Arena: "MARÍA BECERRA 13 /11" (una carpeta por fecha) · Externos y España: "Cancillería 08,09 /11 - Contratos"
 //   (una por evento, con sus días del mes) · el archivo: "Nombre - Contrato 13-11.pdf" ("Documento" si es sólo eso).
+// 27-dic: en la carpeta de los servicios fijos ('fijos'), una por convocatoria, sin la lista de días: "Colón Fábrica · Enero
+// 2027 - Contratos". Si el nombre de la convocatoria no trae el mes y el año del contrato, se le agregan ("· enero 2027"; si
+// trae uno solo, el que falta).
 // El script le pone adelante el número que sigue ("01- …") si la carpeta todavía no está.
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const sinTildes = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 export function ubicacion(c, area) {
   const f = fechaDe(c), [a, m, d] = f.split('-');
   const nombreShow = limpio(String((c.convocatorias && c.convocatorias.nombre) || 'Sin show').split(' — ')[0]) || 'Sin show';
   const nombre = limpio(c.nombre) || 'Sin nombre';
   let carpeta;
   if ((area || areaDe(c)) === 'arena') carpeta = nombreShow.toUpperCase() + ' ' + d + ' /' + m;
-  else {
+  else if (area === 'fijos') {
+    const mes = MESES[Number(m) - 1] || m, plano = sinTildes(nombreShow);
+    const conMes = new RegExp('(^|[^a-z])' + mes + '([^a-z]|$)').test(plano), conAnio = new RegExp('(^|[^0-9])' + a + '([^0-9]|$)').test(plano);
+    carpeta = nombreShow + (conMes && conAnio ? '' : conMes ? ' ' + a : conAnio ? ' · ' + mes : ' · ' + mes + ' ' + a) + ' - Contratos';
+  } else {
     // El nombre sin los pedazos que son sólo fechas ("Cancillería · Palacio Libertad y UCA · 8 y 9 11"): los días ya van al final.
     const sinFechas = nombreShow.split(/\s+·\s+/).filter(p => !/^\d{1,2}(\s*(y|,|-|al|a)\s*\d{1,2})*(\s*[\/.-]?\s*\d{1,2})?(\s*[\/.-]\s*\d{2,4})?$/i.test(p.trim())).join(' · ') || nombreShow;
     const dias = String((c.convocatorias && c.convocatorias.fecha) || '').split(',').map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && x.slice(0, 7) === f.slice(0, 7)).sort().map(x => x.slice(8));
@@ -80,6 +108,8 @@ export function ubicacion(c, area) {
   }
   return { anio: a, carpeta_show: carpeta, archivo: nombre + ' - ' + (c.solo_documentos ? 'Documento' : 'Contrato') + ' ' + d + '-' + m + '.pdf' };
 }
+// Lo que va al script de cada contrato: en 'fijos', también dónde estaría en Externos (con los días, como se guardaban).
+const ubicacionDe = (c, area) => Object.assign(ubicacion(c, area), area === 'fijos' ? { carpeta_externos: ubicacion(c, 'externos').carpeta_show } : {});
 export function sinPrefijo(pdf) { return String(pdf || '').replace(/^data:[^,]*,/, '').replace(/\s+/g, ''); }
 
 function claveOk(dada, esperada) {
@@ -193,13 +223,13 @@ async function sumarBorrados(servicio, contratos, filas) {
 // script ya miró todo, cada pedido lee sólo lo firmado desde la vez anterior. cursor: hasta dónde miró. 23-dic (revisión):
 // cada candidato lleva la huella de su PDF y de los de sus anteriores, que se leen acá: hasta 25 candidatos por pedido.
 async function repararHandler(cuerpo, servicio, res) {
-  const area = ['arena', 'externos', 'espana'].includes(cuerpo.area) ? cuerpo.area : 'arena';
+  const { area, aparte } = areaPedida(cuerpo);
   const desde = String(cuerpo.desde || '2026-01-01T00:00:00Z');
   if (isNaN(new Date(desde).getTime())) return res.status(400).json({ error: 'La fecha "desde" no es válida' });
   const hasta = new Date(Date.now() - 10 * 60000).toISOString(), TANDA = 300;
   const r = await sb(servicio, `contratos?select=${LISTA},pdf_drive&estado=eq.firmado&pdf_drive=not.is.null&fecha_firma=gt.${encodeURIComponent(desde)}&fecha_firma=lt.${encodeURIComponent(hasta)}&order=fecha_firma.asc,id.asc&limit=${TANDA}`);
   if (!r.ok) return res.status(500).json({ error: 'No se pudieron leer los contratos', detalle: (r.data && r.data.message) || '' });
-  const todos = r.data || [], del = todos.filter(c => areaDe(c) === area), elegidos = [], TOPE_CANDIDATOS = 25;
+  const todos = r.data || [], del = todos.filter(c => areaDe(c, aparte) === area), elegidos = [], TOPE_CANDIDATOS = 25;
   const convs = [...new Set(del.map(c => c.conv_id).filter(Boolean))];
   const bs = convs.length ? await anteriores(servicio, convs) : [];
   if (!bs) return res.status(500).json({ error: 'No se pudieron leer los contratos borrados' });
@@ -215,9 +245,9 @@ async function repararHandler(cuerpo, servicio, res) {
   if (!hc || !(await conHuellas(servicio, [...new Set(elegidos.flatMap(e => e.g))]))) return res.status(500).json({ error: 'No se pudieron leer los PDF de los contratos rehechos' });
   const candidatos = elegidos.map(({ c, g }) => {
     const h = hc[String(c.id)];
-    return Object.assign({ id: c.id, firmado_at: c.fecha_firma, pdf_drive: c.pdf_drive }, ubicacion(c, area), { borrados: g.map(anteriorSale) }, h ? { bytes: h.bytes, sha256: h.sha256 } : {});
+    return Object.assign({ id: c.id, firmado_at: c.fecha_firma, pdf_drive: c.pdf_drive }, ubicacionDe(c, area), { borrados: g.map(anteriorSale) }, h ? { bytes: h.bytes, sha256: h.sha256 } : {});
   });
-  return res.status(200).json({ ok: true, area, candidatos, cursor, mas });
+  return res.status(200).json(conAparte(aparte, { ok: true, area, candidatos, cursor, mas }));
 }
 // { pdfs: [id…] }: el PDF de esos firmados, de a pocos (Vercel no deja contestar más de 4,5 MB). El que no entra en los 3 MB
 // queda para el pedido siguiente; sin_pdf: el PDF ya no está en la base; no_estan: no es un contrato firmado (o se borró).
@@ -267,11 +297,12 @@ export default async function handler(req, res) {
     }
     return res.status(detalle && !anotados ? 500 : 200).json({ ok: !detalle || anotados > 0, anotados, recibidos: validos.length, detalle: /pdf_drive/.test(detalle) ? 'Falta correr contratos-drive.sql en Supabase (la columna pdf_drive)' : detalle });
   }
-  const area = ['arena', 'externos', 'espana'].includes(cuerpo.area) ? cuerpo.area : 'arena';
+  const { area, aparte } = areaPedida(cuerpo);
   const desde = new Date(cuerpo.desde || '2026-01-01T00:00:00Z');
   if (isNaN(desde.getTime())) return res.status(400).json({ error: 'La fecha "desde" no es válida' });
   const hasta = new Date(Date.now() - 10 * 60000).toISOString();
-  const base = `estado=eq.firmado&pdf_firmado=not.is.null&fecha_firma=gt.${encodeURIComponent(cuerpo.desde || desde.toISOString())}&fecha_firma=lt.${encodeURIComponent(hasta)}`;
+  // 27-dic: los de los servicios fijos, sólo si todavía no tienen el link del Drive (los ya guardados con Externos quedan ahí).
+  const base = `estado=eq.firmado&pdf_firmado=not.is.null${area === 'fijos' ? '&pdf_drive=is.null' : ''}&fecha_firma=gt.${encodeURIComponent(cuerpo.desde || desde.toISOString())}&fecha_firma=lt.${encodeURIComponent(hasta)}`;
 
   // Los firmados que todavía no tienen anotado el link del Drive (sin el PDF): el script busca el archivo ya guardado.
   if (cuerpo.enlazar) {
@@ -279,15 +310,15 @@ export default async function handler(req, res) {
     const r = await sb(servicio, `contratos?select=${LISTA}&estado=eq.firmado&pdf_drive=is.null&fecha_firma=gt.${encodeURIComponent(cuerpo.desde || desde.toISOString())}&fecha_firma=lt.${encodeURIComponent(hasta)}&order=fecha_firma.asc,id.asc&limit=${TANDA}`);
     if (!r.ok) return res.status(500).json({ error: /pdf_drive/.test(JSON.stringify(r.data || '')) ? 'Falta correr contratos-drive.sql en Supabase (la columna pdf_drive)' : 'No se pudieron leer los contratos', detalle: (r.data && r.data.message) || '' });
     const todos = r.data || [];
-    return res.status(200).json({ ok: true, area, contratos: todos.filter(c => areaDe(c) === area).map(c => Object.assign({ id: c.id, firmado_at: c.fecha_firma }, ubicacion(c, area))), cursor: todos.length ? todos[todos.length - 1].fecha_firma : null, mas: todos.length === TANDA });
+    return res.status(200).json(conAparte(aparte, { ok: true, area, contratos: todos.filter(c => areaDe(c, aparte) === area).map(c => Object.assign({ id: c.id, firmado_at: c.fecha_firma }, ubicacionDe(c, area))), cursor: todos.length ? todos[todos.length - 1].fecha_firma : null, mas: todos.length === TANDA }));
   }
 
   if (cuerpo.contar) {
     const r = await sb(servicio, `contratos?select=${LISTA}&${base}&order=fecha_firma.asc&limit=5000`);
     if (!r.ok) return res.status(500).json({ error: 'No se pudieron leer los contratos', detalle: (r.data && r.data.message) || '' });
-    const carpetas = {}, del = (r.data || []).filter(c => areaDe(c) === area);
+    const carpetas = {}, del = (r.data || []).filter(c => areaDe(c, aparte) === area);
     del.forEach(c => { const u = ubicacion(c, area), k = u.anio + ' · ' + u.carpeta_show; carpetas[k] = (carpetas[k] || 0) + 1; });
-    return res.status(200).json({ ok: true, area, pendientes: del.length, carpetas });
+    return res.status(200).json(conAparte(aparte, { ok: true, area, pendientes: del.length, carpetas }));
   }
 
   // Primero, los que siguen (sin los PDF), y de ésos los del área; después, los PDF de esos pocos.
@@ -296,8 +327,8 @@ export default async function handler(req, res) {
   if (!rl.ok) return res.status(500).json({ error: 'No se pudieron leer los contratos', detalle: (rl.data && rl.data.message) || '' });
   const lista = rl.data || [], toca = [];
   let cursor = null, i = 0;
-  for (; i < lista.length && toca.length < POR_PEDIDO; i++) { if (areaDe(lista[i]) === area) toca.push(lista[i]); else cursor = lista[i].fecha_firma; }
-  if (!toca.length) return res.status(200).json({ ok: true, area, contratos: [], cursor, mas: lista.length === VENTANA });
+  for (; i < lista.length && toca.length < POR_PEDIDO; i++) { if (areaDe(lista[i], aparte) === area) toca.push(lista[i]); else cursor = lista[i].fecha_firma; }
+  if (!toca.length) return res.status(200).json(conAparte(aparte, { ok: true, area, contratos: [], cursor, mas: lista.length === VENTANA }));
   const rp = await sb(servicio, `contratos?select=id,pdf_firmado&id=in.(${toca.map(c => c.id).join(',')})`);
   if (!rp.ok) return res.status(500).json({ error: 'No se pudieron leer los PDF', detalle: (rp.data && rp.data.message) || '' });
   const pdfDe = {}; (rp.data || []).forEach(x => { pdfDe[x.id] = sinPrefijo(x.pdf_firmado); });
@@ -307,11 +338,11 @@ export default async function handler(req, res) {
     const pdf = pdfDe[c.id] || '';
     if (contratos.length && bytes + pdf.length > TOPE_BYTES) break;
     bytes += pdf.length;
-    contratos.push(Object.assign({ id: c.id, firmado_at: c.fecha_firma, pdf }, ubicacion(c, area)));
+    contratos.push(Object.assign({ id: c.id, firmado_at: c.fecha_firma, pdf }, ubicacionDe(c, area)));
   }
   // 23-dic: a cada uno, los firmados que se borraron o se anularon de la misma persona en el mismo show (si hay), con la huella.
   await sumarBorrados(servicio, contratos, toca);
   // Se sigue desde el último que va (los de otra área anteriores ya quedaron mirados).
   cursor = contratos[contratos.length - 1].firmado_at;
-  return res.status(200).json({ ok: true, area, contratos, cursor, mas: contratos.length < toca.length || i < lista.length || lista.length === VENTANA });
+  return res.status(200).json(conAparte(aparte, { ok: true, area, contratos, cursor, mas: contratos.length < toca.length || i < lista.length || lista.length === VENTANA }));
 }
