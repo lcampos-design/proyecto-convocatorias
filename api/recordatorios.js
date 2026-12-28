@@ -130,7 +130,9 @@ export default async function handler(req, res) {
       try { r.datos = await pasadaDatos({ servicio, resend, simular: cuerpo.simular === true }); } catch (e) { r.datos = { ok: false, error: String((e && e.message) || e).slice(0, 200) }; }
     }
     catch (err) { fallo = err; }
-    try { dispo = await pasadaDispo({ servicio, resend, simular: cuerpo.simular === true, hasta: t0 + 45000 }); } catch (e) { dispo = { ok: false, error: String((e && e.message) || e).slice(0, 200) }; }
+    // Si a la función le quedan menos de 5 segundos, ni empieza (sale en la vuelta siguiente, a los 5 minutos).
+    if (Date.now() > t0 + 45000 - 5000) dispo = { ok: true, sin_tiempo: true, enviados: 0 };
+    else try { dispo = await pasadaDispo({ servicio, resend, simular: cuerpo.simular === true, hasta: t0 + 45000 }); } catch (e) { dispo = { ok: false, error: String((e && e.message) || e).slice(0, 200) }; }
     if (fallo) return res.status(500).json({ ok: false, error: 'Falló la pasada de back-ups', detalle: String((fallo && fallo.message) || fallo).slice(0, 200), dispo });
     r.dispo = dispo;
     return res.status(200).json(r);

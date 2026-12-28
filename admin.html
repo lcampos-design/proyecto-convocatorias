@@ -27101,7 +27101,8 @@ function dsFecha(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.getDat
 function dsHace(t) { const m = Math.max(1, Math.round((Date.now() - t) / 60000)), h = Math.round(m / 60); return m < 60 ? 'hace ' + m + (m === 1 ? ' minuto' : ' minutos') : 'hace ' + h + (h === 1 ? ' hora' : ' horas'); }
 function dsDiaCorto(f) { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); }
 function dsRespCuando(r) { const d = new Date((r && r.updated_at) || ''); return isNaN(d) ? '' : ' el ' + d.getDate() + '/' + (d.getMonth() + 1); }
-function dsSinTabla(err) { return !!err && /PGRST205|PGRST204|42P01|does not exist|schema cache|could not find/i.test((err.code || '') + ' ' + (err.message || '')); }
+const DS_SIN_SQL = 'Falta correr dispo-recordatorios.sql en Supabase: sin eso no se puede mandar el recordatorio (es lo que evita que le llegue dos veces a alguien).';
+function dsSinTabla(err) { return !!err && /PGRST205|PGRST204|PGRST202|42P01|42883|does not exist|schema cache|could not find/i.test((err.code || '') + ' ' + (err.message || '')); }
 // La disponibilidad que se está mirando en «Link y mail»: sólo las de un link propio (no el link de los eventos del mes).
 function dsConvId() { return dmConvPriv(); }
 async function dsLeerTodo(armar) {
@@ -27114,13 +27115,16 @@ async function dsCargar(convId) {
   const est = { convId, cargando: true, filas: [], mails: [], sinTabla: false, error: '' };
   dsEst = est; dsPintar();
   try {
+    // De a mil, por columnas que no cambian (si alguien responde o se anota un mail mientras tanto, no se saltea ninguna);
+    // después, sin repetidas y lo más nuevo primero.
     const [rr, rm] = await Promise.all([
-      dsLeerTodo(() => sb.from('disponibilidad').select('cuit,nombre,fechas,updated_at').eq('conv_id', convId).order('updated_at', { ascending: false })),
-      dsLeerTodo(() => sb.from('dispo_mails').select('id,persona_id,email,tipo,tanda,resend_id,estado,detalle,enviado_por,fecha').eq('conv_id', convId).order('fecha', { ascending: false }))
+      dsLeerTodo(() => sb.from('disponibilidad').select('cuit,nombre,fechas,updated_at').eq('conv_id', convId).order('cuit').order('nombre')),
+      dsLeerTodo(() => sb.from('dispo_mails').select('id,persona_id,email,tipo,tanda,resend_id,estado,detalle,enviado_por,fecha').eq('conv_id', convId).order('id'))
     ]);
+    const unaVez = (l, k) => { const v = new Set(); return l.filter(x => { const c = k(x); if (v.has(c)) return false; v.add(c); return true; }); };
     if (rr.error) est.error = 'No se pudieron leer las respuestas';
-    est.filas = rr.data || [];
-    if (rm.error) est.sinTabla = dsSinTabla(rm.error); else est.mails = rm.data || [];
+    est.filas = unaVez(rr.data || [], r => String(r.cuit) + '|' + String(r.nombre)).sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    if (rm.error) est.sinTabla = dsSinTabla(rm.error); else est.mails = unaVez(rm.data || [], m => m.id).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
   } catch (_) { est.error = 'No se pudieron leer las respuestas'; }
   est.cargando = false; est.t = Date.now();
   if (dsEst === est) dsPintar();
@@ -27166,7 +27170,8 @@ function dsCuerpo() {
     + '<button class="btn btn-sec btn-sm" onclick="dsExcel()" title="Todas las habilitadas, si respondieron y qué días y turnos marcaron">↓ Excel</button>'
     + '<button class="btn btn-sec btn-sm" onclick="dsOpsAbrir()" title="Un link para que Operaciones vea las respuestas, sin poder cambiar nada">Acceso de Operaciones</button></div>'
     + '<div class="ds-auto"><span>Recordatorios automáticos: ' + e(a && a.activo ? dsAutoTxt(a, g) : 'apagados') + '</span><button class="btn btn-sec btn-xs" onclick="dsAutoAbrir()">' + (a && a.activo ? 'Cambiar' : 'Programar') + '</button></div>'
-    + (dsEst.sinTabla ? '<div class="ds-nota">Falta correr dispo-recordatorios.sql en Supabase: el recordatorio sale igual, pero no queda el historial y los automáticos no se pueden prender.</div>' : '');
+    + (dsEst.sinTabla ? '<div class="ds-nota">Falta correr dispo-recordatorios.sql en Supabase: hasta entonces no sale el recordatorio (es lo que evita que le llegue dos veces a alguien), no queda el historial y los automáticos no se pueden prender.</div>' : '')
+    + (a && !a.activo && a.apagado === 'sin_habilitadas' ? '<div class="ds-nota">Los recordatorios automáticos se apagaron solos' + (a.apagado_el ? ' el ' + e(dsFechaHora(a.apagado_el)) : '') + ': la selección quedó sin nadie (se vació o se borró su grupo). Elegí a quién va y volvé a programarlos.</div>' : '');
 }
 function dsPintar() { const b = document.getElementById('dsBox'); if (b && dsEst && dsEst.convId === dsConvId()) b.innerHTML = dsCuerpo(); }
 function dsOcupado() {
@@ -27201,7 +27206,7 @@ function dsRecFilas(sel, area, est) {
     if (vistos.has(mail)) { f.ok = false; f.def = false; f.motivo = 'Mismo mail que ' + vistos.get(mail); return f; }
     vistos.set(mail, p.nombre || 'otra persona');
     const u1 = ult.get(p.id), u2 = ultM.get(mail), u = u1 && (!u2 || u1.t >= u2.t) ? u1 : u2;   // el de su ficha o el de su mail, el último
-    if (u && u.t >= lim) { f.def = false; f.ojo = true; f.reciente = true; f.nota = (u.m.tipo === 'envio' ? 'Le llegó el link ' : 'Le llegó un recordatorio ') + dsHace(u.t) + ': va sin tildar para no repetirle'; }
+    if (u && u.t >= lim) { f.def = false; f.ojo = true; f.reciente = true; f.nota = (u.m.estado === 'enviando' ? 'No se sabe si le llegó el recordatorio de ' : u.m.tipo === 'envio' ? 'Le llegó el link ' : 'Le llegó un recordatorio ') + dsHace(u.t) + ': va sin tildar para no repetirle'; }
     else if (u) f.nota = 'Último mail: ' + (DS_TIPO[u.m.tipo] || 'mail').toLowerCase() + ' del ' + dsFechaHora(u.m.fecha);
     if (u && ['reb', 'spam'].includes(gmClave(u.m.estado))) { f.ojo = true; f.nota += ' · ese mail rebotó: revisá su casilla'; }
     if (!docNucleo(p.cuit)) { f.ojo = true; f.nota = (f.nota ? f.nota + ' · ' : '') + (priv ? 'Sin CUIL en su ficha: no puede completarla (es privada)' : 'Sin CUIL en su ficha: se la busca por el nombre'); if (priv) f.def = false; }
@@ -27223,9 +27228,9 @@ async function dsRecAbrir() {
   if (est.error) { toast(est.error); return; }
   if (dsEnvio || dsConvId() !== convId) return;
   const r = dsRecFilas(sel, area, est);
-  dsRec = { convId, area, selCopia: JSON.parse(JSON.stringify(sel)), sel: new Set(r.filas.filter(f => f.ok && f.def).map(f => f.p.id)), filas: r.filas, fuera: r.fuera, calc: r.calc, mails: new Set(est.mails.map(m => m.id)), sinTabla: est.sinTabla, mandando: false };
+  dsRec = { convId, area, selCopia: JSON.parse(JSON.stringify(sel)), sel: new Set(r.filas.filter(f => f.ok && f.def).map(f => f.p.id)), filas: r.filas, fuera: r.fuera, calc: r.calc, mails: new Set(est.mails.map(m => m.id)), mailsL: est.mails.map(m => ({ id: m.id, persona_id: m.persona_id, email: m.email })), sinTabla: est.sinTabla, mandando: false };
   document.getElementById('dsrTitulo').textContent = 'Recordatorio · ' + g.nombre;
-  document.getElementById('dsrProg').textContent = '';
+  document.getElementById('dsrProg').textContent = est.sinTabla ? DS_SIN_SQL : '';
   const qs = document.getElementById('dsrVpQuien'), con = r.filas.filter(f => f.ok);
   qs.innerHTML = con.map(f => '<option value="' + e(f.p.id) + '">' + e(f.p.nombre || 'Sin nombre') + '</option>').join('');
   const prim = con.find(f => dsRec.sel.has(f.p.id)); if (prim) qs.value = prim.p.id;
@@ -27244,7 +27249,7 @@ function dsRecPintar() {
   const sinMail = s.filas.filter(f => !f.ok).length;
   const partes = [cuenta.resp ? cuenta.resp + ' ya respondieron' : '', cuenta.out ? cuenta.out + ' OUT' : '', cuenta.quitado ? cuenta.quitado + (cuenta.quitado === 1 ? ' sacada' : ' sacadas') + ' de la selección' : '', sinMail ? sinMail + ' sin mail (o con el mail repetido)' : ''].filter(Boolean);
   document.getElementById('dsrFuera').innerHTML = s.fuera.length ? '<details class="ds-fuera"><summary>No van: ' + e(partes.join(' · ')) + '</summary><div class="ds-fuera-l">' + s.fuera.map(x => '<div class="ds-fuera-f"><span>' + e(x.p.nombre || 'Sin nombre') + '</span><span>' + e(x.motivo) + '</span></div>').join('') + '</div></details>' : '';
-  const b = document.getElementById('dsrBtn'); b.disabled = !n || s.mandando;
+  const b = document.getElementById('dsrBtn'); b.disabled = !n || s.mandando || s.sinTabla;
   b.textContent = s.mandando ? 'Enviando…' : n ? (n === 1 ? 'Enviar a 1 persona' : 'Enviar a ' + n + ' personas') : 'Enviar';
   const k = document.getElementById('dsrCancelar'), cortando = !!(dsEnvio && dsEnvio.ses === s && dsEnvio.cortar);
   if (k) { k.textContent = s.mandando ? (cortando ? 'Cortando…' : 'Cortar el envío') : 'Cancelar'; k.disabled = cortando; }
@@ -27270,36 +27275,34 @@ function dsRecCancelar() {
   dsEnvio.cortar = true; dsRecPintar();
   document.getElementById('dsrProg').textContent = 'Cortando: termina el mail que está saliendo y no sale ninguno más.';
 }
-// Anota a la persona antes de mandarle: la base no deja anotarla dos veces en la misma tanda (el día, para el de a mano), así
-// que desde dos pestañas a la vez le sale una sola. Devuelve el id de la fila, null si ya estaba, 'sin' si falta la tabla o
-// 'error' si la base no contestó (sale igual, sin anotar).
-async function dsReclamar(convId, f, tanda, tipo) {
-  const fila = { conv_id: convId, persona_id: f.p.id, email: f.email, tipo: tipo || 'recordatorio', tanda, estado: 'enviando', enviado_por: currentUserName || null, fecha: new Date().toISOString() };
+// Anota a la persona en la base justo antes de mandarle (dispo_reclamar, dispo-recordatorios.sql): de a uno por
+// disponibilidad y con el mismo reclamo que los automáticos del servidor, así el de a mano y el automático a la vez, o dos
+// pestañas, no le mandan dos. Si a ella o a su casilla le llegó un mail de esta disponibilidad en las últimas 20 horas, no
+// va; forzar (la tildó RR. HH. sabiendo que ya recibió): no frenan los mails que estaban a la vista (vistos), los demás sí.
+// Devuelve { id } si hay que mandarlo, { motivo } si no ('ya' o 'reciente'), { sin: true } si falta el SQL o { error } si
+// la base no contestó: sin poder anotarlo no sale.
+async function dsReclamar(convId, f, tanda, forzar, vistos) {
   try {
-    const r = await sb.from('dispo_mails').upsert(fila, { onConflict: 'conv_id,persona_id,tanda', ignoreDuplicates: true }).select('id');
-    if (r.error) return dsSinTabla(r.error) ? 'sin' : 'error';
-    if (r.data && r.data.length) return r.data[0].id;
-    // Ya estaba: si no salió (o quedó a medias hace más de 10 minutos), se vuelve a intentar.
-    let r2 = await sb.from('dispo_mails').update({ estado: 'enviando', detalle: null, fecha: fila.fecha }).eq('conv_id', convId).eq('persona_id', f.p.id).eq('tanda', tanda).eq('estado', 'fallo').select('id');
-    if (!r2.error && r2.data && r2.data.length) return r2.data[0].id;
-    r2 = await sb.from('dispo_mails').update({ estado: 'enviando', detalle: null, fecha: fila.fecha }).eq('conv_id', convId).eq('persona_id', f.p.id).eq('tanda', tanda).eq('estado', 'enviando').lt('fecha', new Date(Date.now() - 10 * 60000).toISOString()).select('id');
-    return !r2.error && r2.data && r2.data.length ? r2.data[0].id : null;
-  } catch (_) { return 'error'; }
+    const { data, error } = await sb.rpc('dispo_reclamar', { p_conv: convId, p_persona: f.p.id, p_email: f.email, p_tipo: 'recordatorio', p_tanda: tanda, p_por: currentUserName || null, p_forzar: !!forzar, p_vistos: vistos || [] });
+    if (error) return dsSinTabla(error) ? { sin: true } : { error: error.message || 'la base no contestó' };
+    const d = Array.isArray(data) ? data[0] : data;
+    return d && d.id ? { id: d.id } : { motivo: (d && d.motivo) || 'ya' };
+  } catch (err) { return { error: (err && err.message) || 'se cortó la conexión' }; }
 }
 async function dsAnotar(id, cambios) { try { await sb.from('dispo_mails').update(cambios).eq('id', id); } catch (_) {} }
 async function dsRecMandar(retomar) {
   const ses = dsRec; if (!ses || ses.mandando || dsEnvio) return;
   const g = convs.find(c => c.id === ses.convId); if (!g) return;
   if (!g.disp_abierta) { toast('El link está cerrado: abrilo antes de mandar'); return; }
+  if (ses.sinTabla) { toast(DS_SIN_SQL); return; }
   const lista = ses.filas.filter(f => f.ok && ses.sel.has(f.p.id)); if (!lista.length) { toast('Tildá a quién se lo mandás'); return; }
   const rec = lista.filter(f => f.reciente).length, prog = document.getElementById('dsrProg');
   if (retomar !== true && !confirm('¿Mandar el recordatorio de «' + g.nombre + '» a ' + (lista.length === 1 ? (lista[0].p.nombre || '1 persona') : lista.length + ' personas') + '?'
-    + (rec ? '\n\n' + (rec === 1 ? 'A 1 ya le llegó' : 'A ' + rec + ' ya les llegó') + ' un mail de esta disponibilidad en las últimas ' + DS_RECIENTE_H + ' horas: ' + (rec === 1 ? 'le vuelve' : 'les vuelve') + ' a llegar.' : '')
-    + (ses.sinTabla ? '\n\nFalta correr dispo-recordatorios.sql en Supabase: sale igual, pero no queda en el historial.' : ''))) return;
+    + (rec ? '\n\n' + (rec === 1 ? 'A 1 ya le llegó' : 'A ' + rec + ' ya les llegó') + ' un mail de esta disponibilidad en las últimas ' + DS_RECIENTE_H + ' horas: ' + (rec === 1 ? 'le vuelve' : 'les vuelve') + ' a llegar.' : ''))) return;
   if (dsEnvio || ses.mandando) return;
   dsEnvio = { ses, cortar: false, padre: (document.getElementById('mDispMes') || {style: {}}).style.display === 'flex' }; ses.mandando = true; dsRecPintar();
-  const m = dsMailDe(g), hoy = hoyLocalISO();
-  let ok = 0, fail = 0, ya = 0, resp = 0, tope = null, cortado = false, sinRegistro = ses.sinTabla;
+  const m = dsMailDe(g), hoy = hoyLocalISO(), suf = uid().slice(0, 8);   // suf: la tanda de los que se mandan a sabiendas
+  let ok = 0, fail = 0, ya = 0, resp = 0, dudoso = 0, tope = null, cortado = false, sinRegistro = false, errBase = '', quienErr = '';
   try {
     // Lo último antes de mandar: quién respondió y a quién le llegó algo mientras tanto (desde otra pestaña o el automático).
     prog.textContent = 'Revisando quién respondió mientras tanto…';
@@ -27313,21 +27316,25 @@ async function dsRecMandar(retomar) {
       const f = lista[i], d = docNucleo(f.p.cuit);
       if (d ? docs.has(d) : noms.has(nomPelar(f.p.nombre).trim())) { resp++; ses.sel.delete(f.p.id); continue; }
       if (nuevos.has(f.p.id) || nuevosMail.has(f.email.toLowerCase())) { ya++; ses.sel.delete(f.p.id); continue; }
+      if (sinRegistro) break;
       prog.textContent = 'Enviando ' + (i + 1) + ' de ' + lista.length + '…';
-      let filaId = null;
-      if (!sinRegistro) {
-        const r = await dsReclamar(ses.convId, f, 'rec:' + hoy + (f.reciente ? ':' + uid().slice(0, 8) : ''));
-        if (r === null) { ya++; ses.sel.delete(f.p.id); continue; }
-        if (r === 'sin') sinRegistro = true; else if (r !== 'error') filaId = r;
-      }
-      const saludo = dnSaludo(f.p);
+      // A quien ya recibió y se tildó a propósito: los mails suyos que estaban a la vista no frenan; uno nuevo, sí.
+      const mail = f.email.toLowerCase(), vistos = f.reciente ? (ses.mailsL || []).filter(x => x.persona_id === f.p.id || String(x.email || '').trim().toLowerCase() === mail).map(x => x.id) : [];
+      const rq = await dsReclamar(ses.convId, f, 'rec:' + hoy + (f.reciente ? ':' + suf : ''), f.reciente, vistos);
+      if (rq.sin) { sinRegistro = true; break; }
+      if (rq.error) { errBase = rq.error; quienErr = f.p.nombre || 'una persona'; break; }
+      if (!rq.id) { ya++; ses.sel.delete(f.p.id); continue; }
+      const filaId = rq.id, saludo = dnSaludo(f.p);
       try {
         const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ from: m.from, to: [f.email], subject: m.asunto, text: m.texto.split('{{saludo}}').join(saludo), html: dsHtmlDe(m, saludo) }) });
         const data = await res.json().catch(() => null);
-        if (res.ok) { ok++; ses.sel.delete(f.p.id); if (filaId) await dsAnotar(filaId, { estado: 'sent', resend_id: (data && data.id) || null }); }
-        else if (data && data.cuota) { tope = data; if (filaId) await dsAnotar(filaId, { estado: 'fallo', detalle: ('tope: ' + (data.error || '')).slice(0, 200) }); break; }
-        else { fail++; if (filaId) await dsAnotar(filaId, { estado: 'fallo', detalle: String((data && data.error) || 'El servidor no aceptó el envío.').slice(0, 200) }); }
-      } catch (_) { fail++; if (filaId) await dsAnotar(filaId, { estado: 'fallo', detalle: 'Se cortó la conexión' }); }
+        if (res.ok) { ok++; ses.sel.delete(f.p.id); await dsAnotar(filaId, { estado: 'sent', resend_id: (data && data.id) || null }); }
+        else if (data && data.cuota) { tope = data; await dsAnotar(filaId, { estado: 'fallo', detalle: ('tope: ' + (data.error || '')).slice(0, 200) }); break; }
+        else { fail++; await dsAnotar(filaId, { estado: 'fallo', detalle: String((data && data.error) || 'El servidor no aceptó el envío.').slice(0, 200) }); }
+      } catch (_) {
+        // Se cortó en el medio: puede haber salido. Queda «enviando» (no se repite solo) y sin tildar.
+        dudoso++; ses.sel.delete(f.p.id); await dsAnotar(filaId, { detalle: 'Se cortó la conexión: puede haber salido' });
+      }
       if (dsEnvio.cortar && i < lista.length - 1) prog.textContent = 'Cortando: termina el mail que está saliendo y no sale ninguno más.';
       if (i < lista.length - 1 && !dsEnvio.cortar) await new Promise(z => setTimeout(z, 600));
     }
@@ -27335,16 +27342,22 @@ async function dsRecMandar(retomar) {
   // La lista otra vez, con lo de ahora: los que recibieron quedan sin tildar; los que no salieron, tildados.
   const est2 = await dsCargar(ses.convId), r = dsRecFilas(Object.assign(dmSelVacia(), ses.selCopia), ses.area, est2);
   const quedan = new Set([...ses.sel].filter(id => r.filas.some(f => f.ok && f.p.id === id)));
-  Object.assign(ses, { filas: r.filas, fuera: r.fuera, calc: r.calc, sel: quedan, mails: new Set(est2.mails.map(x => x.id)) });
+  Object.assign(ses, { filas: r.filas, fuera: r.fuera, calc: r.calc, sel: quedan, mails: new Set(est2.mails.map(x => x.id)), mailsL: est2.mails.map(x => ({ id: x.id, persona_id: x.persona_id, email: x.email })), sinTabla: ses.sinTabla || est2.sinTabla || sinRegistro });
   const aca = dsRec === ses; if (aca) { dsRecPintar(); dsRecVp(); }
   const resumen = (ok ? (ok === 1 ? 'Recordatorio enviado a 1 persona' : 'Recordatorio enviado a ' + ok + ' personas') : 'No salió ningún recordatorio')
     + (resp ? ' · ' + resp + (resp === 1 ? ' respondió' : ' respondieron') + ' mientras tanto' : '') + (ya ? ' · a ' + ya + (ya === 1 ? ' ya le había llegado' : ' ya les había llegado') : '')
-    + (fail ? ' · ' + fail + ' no salieron' : '') + (sinRegistro && ok ? ' · sin historial (falta dispo-recordatorios.sql)' : '');
+    + (fail ? ' · ' + fail + ' no salieron' : '') + (dudoso ? ' · ' + (dudoso === 1 ? 'de 1 no se sabe si salió' : 'de ' + dudoso + ' no se sabe si salieron') : '');
+  const duda = dudoso ? ' ' + (dudoso === 1 ? 'De 1 no se sabe si salió' : 'De ' + dudoso + ' no se sabe si salieron') + ' (se cortó la conexión): quedó sin tildar, para no repetirlo; se puede ver en Mails enviados.' : '';
+  if (sinRegistro) { toast(DS_SIN_SQL); if (aca) prog.textContent = DS_SIN_SQL; return; }
+  if (errBase) {
+    const t = 'No se pudo anotar el envío en la base (' + errBase + '): sin anotarlo no sale. No salió a ' + quienErr + (quedan.size > 1 ? ' ni a las que seguían' : '') + '; quedaron tildadas para volver a probar.';
+    toast(resumen + ' · se frenó: la base no contestó'); if (aca) prog.textContent = t + duda; return;
+  }
   if (tope) { if (aca) prog.innerHTML = topeMailHTML(tope, ok, quedan.size, 'dsRecMandar(true)'); return; }
-  if (cortado) { toast(resumen + ' · se cortó el envío'); if (aca) prog.textContent = 'Se cortó el envío: ' + (ok === 1 ? 'salió 1 recordatorio' : 'salieron ' + ok) + (quedan.size ? '; ' + (quedan.size === 1 ? 'queda 1 tildada' : 'quedan ' + quedan.size + ' tildadas') + ' sin mandar.' : '.'); return; }
+  if (cortado) { toast(resumen + ' · se cortó el envío'); if (aca) prog.textContent = 'Se cortó el envío: ' + (ok === 1 ? 'salió 1 recordatorio' : 'salieron ' + ok) + (quedan.size ? '; ' + (quedan.size === 1 ? 'queda 1 tildada' : 'quedan ' + quedan.size + ' tildadas') + ' sin mandar.' : '.') + duda; return; }
   toast(resumen);
-  if (!fail) { if (aca) closeM('mDsRec'); return; }
-  if (aca) prog.textContent = fail === 1 ? 'Uno no salió: quedó tildado para volver a probar.' : fail + ' no salieron: quedaron tildados para volver a probar.';
+  if (!fail && !dudoso) { if (aca) closeM('mDsRec'); return; }
+  if (aca) prog.textContent = (fail ? (fail === 1 ? 'Uno no salió: quedó tildado para volver a probar.' : fail + ' no salieron: quedaron tildados para volver a probar.') : '') + duda;
 }
 // ── El envío del link también queda (el de «Mandar» y el de toda la nómina): para el historial y para no repetir ──
 async function dsAnotarEnvios(convId, filas) {
@@ -27401,7 +27414,8 @@ function dsHistPintar() {
   const l = filas.filter(f => (!q || nomPelar(f.p.nombre).includes(q)) && (!fl || (fl === 'falta' ? f.sit === 'falta' : fl === 'resp' ? f.sit === 'resp' : fl === 'hist' ? f.sit === 'hist' || f.sit === 'fuera' : fl === 'malo' ? f.mails.some(malo) : fl === 'sin' ? !f.mails.length : true))).sort((a, b) => dsPorNombre(a.p, b.p));
   const sit = f => f.sit === 'resp' ? 'Respondió' + dsRespCuando(f.r) : f.sit === 'falta' ? 'Sin responder' : f.sit === 'hist' ? 'Respuesta histórica' : 'Ya no está habilitada';
   const chip = m => {
-    const k = m.estado === 'enviando' ? 'sal' : gmClave(m.estado), t = m.estado === 'enviando' ? 'Saliendo' : (GM_EST[k] || 'Enviado');
+    // «enviando» de hace más de 10 minutos: se cortó en el medio y no se sabe si salió (no se vuelve a mandar solo).
+    const k = m.estado === 'enviando' ? 'sal' : gmClave(m.estado), t = m.estado === 'enviando' ? (Date.now() - Date.parse(m.fecha) > 10 * 60000 ? 'No se sabe si salió' : 'Saliendo') : (GM_EST[k] || 'Enviado');
     return '<span class="ds-m ' + k + '" title="' + e([m.email, m.enviado_por ? 'Lo mandó ' + m.enviado_por : '', m.detalle || ''].filter(Boolean).join(' · ')) + '">' + e((DS_TIPO[m.tipo] || 'Mail') + ' ' + dsFechaHora(m.fecha) + ' · ' + t) + '</span>';
   };
   box.innerHTML = (l.length ? l.slice(0, 400).map(f => '<div class="ds-h"><div class="ds-hn"><b>' + e(f.p.nombre || 'Sin nombre') + '</b><span>' + e([posicionesDe(f.p).join(', '), sit(f)].filter(Boolean).join(' · ')) + '</span></div><div class="ds-hm">'
@@ -27532,29 +27546,54 @@ async function dsAutoGuardar() {
     if (!(await dmSelFlush())) return;   // sólo lo pendiente: la selección no se reescribe
     const auto = { activo, modo: a.modo === 'fechas' ? 'fechas' : 'cada', cada: Number(a.cada) || 2, hora: Number(a.hora) || 10, desde: a.desde || '', hasta: a.hasta || '', fechas: (a.fechas || []).slice().sort(), creado: new Date().toISOString(), por: currentUserName || '' };
     const d = { clave: dmSelClave, area, ids, n: ids.length, actualizado: new Date().toISOString(), auto, mail: dsPlantilla(g) };
-    dispoSeguimiento = await guardarConfigObj('dispo_seguimiento', o => { o[s.convId] = Object.assign({}, o[s.convId] || {}, d); return o; });
+    dispoSeguimiento = await guardarConfigObj('dispo_seguimiento', o => { o[s.convId] = Object.assign({}, o[s.convId] || {}, d); return dsPodar(o); });
     toast(activo ? '✓ Recordatorios automáticos prendidos' : 'Recordatorios automáticos apagados');
     closeM('mDsAuto'); dsPintar(); try { renderCvList(); } catch (_) {}
   } catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || 'error')); }
   finally { if (btn) btn.disabled = false; }
 }
 // La lista de habilitadas que usan el servidor y la consulta se pone al día sola cuando cambia la nómina, un grupo o lo
-// elegido (como las privadas: sólo con la nómina entera a la vista, y nunca la deja vacía sola).
+// elegido (como las privadas: sólo con la nómina entera a la vista). Si queda sin nadie (se vació la selección o se borró
+// su grupo), la lista queda vacía y los automáticos se apagan, con el aviso en la ventana: el servidor no sigue con la vieja.
 function dsSincronizarLuego(ms) {
   clearTimeout(dsSyncTimer); if (!Object.keys(dispoSeguimiento).length) return;
   dsSyncTimer = setTimeout(() => { dsSincronizar().catch(() => {}); }, ms || 2500);
 }
 async function dsSincronizar() {
-  const cambios = {};
+  const cambios = {}, apagadas = [];
   Object.keys(dispoSeguimiento).forEach(id => {
-    const d = dispoSeguimiento[id], sel = d && d.clave && dispoDestinos[d.clave], c = convs.find(x => x.id === id);
-    if (!sel || !c || c.archivada || !dpPuedeCalcular(d.area || '')) return;
-    const ids = dmGenteSel(Object.assign(dmSelVacia(), sel), d.area || '', false).map(p => p.id).sort();
-    if (!ids.length || ids.join() === (d.ids || []).join()) return;
-    cambios[id] = { ids, n: ids.length, actualizado: new Date().toISOString() };
+    const d = dispoSeguimiento[id], c = convs.find(x => x.id === id);
+    if (!d || !d.clave || !c || c.archivada || !dpPuedeCalcular(d.area || '')) return;
+    const sel = dispoDestinos[d.clave];
+    const ids = sel ? dmGenteSel(Object.assign(dmSelVacia(), sel), d.area || '', false).map(p => p.id).sort() : [];
+    const apagar = !ids.length && !!(d.auto && d.auto.activo);
+    if (!apagar && ids.join() === (d.ids || []).join()) return;
+    cambios[id] = { ids, n: ids.length, actualizado: new Date().toISOString(), apagar };
+    if (apagar) apagadas.push(c.nombre || 'una disponibilidad');
   });
   if (!Object.keys(cambios).length) return;
-  dispoSeguimiento = await guardarConfigObj('dispo_seguimiento', o => { Object.keys(cambios).forEach(id => { if (o[id]) Object.assign(o[id], cambios[id]); }); return o; });
+  dispoSeguimiento = await guardarConfigObj('dispo_seguimiento', o => {
+    Object.keys(cambios).forEach(id => {
+      if (!o[id]) return;
+      const { apagar, ...x } = cambios[id]; Object.assign(o[id], x);
+      if (apagar && o[id].auto) o[id].auto = Object.assign({}, o[id].auto, { activo: false, apagado: 'sin_habilitadas', apagado_el: new Date().toISOString() });
+    });
+    return dsPodar(o);
+  });
+  if (apagadas.length) toast('Se apagaron los recordatorios automáticos de ' + (apagadas.length === 1 ? '«' + apagadas[0] + '»' : apagadas.length + ' disponibilidades') + ': quedó sin nadie a quién mandarle');
+  dsPintar(); try { renderCvList(); } catch (_) {}
+}
+// Que config.dispo_seguimiento no crezca sin límite: se sacan las disponibilidades archivadas (y, con la vista de las dos
+// áreas y todo cargado, las que ya no están) y, de las que tienen los automáticos apagados, el mail guardado (sólo lo usa
+// el servidor para mandarlos; al volver a programarlos se guarda de nuevo).
+function dsPodar(o) {
+  const todo = currentUserRole === 'admin' && dpListo && !cargaIncompleta.length && convs.length > 0;
+  Object.keys(o).forEach(id => {
+    const c = convs.find(x => x.id === id);
+    if ((c && c.archivada) || (!c && todo)) { delete o[id]; return; }
+    if (o[id] && !(o[id].auto && o[id].auto.activo)) delete o[id].mail;
+  });
+  return o;
 }
 // ── El acceso de Operaciones: un link para mirar, sin usuario (lo firma el servidor; se cambia o se quita desde acá) ──
 // Operaciones no tiene cuentas en el panel y darle un rol de sólo lectura pediría reglas nuevas en cada tabla: el link es
@@ -27593,7 +27632,7 @@ async function dsAsegurarLista(convId) {
   const ids = dmGenteSel(sel, area, false).map(p => p.id).sort(), d = dispoSeguimiento[convId];
   if (d && d.clave === dmSelClave && (d.ids || []).join() === ids.join()) return;
   if (!(await dmSelFlush())) return;   // sólo lo pendiente: la selección no se reescribe
-  dispoSeguimiento = await guardarConfigObj('dispo_seguimiento', o => { o[convId] = Object.assign({}, o[convId] || {}, { clave: dmSelClave, area, ids, n: ids.length, actualizado: new Date().toISOString() }); return o; });
+  dispoSeguimiento = await guardarConfigObj('dispo_seguimiento', o => { o[convId] = Object.assign({}, o[convId] || {}, { clave: dmSelClave, area, ids, n: ids.length, actualizado: new Date().toISOString() }); return dsPodar(o); });
 }
 async function dsOpsCrear(otro) {
   const s = dsOps; if (!s || s.trabajando) return;

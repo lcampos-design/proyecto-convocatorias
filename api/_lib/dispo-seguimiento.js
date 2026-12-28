@@ -13,14 +13,17 @@
 // pasadaDispo: la llama api/recordatorios.js en la vuelta de los back-ups (el script de Google, cada 5 minutos; no hubo que
 // tocar el script). En cada disponibilidad con los automáticos prendidos, si es la hora de uno (y hasta 3 horas después),
 // manda el recordatorio a los habilitados que en ese momento todavía no respondieron, sin los OUT, sin mail, ni quien
-// recibió un mail de esa disponibilidad en las últimas 20 horas. Cada uno queda en dispo_mails (dispo-recordatorios.sql); la
-// base no deja anotar dos veces a la misma persona en el mismo horario, así que dos pasadas a la vez no mandan dos veces.
-// Sin la tabla no manda nada. Sólo de 9 a 21, el link abierto y la disponibilidad sin archivar.
+// recibió un mail de esa disponibilidad en las últimas 20 horas (en una privada, tampoco a quien no tiene CUIL en la ficha).
+// Cada uno se reclama en la base justo antes de mandarle (dispo_reclamar, dispo-recordatorios.sql), de a uno por
+// disponibilidad y con el mismo reclamo que el de a mano del panel: dos pasadas a la vez, o el panel y el servidor a la vez,
+// no le mandan dos. A Resend va con Idempotency-Key ('dispo-' + la fila). Sin el SQL no manda nada. Sólo de 9 a 21, el link
+// abierto y la disponibilidad sin archivar. Todo lo que lee de la base, de a mil (Supabase no da más por pedido).
 //
 // La consulta de Operaciones: un link por disponibilidad (/consulta?t=…), firmado con PRESENTES_CLAVE como los informes,
 // que se regenera desde el panel (el anterior deja de andar) o se quita. Muestra el nombre, la posición y los días y turnos
 // de cada uno, armados acá con lo mínimo: sin CUIL, mail, teléfono ni CBU, y sin nada que cambie la base.
 import crypto from 'crypto';
+import { esFijo } from './areas.js';
 
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const SITIO = 'https://convocatorias.show-bs.com';
@@ -79,66 +82,101 @@ export function proximoSlot(auto, ahora, ultimoDia) { return slotsAuto(auto, ult
 
 // ── A quién le toca ──
 // ids: los habilitados (en orden) · personas: sus fichas · respuestas: las de la disponibilidad · mails: los de dispo_mails
-// de las últimas horas (y los de este horario).
-export function aQuienes({ ids, personas, respuestas, mails, ahora, tanda }) {
+// de las últimas horas (y los de este horario) · privada: si la disponibilidad es privada (sin CUIL no la puede completar).
+// Es una primera cuenta: lo que decide es dispo_reclamar en la base, justo antes de cada mail.
+export function aQuienes({ ids, personas, respuestas, mails, ahora, tanda, privada }) {
   const porId = new Map((personas || []).map(p => [p.id, p]));
   const docs = new Set(), nombres = new Set();
   (respuestas || []).forEach(r => { const d = docNucleo(r.cuit); if (d) docs.add(d); const n = pelar(r.nombre); if (n) nombres.add(n); });
   // Lo reciente, por la ficha y por el mail (dos fichas con el mismo mail: si a ese mail le llegó algo, no se repite).
-  const limite = ahora - RECIENTE_H * 36e5, recientes = new Set(), recMail = new Set();
+  const limite = ahora - RECIENTE_H * 36e5, recientes = new Set(), recMail = new Set(), fallidos = new Set();
   const anotar = m => { recientes.add(m.persona_id); const e = String(m.email || '').trim().toLowerCase(); if (e) recMail.add(e); };
   (mails || []).forEach(m => {
     if (!m || !m.persona_id) return;
     const t = Date.parse(m.fecha || ''), fallo = String(m.estado || '') === 'fallo';
-    // De este horario: el que no salió o quedó a medias hace más de 10 minutos se vuelve a intentar (si se puede reclamar).
-    if (m.tanda === tanda) { if (!fallo && !(m.estado === 'enviando' && t < ahora - 10 * 60000)) anotar(m); return; }
+    // De este horario: sólo se vuelve a intentar el que frenó el tope de Resend (o la pasada sin tiempo). El que falló por
+    // otra cosa espera al horario siguiente (no ocupa el lote en cada pasada) y el que quedó «enviando» pudo haber salido.
+    if (m.tanda === tanda) { if (!fallo) anotar(m); else if (!/^tope/.test(String(m.detalle || ''))) fallidos.add(m.persona_id); return; }
     if (!fallo && !isNaN(t) && t >= limite) anotar(m);
   });
-  const van = [], motivos = { respondio: 0, out: 0, sin_mail: 0, reciente: 0, repetido: 0, no_esta: 0 }, vistosMail = new Set(), vistosDoc = new Set();
+  const van = [], motivos = { respondio: 0, out: 0, sin_mail: 0, sin_cuil: 0, reciente: 0, repetido: 0, fallo: 0, no_esta: 0 }, vistosMail = new Set(), vistosDoc = new Set();
   (ids || []).forEach(id => {
     const p = porId.get(id); if (!p) { motivos.no_esta++; return; }
     if (p.out_flag) { motivos.out++; return; }
     const d = docNucleo(p.cuit);
     if (d ? docs.has(d) : nombres.has(pelar(p.nombre))) { motivos.respondio++; return; }
+    if (privada && !d) { motivos.sin_cuil++; return; }   // privada: sin CUIL en la ficha no la puede completar
     const m = String(p.email || '').trim().toLowerCase();
     if (!MAIL_OK.test(m)) { motivos.sin_mail++; return; }
     if (vistosMail.has(m) || (d && vistosDoc.has(d))) { motivos.repetido++; return; }
     vistosMail.add(m); if (d) vistosDoc.add(d);
+    if (fallidos.has(id)) { motivos.fallo++; return; }
     if (recientes.has(id) || recMail.has(m)) { motivos.reciente++; return; }
     van.push(p);
   });
   return { van, motivos };
 }
 
-// ── Supabase y Resend ──
+// ── Supabase y Resend (con tiempo máximo: una llamada colgada no se come la función) ──
+const SB_MS = 10000, RESEND_MS = 15000;
 function sbFetch(servicio, ruta, op = {}) {
   return fetch(`${SB_URL}/rest/v1/${ruta}`, {
     method: op.method || 'GET',
     headers: Object.assign({ 'apikey': servicio, 'Authorization': `Bearer ${servicio}`, 'Content-Type': 'application/json' }, op.headers || {}),
-    body: op.body === undefined ? undefined : JSON.stringify(op.body)
+    body: op.body === undefined ? undefined : JSON.stringify(op.body),
+    signal: AbortSignal.timeout(op.ms || SB_MS)
   });
 }
-async function sbJson(servicio, ruta, op) { const r = await sbFetch(servicio, ruta, op); const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (_) {} return { ok: r.ok, status: r.status, data: j }; }
+async function sbJson(servicio, ruta, op) {
+  try { const r = await sbFetch(servicio, ruta, op); const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (_) {} return { ok: r.ok, status: r.status, data: j }; }
+  catch (e) { return { ok: false, status: 0, data: null, error: String((e && e.message) || e) }; }
+}
+const sbAnotar = (servicio, id, cambios) => sbFetch(servicio, `dispo_mails?id=eq.${id}`, { method: 'PATCH', body: cambios }).then(r => r.ok, () => false);
+// Todo lo de una consulta, de a mil (Supabase devuelve como mucho mil por pedido). La ruta lleva su orden (por una columna
+// que no cambia, así no se saltea nada); con clave, sin repetidos.
+async function todas(servicio, ruta, clave) {
+  const out = [], vistos = new Set();
+  for (let desde = 0; desde < 100000; desde += 1000) {
+    const r = await sbJson(servicio, `${ruta}&limit=1000&offset=${desde}`);
+    if (!r.ok || !Array.isArray(r.data)) return null;
+    r.data.forEach(x => { const k = clave ? x[clave] : null; if (k != null) { if (vistos.has(k)) return; vistos.add(k); } out.push(x); });
+    if (r.data.length < 1000) break;
+  }
+  return out;
+}
 const espera = ms => new Promise(r => setTimeout(r, ms));
-async function mandar(resend, mail) {
+// clave: el Idempotency-Key ('dispo-' + la fila): si el mismo pedido llega dos veces a Resend, sale una.
+async function mandar(resend, mail, clave) {
   for (let intento = 0; ; intento++) {
-    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { 'Authorization': `Bearer ${resend}`, 'Content-Type': 'application/json' }, body: JSON.stringify(mail) });
-    const cuerpo = await r.json().catch(() => null);
+    let r, cuerpo;
+    try {
+      r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: Object.assign({ 'Authorization': `Bearer ${resend}`, 'Content-Type': 'application/json' }, clave ? { 'Idempotency-Key': clave } : {}), body: JSON.stringify(mail), signal: AbortSignal.timeout(RESEND_MS) });
+      cuerpo = await r.json().catch(() => null);
+    } catch (e) { return { ok: false, incierto: true, error: 'Resend no contestó a tiempo: puede haber salido' }; }
     if (r.ok) return { ok: true, id: (cuerpo && cuerpo.id) || null };
     if (intento === 0 && r.status === 429) { await espera(1500); continue; }
     return { ok: false, tope: r.status === 429, error: (cuerpo && (cuerpo.message || cuerpo.error)) || ('Resend contestó ' + r.status) };
   }
 }
+// El reclamo en la base (dispo_reclamar, dispo-recordatorios.sql): el mismo que usa el panel para el de a mano.
+async function reclamar(servicio, { conv, p, tanda }) {
+  const r = await sbJson(servicio, 'rpc/dispo_reclamar', { method: 'POST', body: { p_conv: conv, p_persona: p.id, p_email: String(p.email || '').trim(), p_tipo: 'automatico', p_tanda: tanda, p_por: 'Automático' } });
+  if (!r.ok) return { ok: false, falta: r.status === 404 || /PGRST202|could not find the function/i.test(JSON.stringify(r.data || '')) };
+  const d = Array.isArray(r.data) ? r.data[0] : r.data;
+  return { ok: true, id: (d && d.id) || null, motivo: (d && d.motivo) || 'ya' };
+}
 const enTandas = (l, n) => { const out = []; for (let i = 0; i < l.length; i += n) out.push(l.slice(i, i + n)); return out; };
 async function personasDe(servicio, ids, campos) {
   const out = [];
   for (const t of enTandas([...new Set(ids)].filter(x => /^[0-9a-f-]{36}$/i.test(x)), 120)) {
-    const r = await sbJson(servicio, `personas?select=${campos}&id=in.(${t.join(',')})`);
+    const r = await sbJson(servicio, `personas?select=${campos}&id=in.(${t.join(',')})&order=id`);
     if (!r.ok) return null;
     (r.data || []).forEach(p => out.push(p));
   }
   return out;
 }
+// Las respuestas de una disponibilidad (una por CUIL: conv_id y cuit no se repiten), todas.
+const respuestasDe = (servicio, conv, campos) => todas(servicio, `disponibilidad?select=${campos}&conv_id=eq.${conv}&order=cuit.asc,nombre.asc`);
 async function leerConfig(servicio, claves) {
   const r = await sbJson(servicio, `config?select=key,value&key=in.(${claves.join(',')})`);
   if (!r.ok) return null;
@@ -154,20 +192,21 @@ function mailValido(m) {
 
 export async function pasadaDispo({ servicio, resend, simular, ahora, hasta }) {
   const ya = ahora instanceof Date ? ahora : new Date(), t = ya.getTime(), limite = hasta || (Date.now() + 40000);
-  const cfg = await leerConfig(servicio, ['dispo_seguimiento', 'archivadas']);
+  if (Date.now() > limite - 5000) return { ok: true, sin_tiempo: true, enviados: 0 };
+  const cfg = await leerConfig(servicio, ['dispo_seguimiento', 'archivadas', 'dispo_privadas']);
   if (!cfg) return { ok: false, error: 'No se pudo leer la configuración' };
-  const seg = objeto(cfg.dispo_seguimiento), archivadas = new Set(Array.isArray(cfg.archivadas) ? cfg.archivadas.map(String) : []);
+  const seg = objeto(cfg.dispo_seguimiento), archivadas = new Set(Array.isArray(cfg.archivadas) ? cfg.archivadas.map(String) : []), privadas = objeto(cfg.dispo_privadas);
   const prendidas = Object.keys(seg).filter(id => /^[0-9a-f-]{36}$/i.test(id) && seg[id] && seg[id].auto && seg[id].auto.activo);
   if (!prendidas.length) return { ok: true, dispos: 0, enviados: 0 };
   const hora = horaAR(ya);
   if (!simular && (hora < 9 || hora >= 21)) return { ok: true, fuera_de_hora: true, dispos: prendidas.length, enviados: 0 };
   const rt = await sbJson(servicio, 'dispo_mails?select=id&limit=1');
-  if (!rt.ok) return { ok: false, error: 'Falta correr dispo-recordatorios.sql: sin el registro no sale ningún recordatorio automático' };
+  if (!rt.ok) return { ok: false, error: rt.status === 404 || /PGRST205/.test(JSON.stringify(rt.data || '')) ? 'Falta correr dispo-recordatorios.sql: sin el registro no sale ningún recordatorio automático' : 'No se pudo leer el registro de mails' };
   const rc = await sbJson(servicio, `convocatorias?select=id,nombre,fecha,disp_abierta&id=in.(${prendidas.join(',')})`);
   if (!rc.ok) return { ok: false, error: 'No se pudieron leer las disponibilidades' };
   const convDe = new Map((rc.data || []).map(c => [c.id, c]));
   const total = { ok: true, dispos: 0, enviados: 0, problemas: 0, detalle: [] };
-  let quedan = TOPE, cortar = false;
+  let quedan = TOPE, fallos = 0, cortar = false;
   for (const id of prendidas) {
     const s = seg[id], conv = convDe.get(id), f = fechasDe(conv), ultimo = f[f.length - 1] || '';
     if (!conv || archivadas.has(id) || !conv.disp_abierta) continue;
@@ -180,41 +219,36 @@ export async function pasadaDispo({ servicio, resend, simular, ahora, hasta }) {
     const tanda = 'auto:' + slot, ids = (Array.isArray(s.ids) ? s.ids : []).map(String);
     const desdeIso = new Date(t - RECIENTE_H * 36e5).toISOString();
     const [rr, rm, per] = await Promise.all([
-      sbJson(servicio, `disponibilidad?select=cuit,nombre&conv_id=eq.${id}&limit=20000`),
-      sbJson(servicio, `dispo_mails?select=persona_id,email,fecha,estado,tanda&conv_id=eq.${id}&or=(fecha.gte.${encodeURIComponent('"' + desdeIso + '"')},tanda.eq.${encodeURIComponent('"' + tanda + '"')})&limit=20000`),
+      respuestasDe(servicio, id, 'cuit,nombre'),
+      todas(servicio, `dispo_mails?select=id,persona_id,email,fecha,estado,detalle,tanda&conv_id=eq.${id}&or=(fecha.gte.${encodeURIComponent('"' + desdeIso + '"')},tanda.eq.${encodeURIComponent('"' + tanda + '"')})&order=id.asc`, 'id'),
       personasDe(servicio, ids, 'id,nombre,cuit,email,out_flag')
     ]);
-    if (!rr.ok || !rm.ok || !per) { fila.error = 'No se pudo leer quién falta'; total.problemas++; continue; }
-    const plan = aQuienes({ ids, personas: per, respuestas: rr.data, mails: rm.data, ahora: t, tanda });
+    if (!rr || !rm || !per) { fila.error = 'No se pudo leer quién falta'; total.problemas++; continue; }
+    const plan = aQuienes({ ids, personas: per, respuestas: rr, mails: rm, ahora: t, tanda, privada: !!privadas[id] });
     fila.van = plan.van.length; fila.motivos = plan.motivos;
     if (simular || !plan.van.length) continue;
-    // Se reclaman antes de mandar: la base deja anotar a cada uno una sola vez en este horario (y vuelve a dar los que no
-    // salieron por el tope de Resend o quedaron a medias hace más de 10 minutos).
-    const lote = plan.van.slice(0, quedan), ahoraIso = new Date().toISOString();
-    const ri = await sbJson(servicio, 'dispo_mails?on_conflict=conv_id,persona_id,tanda', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-      body: lote.map(p => ({ conv_id: id, persona_id: p.id, email: String(p.email).trim(), tipo: 'automatico', tanda, estado: 'enviando', enviado_por: 'Automático', fecha: ahoraIso })) });
-    if (!ri.ok) { fila.error = 'No se pudo anotar el envío'; total.problemas++; continue; }
-    const mios = new Map((ri.data || []).map(x => [x.persona_id, x.id]));
-    const resto = lote.filter(p => !mios.has(p.id));
-    if (resto.length) {
-      const viejo = new Date(Date.now() - 10 * 60000).toISOString();
-      const rv = await sbJson(servicio, `dispo_mails?conv_id=eq.${id}&tanda=eq.${encodeURIComponent(tanda)}&persona_id=in.(${resto.map(p => p.id).join(',')})&or=(and(estado.eq.fallo,detalle.like.tope*),and(estado.eq.enviando,fecha.lt.${encodeURIComponent('"' + viejo + '"')}))`,
-        { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { estado: 'enviando', detalle: null, fecha: ahoraIso } });
-      if (rv.ok) (rv.data || []).forEach(x => mios.set(x.persona_id, x.id));
-    }
-    for (const p of lote) {
-      const filaId = mios.get(p.id); if (!filaId) continue;
-      if (cortar || Date.now() > limite) { cortar = true; await sbFetch(servicio, `dispo_mails?id=eq.${filaId}`, { method: 'PATCH', body: { estado: 'fallo', detalle: 'tope: se cortó la pasada; sale en la próxima' } }); continue; }
+    // Cada uno se reclama en la base justo antes de mandarle (dispo_reclamar: de a uno por disponibilidad, con el de a mano
+    // del panel): si a esa persona o a su casilla le llegó algo en las últimas 20 horas, o ya está en este horario, no va.
+    fila.ya = 0;
+    for (const p of plan.van) {
+      if (cortar || quedan <= 0 || fallos >= TOPE) { cortar = true; break; }
+      if (Date.now() > limite - 5000) { cortar = true; fila.sin_tiempo = true; break; }
+      const rq = await reclamar(servicio, { conv: id, p, tanda });
+      if (!rq.ok) { fila.error = rq.falta ? 'Falta correr dispo-recordatorios.sql (dispo_reclamar): sin eso no sale ninguno' : 'No se pudo anotar el envío'; total.problemas++; break; }
+      if (!rq.id) { fila.ya++; continue; }
       const saludo = saludoDe(p.nombre);
-      const envio = await mandar(resend, Object.assign({ from: mail.from, to: [String(p.email).trim()], subject: mail.subject, text: mail.text.split('{{saludo}}').join(saludo) }, mail.html ? { html: mail.html.split('{{saludo}}').join(esc(saludo)) } : {}));
+      const envio = await mandar(resend, Object.assign({ from: mail.from, to: [String(p.email).trim()], subject: mail.subject, text: mail.text.split('{{saludo}}').join(saludo) }, mail.html ? { html: mail.html.split('{{saludo}}').join(esc(saludo)) } : {}), 'dispo-' + rq.id);
       if (envio.ok) {
-        await sbFetch(servicio, `dispo_mails?id=eq.${filaId}`, { method: 'PATCH', body: { estado: 'sent', resend_id: envio.id, fecha: new Date().toISOString() } });
+        // Si esto no se anota (la base no contesta), la fila queda «enviando» y no se repite.
+        await sbAnotar(servicio, rq.id, { estado: 'sent', resend_id: envio.id });
         fila.enviados++; total.enviados++; quedan--;
+      } else if (envio.incierto) {
+        await sbAnotar(servicio, rq.id, { detalle: envio.error });   // sigue «enviando»: no se repite sola
+        total.problemas++; fallos++;
       } else {
-        await sbFetch(servicio, `dispo_mails?id=eq.${filaId}`, { method: 'PATCH', body: { estado: 'fallo', detalle: String((envio.tope ? 'tope: ' : '') + (envio.error || '')).slice(0, 200) } });
-        if (envio.tope) cortar = true; else total.problemas++;
+        await sbAnotar(servicio, rq.id, { estado: 'fallo', detalle: String((envio.tope ? 'tope: ' : '') + (envio.error || '')).slice(0, 200) });
+        if (envio.tope) cortar = true; else { total.problemas++; fallos++; }
       }
-      if (quedan <= 0) cortar = true;
       await espera(520);
     }
   }
@@ -238,12 +272,21 @@ export function leerConsulta(secreto, t) {
 async function usuarioPanel(servicio, auth) {
   const token = String(auth || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return null;
-  const ru = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: servicio, Authorization: `Bearer ${token}` } });
-  const u = ru.ok ? await ru.json().catch(() => null) : null;
+  const ru = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: servicio, Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(SB_MS) }).catch(() => null);
+  const u = ru && ru.ok ? await ru.json().catch(() => null) : null;
   if (!u || !/^[0-9a-f-]{36}$/i.test(String(u.id || ''))) return null;
   const rp = await sbJson(servicio, `user_profiles?id=eq.${u.id}&select=rol,nombre`);
   const p = rp.ok && Array.isArray(rp.data) ? rp.data[0] : null;
-  return p && ['admin', 'admin_movistar', 'admin_externos'].includes(p.rol) ? { id: u.id, nombre: p.nombre || '' } : false;
+  return p && ['admin', 'admin_movistar', 'admin_externos'].includes(p.rol) ? { id: u.id, nombre: p.nombre || '', rol: p.rol } : false;
+}
+// Cada cuenta de un área, las mismas disponibilidades que ve en el panel (loadAll): admin_movistar, sin Externos, los
+// servicios fijos ni España; admin_externos, sin el Arena ni España; admin, todas.
+export function puedeArea(rol, area) {
+  const a = String(area || '').trim();
+  if (rol === 'admin') return true;
+  if (rol === 'admin_movistar') return a !== 'externos' && a !== 'espana' && !esFijo(a);
+  if (rol === 'admin_externos') return a !== 'movistar_arena' && a !== 'espana';
+  return false;
 }
 // /api/informe?vista=dispo-link&c=<id>: GET da el link (o null); POST {accion: 'nuevo'|'quitar'} lo crea, lo cambia o lo quita.
 export async function linkConsultaHandler(req, res) {
@@ -255,21 +298,25 @@ export async function linkConsultaHandler(req, res) {
   if (!u) return res.status(403).json({ error: 'Sin permiso' });
   const convId = String((req.query && req.query.c) || '');
   if (!/^[0-9a-f-]{36}$/i.test(convId)) return res.status(400).json({ error: 'Falta la disponibilidad' });
+  // Cada cuenta de un área, sólo las disponibilidades de su área (la de las dos, todas).
+  const rc = await sbJson(servicio, `convocatorias?select=id,area&id=eq.${convId}`), conv = rc.ok && (rc.data || [])[0];
+  if (!rc.ok) return res.status(500).json({ error: 'No se pudo leer la disponibilidad' });
+  if (!conv) return res.status(404).json({ error: 'No se encontró la disponibilidad' });
+  if (!puedeArea(u.rol, conv.area)) return res.status(403).json({ error: 'Esta disponibilidad es de la otra área' });
   const cfg = await leerConfig(servicio, ['dispo_consulta']);
   if (!cfg) return res.status(500).json({ error: 'No se pudo leer la configuración' });
-  const todas = objeto(cfg.dispo_consulta), actual = todas[convId];
+  const actual = objeto(cfg.dispo_consulta)[convId];
   if (req.method === 'GET') return res.status(200).json(actual && actual.v ? { link: linkConsulta(secreto, convId, actual.v), creado: actual.creado || null, por: actual.por || '' } : { link: null });
   let cuerpo = req.body;
   try { if (typeof cuerpo === 'string') cuerpo = JSON.parse(cuerpo || '{}'); } catch (_) { cuerpo = {}; }
   const accion = String((cuerpo && cuerpo.accion) || '');
   if (accion !== 'nuevo' && accion !== 'quitar') return res.status(400).json({ error: 'Acción desconocida' });
-  const rc = await sbJson(servicio, `convocatorias?select=id&id=eq.${convId}`);
-  if (!rc.ok || !(rc.data || [])[0]) return res.status(404).json({ error: 'No se encontró la disponibilidad' });
   // Se relee justo antes de guardar, para no pisar lo que otro cambió en otra disponibilidad.
-  const cfg2 = await leerConfig(servicio, ['dispo_consulta']); const val = objeto(cfg2 && cfg2.dispo_consulta);
+  const cfg2 = await leerConfig(servicio, ['dispo_consulta']); if (!cfg2) return res.status(500).json({ error: 'No se pudo leer la configuración' });
+  const val = objeto(cfg2.dispo_consulta);
   if (accion === 'quitar') delete val[convId];
   else val[convId] = { v: crypto.randomBytes(9).toString('base64url'), creado: new Date().toISOString(), por: u.nombre || '' };
-  const rg = await sbFetch(servicio, 'config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: [{ key: 'dispo_consulta', value: val, updated_at: new Date().toISOString() }] });
+  const rg = await sbJson(servicio, 'config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: [{ key: 'dispo_consulta', value: val, updated_at: new Date().toISOString() }] });
   if (!rg.ok) return res.status(500).json({ error: 'No se pudo guardar' });
   return res.status(200).json(accion === 'quitar' ? { link: null } : { link: linkConsulta(secreto, convId, val[convId].v), creado: val[convId].creado, por: val[convId].por });
 }
@@ -352,7 +399,7 @@ export async function paginaConsultaHandler(req, res) {
   const rc = await sbJson(servicio, `convocatorias?select=id,nombre,fecha,turnos,disp_abierta&id=eq.${tok.convId}`), conv = rc.ok && (rc.data || [])[0];
   if (!conv) return res.status(404).send(paginaAviso('No encontramos la disponibilidad', 'Puede que ya no esté en el sistema. Consultalo con RR. HH.'));
   const ids = ((objeto(cfg.dispo_seguimiento)[tok.convId] || {}).ids || []).map(String);
-  const [rr, per] = await Promise.all([sbJson(servicio, `disponibilidad?select=cuit,nombre,fechas&conv_id=eq.${conv.id}&limit=20000`), ids.length ? personasDe(servicio, ids, 'id,nombre,cuit,posiciones,out_flag') : Promise.resolve([])]);
-  if (!rr.ok || !per) return res.status(500).send(paginaAviso('No disponible', 'No se pudieron leer las respuestas. Probá de nuevo en un rato.'));
-  return res.status(200).send(paginaConsulta(armarConsulta({ conv, ids, personas: per, respuestas: rr.data || [] }), conv, new Date()));
+  const [rr, per] = await Promise.all([respuestasDe(servicio, conv.id, 'cuit,nombre,fechas'), ids.length ? personasDe(servicio, ids, 'id,nombre,cuit,posiciones,out_flag') : Promise.resolve([])]);
+  if (!rr || !per) return res.status(500).send(paginaAviso('No disponible', 'No se pudieron leer las respuestas. Probá de nuevo en un rato.'));
+  return res.status(200).send(paginaConsulta(armarConsulta({ conv, ids, personas: per, respuestas: rr }), conv, new Date()));
 }
