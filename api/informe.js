@@ -12,6 +12,7 @@
 import crypto from 'crypto';
 import { sinRepetidas } from './_lib/incidencias-repetidas.js';
 import { htmlInforme, pdfDeHtml, notasDelShow, fotosDeIncidencias, staffDelShow } from './_lib/informe-pdf.js';
+import { linkConsultaHandler, paginaConsultaHandler } from './_lib/dispo-seguimiento.js';
 
 export const config = { maxDuration: 60 };
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
@@ -171,6 +172,11 @@ export function conContratos(html, contratos, presentes) {
 export default async function handler(req, res) {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Cache-Control', 'private, no-store');
+  // La consulta de una disponibilidad para Operaciones (28-dic, api/_lib/dispo-seguimiento.js): el link, que pide el panel
+  // logueado (lo crea, lo cambia o lo quita), y la página /consulta?t=…, sólo para mirar.
+  const vistaDispo = String((req.query && req.query.vista) || '');
+  if (vistaDispo === 'dispo-link') return linkConsultaHandler(req, res);
+  if (vistaDispo === 'dispo') return paginaConsultaHandler(req, res);
   if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).send('Método no permitido'); }
   const secreto = process.env.PRESENTES_CLAVE || '', servicio = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   const t = String((req.query && req.query.t) || ''), quierePdf = String((req.query && req.query.pdf) || '') === '1';

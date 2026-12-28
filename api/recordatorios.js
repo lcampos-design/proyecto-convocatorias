@@ -21,6 +21,7 @@ import { armarMail as armarMailSBS } from './_lib/mail-sbs.js';
 import { esExterno } from './_lib/areas.js';
 import { pasadaBackups } from './_lib/backups.js';
 import { pasadaDatos } from './_lib/datos-al-confirmar.js';
+import { pasadaDispo } from './_lib/dispo-seguimiento.js';
 
 export const config = { maxDuration: 60 };
 
@@ -120,12 +121,19 @@ export default async function handler(req, res) {
   // El script la llama cada 5 minutos. { accion: 'backups', simular: true } dice qué haría, sin tocar ni mandar nada.
   if (cuerpo.accion === 'backups') {
     // En la misma vuelta, el segundo mail de los que confirmaron (punto de encuentro y grupo): api/_lib/datos-al-confirmar.js.
+    // Y los recordatorios automáticos de las disponibilidades (28-dic, api/_lib/dispo-seguimiento.js), aunque los back-ups
+    // fallen, con lo que queda de tiempo de la función.
+    const t0 = Date.now();
+    let r = null, fallo = null, dispo;
     try {
-      const r = await pasadaBackups({ servicio, resend, simular: cuerpo.simular === true });
+      r = await pasadaBackups({ servicio, resend, simular: cuerpo.simular === true });
       try { r.datos = await pasadaDatos({ servicio, resend, simular: cuerpo.simular === true }); } catch (e) { r.datos = { ok: false, error: String((e && e.message) || e).slice(0, 200) }; }
-      return res.status(200).json(r);
     }
-    catch (err) { return res.status(500).json({ ok: false, error: 'Falló la pasada de back-ups', detalle: String((err && err.message) || err).slice(0, 200) }); }
+    catch (err) { fallo = err; }
+    try { dispo = await pasadaDispo({ servicio, resend, simular: cuerpo.simular === true, hasta: t0 + 45000 }); } catch (e) { dispo = { ok: false, error: String((e && e.message) || e).slice(0, 200) }; }
+    if (fallo) return res.status(500).json({ ok: false, error: 'Falló la pasada de back-ups', detalle: String((fallo && fallo.message) || fallo).slice(0, 200), dispo });
+    r.dispo = dispo;
+    return res.status(200).json(r);
   }
 
   // Uno de ejemplo, para ver cómo llega (datos inventados; el link no abre ningún contrato).
