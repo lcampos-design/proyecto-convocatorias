@@ -12,7 +12,7 @@
 // La llaman: la página de confirmación, apenas la persona toca Confirmo (api/contrato-al-confirmar.js, accion «datos»,
 // sólo para ese evento), y el script de Google cada 5 minutos, junto con los back-ups (api/recordatorios.js).
 import { armarMail as armarMailSBS } from './mail-sbs.js';
-import { esExterno } from './areas.js';
+import { esExterno, esFijo } from './areas.js';
 
 const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const SITIO = 'https://convocatorias.show-bs.com';
@@ -47,7 +47,16 @@ export function datosDe(conv, puesto, plantilla) {
   const dm = (puesto && puesto.datos_mail && typeof puesto.datos_mail === 'object') ? puesto.datos_mail : {}, pl = (plantilla && typeof plantilla === 'object') ? plantilla : {};
   const t = v => String(v || '').trim();
   const wa = [dm.whatsapp, conv && conv.link_whatsapp].map(t).find(linkValido) || '';
-  return { encuentro: t(dm.encuentro) || t(pl.encuentro), whatsapp: wa, vestimenta: t(dm.vestimenta) || t(pl.vestimenta) || VESTIMENTA_DEF, venue: t(dm.venue) || t(conv && conv.venue) };
+  // 27-dic (Mercedes): en un servicio fijo la vestimenta puede no ir (la plantilla del servicio la guarda vacía: sin_vestimenta).
+  const vest = t(dm.vestimenta) || t(pl.vestimenta) || (pl.sin_vestimenta === true ? '' : VESTIMENTA_DEF);
+  return { encuentro: t(dm.encuentro) || t(pl.encuentro), whatsapp: wa, vestimenta: vest, venue: t(dm.venue) || t(conv && conv.venue) };
+}
+// La plantilla del mail de un evento (27-dic): en un servicio fijo, la del servicio (mail_plantillas['fijo:' + área], la
+// misma para todos sus meses) con lo que el mes tenga guardado aparte encima; en los demás, la del evento. Como el panel (plantillaDe).
+export function plantillaDe(plantillas, conv) {
+  const ob = v => (v && typeof v === 'object') ? v : null, todas = ob(plantillas) || {}, ev = conv ? ob(todas[conv.id]) : null;
+  if (!conv || !esFijo(conv.area)) return ev || {};
+  return Object.assign({}, ob(todas['fijo:' + String(conv.area || '').trim().toLowerCase()]) || {}, ev || {});
 }
 export function mailDeDatos(nombre, conv, puesto, d) {
   const pila = String(nombre || '').trim().split(/\s+/)[0] || '';
@@ -56,7 +65,7 @@ export function mailDeDatos(nombre, conv, puesto, d) {
   const parrafos = ['Gracias por confirmar tu asistencia a ' + donde + '. Estos son los datos que faltaban para tu jornada.'];
   if (d.whatsapp) parrafos.push('Sumate al grupo de WhatsApp con el botón de abajo: ahí van los avisos de la coordinación.');
   parrafos.push('Si al final no podés asistir, avisanos cuanto antes respondiendo este mail.');
-  const datos = [d.venue && ['Lugar', d.venue], d.encuentro && ['Punto de encuentro', d.encuentro], ['Vestimenta obligatoria', d.vestimenta.split('·').map(x => x.trim()).filter(Boolean).join(' · ')]].filter(Boolean);
+  const datos = [d.venue && ['Lugar', d.venue], d.encuentro && ['Punto de encuentro', d.encuentro], d.vestimenta && ['Vestimenta obligatoria', d.vestimenta.split('·').map(x => x.trim()).filter(Boolean).join(' · ')]].filter(Boolean);
   const m = armarMailSBS(Object.assign({ kicker: 'Externos', titulo: 'Los datos para tu jornada', hola, parrafos, datos, firma: `${SITIO}/firmas/firma-rrhh.jpg`, instagram: true },
     d.whatsapp ? { boton: 'Sumarme al grupo de WhatsApp', link: d.whatsapp, copiar: true } : {}));
   return { from: 'convocatorias.externos@show-bs.com', subject: 'Punto de encuentro y grupo · ' + evento, text: m.text, html: m.html };
@@ -131,7 +140,7 @@ export async function pasadaDatos({ servicio, resend, convId, simular, postIds, 
   for (const p of listos) {
     const conv = convDe.get(p.conv_id), puesto = puestoDe.get(p.puesto_id) || null;
     if (!conv || !esExterno(conv.area) || archivadas.has(String(conv.id))) continue;
-    const pl = plantillas[conv.id] || {};
+    const pl = plantillaDe(plantillas, conv);
     if (pl.preaviso === false && !elegidas) continue;   // el evento lo tiene apagado (pedido a mano, sale igual)
     const fechas = String(conv.fecha || '').split(',').map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
     if (fechas.length && fechas[fechas.length - 1] < hoy) continue;   // ya pasó
