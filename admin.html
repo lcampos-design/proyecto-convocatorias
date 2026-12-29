@@ -29710,9 +29710,17 @@ async function corpDocMandarMail(c, para, titulos, token) {
 const corpDocAvisoMail = m => /@(hotmail|outlook|live|msn|windowslive)\.[a-z.]{2,}$/i.test(String(m || '').trim()) ? 'A Hotmail y Outlook a veces tarda en llegar: si no le llega, usá «Copiar link» y mandáselo por WhatsApp.' : '';
 
 // «+ Subir para firmar»
+// 29-dic: nunca «no pasa nada» al tocarlo: si no se puede abrir, lo dice (Thomas, en el legajo de Martina: «no veo nada»).
 function corpDocAbrir(id) {
-  const c = corpDe(id); if (!c || corpDocs.id !== id || corpDocs.falta || !Array.isArray(corpDocs.l)) return;
+  const c = corpDe(id);
+  if (!c) { toast('No encontré a esta persona en la lista: volvé a abrir el legajo.'); return; }
+  if (corpDocs.falta) { toast('Falta correr corporativo-documentos.sql en Supabase.'); return; }
+  if (corpDocs.id !== id || !Array.isArray(corpDocs.l)) { toast('Todavía se están trayendo sus documentos: probá de nuevo en unos segundos.'); corpDocsCargar(c); return; }
   if (corpDocEnviando) { toast('Está saliendo el envío anterior: esperá a que termine.'); return; }
+  try { corpDocAbrirVentana(c, id); }
+  catch (err) { console.error(err); toast('No se pudo abrir la ventana (' + String((err && err.message) || err).slice(0, 140) + ').'); }
+}
+function corpDocAbrirVentana(c, id) {
   corpDocPara = id; corpDocSel = [];
   corpVentana('mCorpDoc', '<div class="modal cd-modal"><div class="modal-title"><span id="cdTitulo"></span><button class="mclose" onclick="closeM(\'mCorpDoc\')">✕</button></div>'
     + '<div class="cd-grid"><div>'
