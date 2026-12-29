@@ -58,6 +58,7 @@ html{background:#E8E7E3}
 .center{text-align:center;color:#4b5563;padding:40px 10px;line-height:1.6}
 .bajar{display:flex;flex-direction:column;gap:10px;margin-top:18px}
 .bajar .btn{margin-top:0}
+.vista{background:#fff;border:1px solid #D6D5D1;border-left:3px solid #0f1117;border-radius:10px;padding:10px 14px;font-size:12.5px;color:#374151;line-height:1.5;margin-bottom:12px}
 button,input,select,textarea,optgroup,option{font-family:inherit}
 .pie-rrhh{position:relative;z-index:1;text-align:center;font-size:11px;color:#8a8a8a;margin-top:auto;padding:16px 16px 20px}@media print{.pie-rrhh{display:none}}
 </style>
@@ -68,7 +69,7 @@ button,input,select,textarea,optgroup,option{font-family:inherit}
   <img class="page-logo" src="logo-sbs-blanco.png" alt="SBS">
   <div class="page-title" id="titulo">Documentos para firmar</div>
 </div>
-<div class="wrap"><div id="content"><div class="card"><div class="center">Cargando…</div></div></div></div>
+<div class="wrap"><div class="vista" id="vista" style="display:none"></div><div id="content"><div class="card"><div class="center">Cargando…</div></div></div></div>
 <footer class="pie-rrhh">Proyecto llevado a cabo por la <b>Gerencia de RR. HH.</b></footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -83,6 +84,10 @@ const SB_URL = 'https://nkmmifyzliiimmtlzeqo.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rbW1pZnl6bGlpaW1tdGx6ZXFvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMjM0MTAsImV4cCI6MjA5NjY5OTQxMH0.QU5JBRH_rbTzUu12oeWmCDmJv6B3UUVKPA5HyeuuzSg';
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const TOKEN = String(new URLSearchParams(location.search).get('t') || '').trim();
+// La vista previa (?vista=1, 29-dic): los PDF llegan de la pestaña del panel que la abrió (del mismo sitio) y se ve todo como
+// lo ve la persona, la firma incluida, sin la base: no se guarda ni se manda nada, y lo que se baja dice VISTA PREVIA.
+const VISTA = !TOKEN && new URLSearchParams(location.search).get('vista') === '1';
+let vistaDatos = null;
 // pdf.js (para ver los PDF en cualquier pantalla) se carga aparte: si no llega, queda «Abrir el PDF».
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/', PDFJS_LETRAS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/standard_fonts/';
 const pdfjsListo = import(PDFJS + 'pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs'; return m; }).catch(() => null);
@@ -134,6 +139,7 @@ async function rpc(nombre, args) {
 }
 
 async function init() {
+  if (VISTA) return iniciarVista();
   if (!/^[0-9a-f]{40,128}$/.test(TOKEN)) { aviso(ICONO_RELOJ, 'Link incompleto', 'Revisá que el link esté completo (a veces se corta al copiarlo), o pedile uno nuevo a RR. HH.'); return; }
   const { data, error } = await rpc('documento_ver', { p_token: TOKEN });
   if (error) { aviso(ICONO_RELOJ, 'No pudimos abrir los documentos', 'Revisá la conexión y volvé a cargar la página.'); return; }
@@ -146,6 +152,30 @@ async function init() {
   if (data.estado === 'firmado') { if (data.firma_png) await completarFirmados(); else await renderFirmado(); return; }
   renderForm();
   for (let i = 0; i < docs.length; i++) await bajarDoc(i);
+  await Promise.all(docs.map((_, i) => cargarDoc(i)));
+}
+function iniciarVista() {
+  document.title = 'Vista previa — Documentos para firmar';
+  if (!window.opener) { aviso(ICONO_RELOJ, 'Vista previa', 'La vista previa se abre desde el panel, con «Ver cómo le llega».'); return; }
+  aviso(ICONO_RELOJ, 'Vista previa', 'Trayendo los documentos del panel…');
+  window.addEventListener('message', ev => {
+    if (ev.origin !== location.origin || ev.source !== window.opener || !ev.data || ev.data.tipo !== 'documento-vista' || !Array.isArray(ev.data.docs)) return;
+    vistaDatos = ev.data; armarVista();
+  });
+  window.opener.postMessage({ tipo: 'documento-vista-lista' }, location.origin);
+}
+async function armarVista() {
+  const v = vistaDatos; if (!v) return;
+  firmando = false; pad = null;
+  const caja = document.getElementById('vista'); caja.style.display = '';
+  caja.textContent = 'Vista previa: así lo ve ' + (primerNombre(v.nombre) || 'la persona') + '. Podés probar la firma: no se guarda ni se le manda nada, y lo que bajes dice «VISTA PREVIA · SIN VALIDEZ».';
+  envio = { nombre: String(v.nombre || ''), email: String(v.email || ''), estado: 'enviado' };
+  docs = [];
+  for (const x of v.docs) { const bytes = new Uint8Array(x.bytes), h = await sha256(bytes); docs.push({ id: 'vista' + docs.length, titulo: String(x.titulo || 'Documento'), huella: h, mia: h, bytes, url: urlDe(bytes), firmadoBytes: null, guardado: true }); }
+  const t = docs.length === 1 ? docs[0].titulo : 'Documentos para firmar';
+  document.getElementById('titulo').textContent = t; document.title = 'Vista previa — ' + t;
+  renderForm();
+  docs.forEach((d, i) => { const a = document.getElementById('abrir' + i); if (a) { a.href = d.url; a.style.display = ''; } });
   await Promise.all(docs.map((_, i) => cargarDoc(i)));
 }
 async function bajarDoc(i) {
@@ -246,6 +276,12 @@ async function firmar() {
     for (const d of docs) await preparar(d);
     btn.textContent = 'Firmando…';
     const png = pad.toDataURL('image/png');
+    if (VISTA) {
+      const ahora = new Date().toISOString(), antes = new Date(Date.now() - 60000).toISOString();
+      await armarYGuardar({ nombre: envio.nombre, email: envio.email, aclaracion: acl, firmado_at: ahora, ip: null, vista: true, png,
+        eventos: [{ tipo: 'creado', fecha: antes }, { tipo: 'enviado', fecha: antes, email: envio.email || null }, { tipo: 'visto', fecha: antes }, { tipo: 'firmado', fecha: ahora, ua: navigator.userAgent }] });
+      return;
+    }
     const { data, error: er } = await rpc('documento_firmar', { p_token: TOKEN, p_aclaracion: acl, p_firma_png: png, p_huellas: docs.map(d => ({ id: d.id, huella: d.mia })) });
     if (er || !data) throw new Error('No se pudo registrar la firma. Revisá la conexión y probá de nuevo.');
     if (!data.ok) {
@@ -291,12 +327,13 @@ async function renderFirmado() {
       if (data && data.pdf) d.firmadoBytes = b64aBytes(data.pdf);
     }
     if (!d.firmadoBytes) { faltan.push(d.titulo); a.textContent = d.titulo + ': todavía no está'; continue; }
-    a.href = urlDe(d.firmadoBytes); a.download = nombreArchivo(d.titulo, true); a.style.opacity = ''; a.style.pointerEvents = '';
+    a.href = urlDe(d.firmadoBytes); a.download = VISTA ? nombreArchivo(d.titulo).replace(/\.pdf$/, ' - vista previa.pdf') : nombreArchivo(d.titulo, true); a.style.opacity = ''; a.style.pointerEvents = '';
   }
   const sinGuardar = docs.filter(d => d.firmadoBytes && !d.guardado).map(d => '«' + d.titulo + '»');
   const nota = document.getElementById('bajarNota');
   if (sinGuardar.length) nota.textContent = 'La copia firmada de ' + listaY(sinGuardar) + ' no se pudo guardar en la plataforma: bajala ahora y volvé a abrir este link más tarde para que se guarde.';
   else if (faltan.length) nota.textContent = 'Volvé a cargar la página en un rato para bajar lo que falta.';
+  if (VISTA) { nota.textContent = 'Es una vista previa: lo que bajes dice «VISTA PREVIA · SIN VALIDEZ» y no quedó guardado en ningún lado.'; nota.insertAdjacentHTML('afterend', '<button class="btn btn-sec" id="vistaOtra" onclick="armarVista()">Volver a probar</button>'); }
 }
 
 // ── El PDF firmado ──
@@ -416,6 +453,14 @@ function constancia(pdf, F, firmaImg, logo, d, datos) {
   page.drawLine({ start: { x: M, y: y + 6 }, end: { x: W - M, y: y + 6 }, thickness: 0.7, color: rgb(0.82, 0.82, 0.82) }); y -= 8;
   ll.forEach(l => { page.drawText(l, { x: M, y, size: size - 0.5, font: F.normal, color: gris }); y -= lh - 2; });
 }
+// La vista previa lleva en cada hoja «VISTA PREVIA · SIN VALIDEZ» cruzado y bien visible: no sirve como un firmado.
+function marcaVista(pdf, F) {
+  const { degrees, rgb } = PDFLib, t = texto(F, 'VISTA PREVIA · SIN VALIDEZ');
+  pdf.getPages().forEach(p => {
+    const { width: w, height: h } = p.getSize(), size = Math.min(w, h) / 13, tw = F.negrita.widthOfTextAtSize(t, size), a = Math.atan2(h, w);
+    p.drawText(t, { x: w / 2 - Math.cos(a) * tw / 2 + Math.sin(a) * size / 3, y: h / 2 - Math.sin(a) * tw / 2 - Math.cos(a) * size / 3, size, font: F.negrita, color: rgb(0.8, 0.1, 0.1), opacity: 0.3, rotate: degrees(a * 180 / Math.PI) });
+  });
+}
 async function armarFirmado(d, datos, rec) {
   const { PDFDocument } = PDFLib;
   let pdf;
@@ -432,7 +477,8 @@ async function armarFirmado(d, datos, rec) {
   pages.forEach((p, i) => marcar(p, F, firmaImg, 'Firmado electrónicamente por ' + acl + ' el ' + cuando + ' (hora de Buenos Aires)', 'Hoja ' + (i + 1) + ' de ' + n + ' · constancia de la firma en la última hoja'));
   d.paginas = n;
   constancia(pdf, F, firmaImg, logo, d, datos);
-  pdf.setTitle(d.titulo + ' (firmado)'); pdf.setProducer('Show Business Solutions'); pdf.setModificationDate(new Date(datos.firmado_at));
+  if (datos.vista) marcaVista(pdf, F);
+  pdf.setTitle(d.titulo + (datos.vista ? ' (vista previa, sin validez)' : ' (firmado)')); pdf.setProducer('Show Business Solutions'); pdf.setModificationDate(new Date(datos.firmado_at));
   return await pdf.save();
 }
 

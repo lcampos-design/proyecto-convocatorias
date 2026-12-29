@@ -29729,7 +29729,8 @@ function corpDocAbrirVentana(c, id) {
     + '<div class="lg-sub" style="margin-top:6px">Uno o varios: los firma todos juntos, con una sola firma. Hasta 10 MB cada uno.</div></div>'
     + '<div class="fg"><label id="cdMailLbl">Mail</label><input class="fi" id="cdMail" type="email" maxlength="160" autocomplete="off" placeholder="Al que le llega el link" oninput="corpDocPrevia(true)"><div class="lg-sub" id="cdMailAviso" style="margin-top:6px"></div></div>'
     + '</div><div><div class="fg"><label>El mail como le llega</label><div id="cdVp"></div></div></div></div>'
-    + '<div class="ma"><button class="btn btn-sec" onclick="closeM(\'mCorpDoc\')">Cancelar</button><button class="btn btn-primary" id="cdMandar" onclick="corpDocMandar()" disabled>Mandar</button></div></div>');
+    + '<div class="ma"><button class="btn btn-sec" id="cdVista" style="margin-right:auto" onclick="corpDocVista()" disabled title="Abre en otra pestaña la página que le llega, con estos PDF: podés leerlos y probar la firma sin guardar ni mandar nada">Ver cómo le llega</button>'
+    + '<button class="btn btn-sec" onclick="closeM(\'mCorpDoc\')">Cancelar</button><button class="btn btn-primary" id="cdMandar" onclick="corpDocMandar()" disabled>Mandar</button></div></div>');
   document.getElementById('cdTitulo').textContent = 'Subir para firmar · ' + c.nombre;
   document.getElementById('cdMailLbl').textContent = 'Mail de ' + (corpDocNom(c) || 'la persona');
   const ultimo = (corpDocs.l || []).find(x => x.email);
@@ -29770,6 +29771,7 @@ function corpDocPrevia(sinVp) {
   const av = document.getElementById('cdMailAviso');
   if (av) av.textContent = mail && !corpDocMailOk(mail) ? 'El mail está mal escrito.' : total > CORP_DOC_TOTAL ? 'Entre todos pesan ' + corpDocTam(total) + ': hasta 12 MB por envío.' : corpDocAvisoMail(mail);
   if (!sinVp) vpMarco(document.getElementById('cdVp'), corpDocMail(c, titulos.length ? titulos : ['(el PDF que elijas)'], location.origin + '/documento?t=…').html);
+  const bv = document.getElementById('cdVista'); if (bv) bv.disabled = !corpDocSel.length;
   const b = document.getElementById('cdMandar');
   if (b && !corpDocEnviando) { b.disabled = !corpDocSel.length || !corpDocMailOk(mail) || total > CORP_DOC_TOTAL || corpDocSel.some(x => !x.titulo.trim()); b.textContent = corpDocSel.length > 1 ? 'Mandar los ' + corpDocSel.length : 'Mandar'; }
 }
@@ -29795,6 +29797,19 @@ async function corpDocMandar() {
   if (m.ok) toast('✓ Le llegó el mail con el link para firmar');
   else alert('Los PDF quedaron cargados, pero el mail no salió (' + m.error + ').\n\nProbá «Reenviar», o «Copiar link» y mandáselo por WhatsApp.');
   await corpDocsCargar(c);
+}
+// «Ver cómo le llega» (29-dic, Thomas: «quiero ver el doc. original»): /documento en otra pestaña, con los PDF elegidos, tal
+// como lo ve la persona; ahí se prueba la firma sin la base. Los PDF pasan de pestaña a pestaña (mismo sitio), no por internet.
+let corpDocVistaEsc = null;
+function corpDocVista() {
+  const c = corpDe(corpDocPara); if (!c || !corpDocSel.length) return;
+  const mail = String((document.getElementById('cdMail') || {}).value || '').trim().toLowerCase();
+  const datos = { tipo: 'documento-vista', nombre: c.nombre, email: corpDocMailOk(mail) ? mail : '', docs: corpDocSel.map(x => ({ titulo: x.titulo.replace(/\s+/g, ' ').trim() || '(sin título)', bytes: x.bytes.slice() })) };
+  const w = window.open('/documento.html?vista=1', '_blank');
+  if (!w) { toast('El navegador no dejó abrir la pestaña: permití las ventanas emergentes de este sitio.'); return; }
+  if (corpDocVistaEsc) window.removeEventListener('message', corpDocVistaEsc);
+  corpDocVistaEsc = ev => { if (ev.origin !== location.origin || ev.source !== w || !ev.data || ev.data.tipo !== 'documento-vista-lista') return; w.postMessage(datos, location.origin); };
+  window.addEventListener('message', corpDocVistaEsc);
 }
 function corpDocB64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
 
