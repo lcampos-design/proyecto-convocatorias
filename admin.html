@@ -730,7 +730,7 @@ textarea.fi{height:64px;resize:vertical}
 .cupo-label{font-size:11px;font-weight:500}
 .dp-plan{font-size:12.5px}.dp-plan thead .dp-th{background:#4c3d99!important;color:#fff!important;position:sticky;top:0;z-index:1;text-transform:none;border-right:1px solid rgba(255,255,255,.18)}.dp-plan .dp-th .dp-hor{color:#ddd6fe}
 .dp-plan .dp-td{padding:7px 8px;border-right:1px solid var(--r-line2);white-space:nowrap}.dp-plan .pl-i{text-align:left}.dp-plan .pl-t{color:#52525b;font-size:12px}
-.dp-plan .pl-c{cursor:pointer;font-weight:600;min-width:104px}.dp-plan .pl-c:hover{outline:2px solid #4c3d99;outline-offset:-2px}
+.dp-plan .pl-c{cursor:pointer;font-weight:600;min-width:104px}.dp-plan tr.pl-grupo td{background:#f4f4f5!important;color:var(--r-ink);font-weight:600;text-align:left;padding-top:9px;padding-bottom:9px;cursor:default}.dp-plan tr.pl-grupo td.pl-g-n{text-align:center;font-weight:500;color:#52525b;font-size:12px}.dp-plan .pl-g-c{font-weight:500;color:#71717a;margin-left:8px}.fa-eq{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--r-ink2)}.fa-eq .fi{width:auto;max-width:280px;padding:6px 10px;font-size:13px}.fa-res{font-size:13px;color:var(--r-ink2);line-height:1.5;margin:6px 0 2px}.fa-ok{font-size:13px;line-height:1.7;color:var(--r-ink)}.dp-plan .pl-c:hover{outline:2px solid #4c3d99;outline-offset:-2px}
 .dp-plan td.pl-conv,.pl-ley.pl-conv{background:#d9ead3!important}.dp-plan td.pl-conf,.pl-ley.pl-conf{background:#93c47d!important}.dp-plan td.pl-no,.pl-ley.pl-no{background:#ea9999!important}.dp-plan td.pl-fue,.pl-ley.pl-fue{background:#9fc5e8!important}.dp-plan .pl-n{font-weight:600;text-align:center}
 .pl-ley{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid rgba(0,0,0,.1)}
 .disps-area{color:#18181b!important;font-size:13px!important;border-top:1px solid #e5e7eb;padding-top:14px;margin-top:18px}
@@ -3708,6 +3708,7 @@ body.vidrio #ctContent .pp-tabla th:nth-child(5){width:184px}
       <button class="btn btn-sec" onclick="openBuscaPersona()" title="Por nombre, apellido, DNI o CUIL: la disponibilidad que marcó y los eventos en los que está (turnos, servicio, convocado)"><i class="ic ic-lupa"></i> Buscar persona</button>
       <button class="btn btn-sec mm-abrir" onclick="openMails()" title="Todos los mails que salieron en los últimos 30 días: a quién, cuándo, si llegó y qué decía"><i class="ic ic-sobre"></i> Mails enviados</button>
       <button class="btn btn-sec" id="btnFichasArena" style="display:none" onclick="fichasArena(true)" title="Lee ahora las fichas técnicas del Arena: el armado del campo, los horarios y lo que pide cada show (lo hace solo una vez por día y al abrir el panel)"><i class="ic ic-calendario"></i> Fichas del Arena</button>
+      <button class="btn btn-sec" id="btnFormsArena" style="display:none" onclick="openFormsArena()" title="Las respuestas de un Google Forms de disponibilidad (bajado en Excel) pasan a la disponibilidad del mes del Arena"><i class="ic ic-planilla"></i> Importar del Forms</button>
       <button class="btn btn-primary" id="btnNuevaConv" onclick="openAddConv(cvVista === 'disps')">+ Nueva convocatoria</button></div></div>
     <div class="cv-vistas" id="cvVistas" role="tablist" aria-label="Qué ver"></div>
     <div class="ctrlbar">
@@ -4594,6 +4595,17 @@ body.vidrio #ctContent .pp-tabla th:nth-child(5){width:184px}
     </div>
     <div id="dmBody"></div>
     <div class="ma"><button class="btn btn-sec" onclick="closeM('mDispMes')">Cerrar</button></div>
+  </div>
+</div>
+
+<!-- Modal: la disponibilidad del Arena que llegó por un Google Forms (29-dic) -->
+<div class="modal-bg" id="mFormsAr" style="display:none" onclick="bgClose('mFormsAr',event)">
+  <div class="modal" style="max-width:680px">
+    <div class="modal-title"><span>Importar del Google Forms</span><button class="mclose" onclick="closeM('mFormsAr')">✕</button></div>
+    <div class="sd-s">Las respuestas pasan a la disponibilidad del mes del Arena, como si se hubieran anotado por el link, y en la planilla quedan separadas por equipo. En cada planilla de respuestas: Archivo › Descargar › Microsoft Excel (.xlsx). Elegí todas juntas; volver a importarlas actualiza lo que cambió.</div>
+    <div class="fg"><input type="file" id="faFile" accept=".xlsx,.csv,.txt" multiple style="font-size:12px" onchange="faLeer()"></div>
+    <div id="faPrev"></div>
+    <div class="ma"><button class="btn btn-sec" onclick="closeM('mFormsAr')">Cerrar</button><button class="btn btn-primary" id="faBtn" onclick="faImportar()" disabled>Importar</button></div>
   </div>
 </div>
 
@@ -9748,6 +9760,7 @@ function renderCvList() {
   // Servicios fijos: abajo, los tres (y Todos).
   const fijoNom = (SERVICIOS_FIJOS.find(([k]) => k === cvFijo) || [])[1];
   document.getElementById('btnFichasArena').style.display = cvArea === 'movistar_arena' ? '' : 'none';
+  { const bf = document.getElementById('btnFormsArena'); if (bf) bf.style.display = cvArea === 'movistar_arena' && cvVista === 'disps' ? '' : 'none'; }
   document.getElementById('cvRuta').innerHTML = cvArea !== 'fijos' ? (cvArea ? '<span>Convocatorias</span><span class="cc-sep">›</span><span>' + e((CV_AREAS.find(x => x[0] === cvArea) || [])[1] || '') + '</span>' : 'Convocatorias')
     : '<span>Convocatorias</span><span class="cc-sep">›</span>' + (fijoNom ? '<button type="button" class="cc-miga" onclick="elegirFijoConv(\'\')">Servicios fijos</button><span class="cc-sep">›</span><span>' + e(fijoNom) + '</span>' : '<span>Servicios fijos</span>');
   // En Disponibilidades de un servicio fijo, también las que tiene vinculadas (9-dic), aunque sean de otra área.
@@ -26111,7 +26124,7 @@ function renderDispBody() {
   const dsHab = dispJuntas() ? null : dsHabilitadosDe(f), dsNomHab = new Set(dsHab ? people.filter(p => dsHab.has(p.id) && !docNucleo(p.cuit)).map(p => nomPelar(p.nombre).trim()).filter(Boolean) : []);
   const dsEsHab = x => !dsHab || (x.per ? dsHab.has(x.per.id) : !!(x.r && dsNomHab.has(nomPelar(x.r.nombre).trim())));
   if (dispRows.length) html += `<div class="disp-filtros">
-    <input type="text" class="srch" id="dispSrch" placeholder="Buscar por nombre, apellido o CUIL…" value="${e(dispBusqueda)}" oninput="dispBuscar(this)" style="flex:1;min-width:200px">
+    <input type="text" class="srch" id="dispSrch" placeholder="Buscar por nombre, apellido o CUIL…" value="${e(dispBusqueda)}" oninput="dispBuscar(this)" style="flex:1;min-width:200px"><!--dp-eq-->
     ${pl ? '' : `<select class="filt" id="dispFiltro" onchange="dispFiltro=this.value;renderDispBody()" title="Quiénes se ven">${opc([['', 'Todas las personas'], ['nomina', 'Sólo de la nómina'], ['verde', 'Semáforo verde'], ['amarillo', 'Semáforo amarillo'], ['rojo', 'Semáforo rojo'], ['sinfb', 'Sin feedback'], ['cv', 'Con CV'], ['fuera', 'No están en la nómina']].concat(dsHab ? [['habil', 'Habilitadas hoy'], ['hist', 'Respuestas históricas']] : []), dispFiltro)}</select>
     <select class="filt" id="dispOrden" onchange="dispOrden=this.value;renderDispBody()" title="En qué orden">${opc([['nombre', 'Por nombre'], ['fb', 'Mejor feedback primero'], ['dias', 'Más días disponibles']], dispOrden)}</select>`}
     <button class="btn btn-sec btn-sm" onclick="dispPlanilla[currentConvId]=!dispEsPlanilla(convs.find(x=>x.id===currentConvId));renderDispBody()" title="La planilla: una fila por respuesta y SI o NO en cada fecha, para pintar a quién se convoca. La lista: tildar a varios y sumarlos juntos a un puesto">${pl ? 'Ver como lista' : 'Ver como planilla'}</button>
@@ -26137,7 +26150,9 @@ function renderDispBody() {
   const porNombre = (a, b) => String(a.r.nombre || '').localeCompare(String(b.r.nombre || ''), 'es');
   const orden = dispOrden === 'fb' ? (a, b) => ((b.per && res(b.per.id).prom) ?? -1) - ((a.per && res(a.per.id).prom) ?? -1) || (sem(a) || 9) - (sem(b) || 9) || porNombre(a, b)
     : dispOrden === 'dias' ? (a, b) => (Array.isArray(b.r.fechas) ? b.r.fechas.length : 0) - (Array.isArray(a.r.fechas) ? a.r.fechas.length : 0) || porNombre(a, b) : porNombre;
-  const visibles = conPersona.filter(({ r }) => !q || String(r.nombre || '').toLowerCase().includes(q) || (qd && normDoc(r.cuit).includes(qd))).filter(pl ? () => true : pasa).sort(pl ? porNombre : orden);
+  let visibles = conPersona.filter(({ r }) => !q || String(r.nombre || '').toLowerCase().includes(q) || (qd && normDoc(r.cuit).includes(qd))).filter(pl ? () => true : pasa).sort(pl ? porNombre : orden);
+  // 29-dic: en la lista del Arena, el filtro por equipo (la planilla lo hace sola y además agrupa).
+  if (!pl) { const eqM = dispEquiposDe(c, f, visibles); if (eqM) { html = html.replace('<!--dp-eq-->', dispEquipoSelHTML(eqM)); if (dispEquipoF) visibles = visibles.filter(x => x.eq === dispEquipoF); } }
   // La vista rápida del CV pasa por los de esta lista, en este orden.
   dispPersonasVisibles = visibles.map(x => x.per).filter(Boolean);
   // Otros eventos esas fechas (estar en este mismo no cuenta).
@@ -26286,9 +26301,13 @@ function dispPlanillaHTML(c, slots, visibles) {
   const sDia = slots.find(s => s.id === dispDiaF); if (!sDia) dispDiaF = '';
   let filas = visibles.map(v => { const en = idx(v.per, v.r.cuit), fue = fueDe(v, en), fjm = fjDest ? dispFijoEstados(fjDest, v.per, v.r.cuit) : null;
     return Object.assign({ en, fue, fjm, nConv: fjm ? [...fjm.values()].filter(it => it.k !== 'no').length : new Set(en.filter(it => it.k !== 'no').map(it => it.d)).size }, v); });
+  // 29-dic: en el Arena, el equipo de cada una (arEquipoDe): el filtro de arriba y, con todos, un renglón por equipo.
+  const eqM = fj ? null : dispEquiposDe(c, dispConvFuente() || c, filas);
   // El filtro: SI o NO, en la fecha elegida (sin fecha: SI en alguna · NO en todas).
   if (dispResp) filas = filas.filter(v => { const si = sDia ? dijoSi(v, sDia) : slots.some(s => dijoSi(v, s)); return dispResp === 'si' ? si : !si; });
   if (dispPlOrden) filas.sort((a, b) => (dispPlOrden === 'menos' ? a.nConv - b.nConv : b.nConv - a.nConv) || String(a.r.nombre || '').localeCompare(String(b.r.nombre || ''), 'es'));
+  if (eqM && dispEquipoF) filas = filas.filter(v => v.eq === dispEquipoF);
+  const grupos = eqM && !dispEquipoF ? arOrdenEquipos([...new Set(filas.map(v => v.eq))]).map(k => [k, filas.filter(v => v.eq === k)]) : null;
   const celda = (v, s) => {
     const puede = dijoSi(v, s), paso = pasadas.has(s.fecha), fue = v.fue.get(s.fecha);
     if (fue) return `<td class="dp-td pl-c pl-fue" style="cursor:default" title="${e('Fue: ' + fue + (puede ? '' : ' (en la disponibilidad había puesto que no)'))}">FUE</td>`;
@@ -26300,18 +26319,294 @@ function dispPlanillaHTML(c, slots, visibles) {
       : e1.cv.nombre + (pu ? ' · ' + nombrePropio(pu) : '') + ' · ' + (e1.k === 'conf' ? 'confirmó' : e1.k === 'no' ? 'dijo que no' : 'convocada, sin responder') + (paso ? ' · sin registro de que haya ido' : e1.k === 'no' ? '' : '. Tocá para sacarle ese día.');
     return `<td class="dp-td pl-c${cl}"${paso ? ' style="cursor:default"' : ''} title="${e(tit)}"${paso ? '' : ` onclick="dispPintar('${e(docNucleo(v.r.cuit))}','${s.fecha}')"`}>${puede ? 'SI' : 'NO'}</td>`;
   };
-  const rows = filas.map(v => { const an = apellidoYNombre(nombrePropio(v.r.nombre || '')), per = v.per, sol = v.sol;
+  const fila = v => { const an = apellidoYNombre(nombrePropio(v.r.nombre || '')), per = v.per, sol = v.sol;
     // Apellido y nombre: los de la inscripción, que vienen separados; si no, el último del nombre completo.
-    const ap = sol && sol.apellido ? nombrePropio(sol.apellido) : (an.apellido || an.nombre), no = sol && sol.apellido ? nombrePropio(sol.nombres || '') : (an.apellido ? an.nombre : '');
+    const fd = v.r.datos && typeof v.r.datos === 'object' ? v.r.datos : null, fdAp = !!(fd && fd.apellido), fdForms = !!(fd && fd.origen === 'forms');
+    const ap = sol && sol.apellido ? nombrePropio(sol.apellido) : fdAp ? nombrePropio(fd.apellido) : (an.apellido || an.nombre), no = sol && sol.apellido ? nombrePropio(sol.nombres || '') : fdAp ? nombrePropio(fd.nombres || '') : (an.apellido ? an.nombre : '');
     const nom = per ? `<button class="disp-nom" onclick="dispVerPersona('${per.id}')" title="Ver la ficha">${e(ap)}</button>` : e(ap);
     const dConv = v.fjm ? [...v.fjm.values()].filter(it => it.k !== 'no').sort((a, b) => String(a.t.fecha).localeCompare(String(b.t.fecha))).map(it => diaCorto(it.t.fecha) + (it.t.nombre ? ' ' + it.t.nombre : '')).join(' · ') : [...new Set(v.en.filter(it => it.k !== 'no').map(it => it.d))].sort().map(d => diaCorto(d)).join(' · '), dFue = [...v.fue.entries()].sort().map(([d, n]) => diaCorto(d) + ' ' + n).join(' · ');
-    return `<tr><td class="dp-td pl-t">${e(marca(v.r.updated_at || v.r.created_at || ''))}</td><td class="dp-td pl-i">${nom}${per ? '' : ' <span class="disp-fuera" title="' + (sol ? 'Se inscribió, no está en la nómina' : 'No está en la plataforma') + '">fuera de la nómina</span>'}</td><td class="dp-td pl-i">${e(no)}</td><td class="dp-td pl-t">${e(v.r.cuit || '')}</td><td class="dp-td pl-t">${e((per && per.tel) || (sol && sol.tel) || '')}</td><td class="dp-td pl-t">${e((solicitudDe(per || { cuit: v.r.cuit }) || {}).alimentacion || '')}</td><td class="dp-td pl-n" title="${e(dConv || 'Todavía sin convocar en estas fechas')}">${v.nConv}</td><td class="dp-td pl-n" title="${e(dFue || 'Sin shows registrados en estas fechas')}">${v.fue.size}</td>${slots.map(s => celda(v, s)).join('')}</tr>`; }).join('');
+    return `<tr><td class="dp-td pl-t"${fdForms ? ' title="' + e('Por el Google Forms' + (Array.isArray(fd.forms) && fd.forms.length ? ' (' + fd.forms.join(', ') + ')' : '')) + '"' : ''}>${e(marca(v.r.updated_at || v.r.created_at || ''))}</td><td class="dp-td pl-i">${nom}${per ? '' : ' <span class="disp-fuera" title="' + (sol ? 'Se inscribió, no está en la nómina' : fdForms ? 'Contestó el Google Forms; no está en la nómina' : 'No está en la plataforma') + '">fuera de la nómina</span>'}</td><td class="dp-td pl-i">${e(no)}</td><td class="dp-td pl-t">${e(v.r.cuit || '')}</td><td class="dp-td pl-t">${e((per && per.tel) || (sol && sol.tel) || (fd && fd.celular) || '')}</td><td class="dp-td pl-t">${e((fd && fd.alimentacion) || (solicitudDe(per || { cuit: v.r.cuit }) || {}).alimentacion || '')}</td><td class="dp-td pl-n" title="${e(dConv || 'Todavía sin convocar en estas fechas')}">${v.nConv}</td><td class="dp-td pl-n" title="${e(dFue || 'Sin shows registrados en estas fechas')}">${v.fue.size}</td>${slots.map(s => celda(v, s)).join('')}</tr>`; };
+  // 29-dic: el renglón de cada equipo (con todos los equipos a la vista): cuántos son y, en cada fecha, cuántos dijeron que sí.
+  const grupoTr = (k, l) => `<tr class="pl-grupo"><td class="dp-td"></td><td class="dp-td pl-g-t" colspan="2" title="${e(k === AR_SIN_EQUIPO ? 'Todavía sin contratos en el Arena' : 'El sector en que más trabajó en el Arena, o el grupo del Forms que contestó')}">${e(k)}<span class="pl-g-c">${l.length}</span></td><td class="dp-td" colspan="5"></td>${slots.map(s => { const n = l.filter(v => dijoSi(v, s)).length; return `<td class="dp-td pl-g-n">${n ? n + ' sí' : ''}</td>`; }).join('')}</tr>`;
+  const rows = grupos ? grupos.map(([k, l]) => grupoTr(k, l) + l.map(fila).join('')).join('') : filas.map(fila).join('');
   const pie = slots.map(s => { const si = filas.filter(v => dijoSi(v, s)).length, cv = filas.filter(v => v.fjm ? !!v.fjm.get(s.id) && v.fjm.get(s.id).k !== 'no' : v.en.some(it => it.d === s.fecha && it.k !== 'no')).length, fu = filas.filter(v => v.fue.has(s.fecha)).length; return `<td class="dp-tot" title="Dijeron que sí · ${pasadas.has(s.fecha) ? 'fueron' : 'ya convocados'}">${si} sí · ${pasadas.has(s.fecha) ? fu + ' fueron' : cv + ' conv.'}</td>`; }).join('');
   const bt = (k, txt) => `<button class="btn btn-sm ${dispResp === k ? 'btn-pri' : 'btn-sec'}" onclick="dispResp='${k}';renderDispBody()">${txt}</button>`;
-  const filtro = `<div class="disp-filtros" style="margin-top:0"><select class="filt" onchange="dispDiaF=this.value;renderDispBody()" title="La fecha por la que se filtra"><option value="">Todas las fechas</option>${slots.map(s => `<option value="${e(s.id)}"${s.id === dispDiaF ? ' selected' : ''}>${e(diaLargo(s.fecha).toLowerCase())}${s.nombre ? ' · ' + e(s.nombre) : ''}</option>`).join('')}</select>${bt('', 'Todas')}${bt('si', 'SI')}${bt('no', 'NO')}<select class="filt" onchange="dispPlOrden=this.value;renderDispBody()" title="En qué orden"><option value="">Por nombre</option><option value="menos"${dispPlOrden === 'menos' ? ' selected' : ''}>Menos convocadas primero</option><option value="mas"${dispPlOrden === 'mas' ? ' selected' : ''}>Más convocadas primero</option></select><span style="font-size:12px;color:#6b7280">${filas.length} respuesta${filas.length === 1 ? '' : 's'}</span></div>`;
+  const filtro = `<div class="disp-filtros" style="margin-top:0"><select class="filt" onchange="dispDiaF=this.value;renderDispBody()" title="La fecha por la que se filtra"><option value="">Todas las fechas</option>${slots.map(s => `<option value="${e(s.id)}"${s.id === dispDiaF ? ' selected' : ''}>${e(diaLargo(s.fecha).toLowerCase())}${s.nombre ? ' · ' + e(s.nombre) : ''}</option>`).join('')}</select>${bt('', 'Todas')}${bt('si', 'SI')}${bt('no', 'NO')}${eqM ? dispEquipoSelHTML(eqM) : ''}<select class="filt" onchange="dispPlOrden=this.value;renderDispBody()" title="En qué orden"><option value="">Por nombre</option><option value="menos"${dispPlOrden === 'menos' ? ' selected' : ''}>Menos convocadas primero</option><option value="mas"${dispPlOrden === 'mas' ? ' selected' : ''}>Más convocadas primero</option></select><span style="font-size:12px;color:#6b7280">${filas.length} respuesta${filas.length === 1 ? '' : 's'}</span></div>`;
   return filtro + (fj ? dispFijoBarraHTML(fj, fjDest) : '') + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Alimentación</th><th class="dp-th" title="En cuántas de estas fechas está convocada">Conv.</th><th class="dp-th" title="A cuántos shows de estas fechas fue">Fue</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot"></td><td class="dp-tot dp-tot-t" colspan="2" title="Dijeron que sí · ya convocados (o fueron, si la fecha pasó)">Sí · convocados</td><td class="dp-tot" colspan="5"></td>${pie}</tr></tfoot></table></div>
   <div class="dp-ley"><span><span class="pl-ley pl-conv"></span> convocada, sin responder</span><span><span class="pl-ley pl-conf"></span> confirmó</span><span><span class="pl-ley pl-no"></span> dijo que no</span><span><span class="pl-ley pl-fue"></span> fue (fecha pasada)</span><span>${fj ? 'Tocá una celda para ponerla en ese turno del calendario del mes, sin mail (o sacarla)' : 'Tocá una celda para convocarla ese día (o sacárselo)'} · tocá el apellido para ver la ficha</span></div>`;
 }
+// ── LOS EQUIPOS DEL ARENA (29-dic) ──
+// Thomas: «lo que quiero es que tengamos después separado por equipos, en base a cómo son convocados generalmente: ej.
+// supervisores, coordinadores, platea alta, etc.». El equipo de cada uno es el sector en que más lo convocaron en el Arena (sus
+// contratos sin anular: Corta tickets, VIP, Platea baja…). Supervisor y Coordinador on site van por el puesto y ganan si lo fue
+// en alguno de sus últimos cinco contratos (al que ascendió ya no se lo convoca de orientador). Si contestó el Forms de un
+// grupo (el de VIP; el de supervisores y coordinadores), va en el de ese grupo. Sin contratos en el Arena, aparte.
+const AR_EQUIPOS = ['Supervisores', 'Coordinadores', 'Corta tickets', 'VIP', 'Recepciones premium', 'Platea baja', 'Platea alta', 'Anillo', 'Bowl', 'Calle', 'Backs'];
+const AR_SIN_EQUIPO = 'Sin historial en el Arena', AR_SUP_COORD = 'Supervisores y coordinadores';
+function arEquipoDeContrato(ct) {
+  const pu = nomPelar(ct.puesto).replace(/\s+/g, ' ').trim(), se = nomPelar(ct.sector).replace(/\s+/g, ' ').trim();
+  if (/coordinador/.test(pu)) return 'Coordinadores';
+  if (/supervisor/.test(pu) || /^supervisor/.test(se)) return 'Supervisores';
+  if (/recepcion/.test(pu) || /^p\.? ?point/.test(se)) return 'Recepciones premium';
+  if (!se) return '';
+  if (se === 'vip') return 'VIP';
+  return se.charAt(0).toUpperCase() + se.slice(1);
+}
+let arEqIdx = null;
+function arEquipoHist(per, cuit) {
+  const k = [contratos, contratos.length, convs, convs.length];
+  if (!arEqIdx || arEqIdx.k.some((v, i) => v !== k[i])) arEqIdx = { k, arena: new Set(convs.filter(c => !esGeneral(c) && ['', 'movistar_arena'].includes(normArea(c.area))).map(c => c.id)), m: new Map() };
+  const key = (per ? per.id : '') + '|' + docNucleo(cuit || (per && per.cuit) || '');
+  if (arEqIdx.m.has(key)) return arEqIdx.m.get(key);
+  const cts = contratosDePersona(per || { id: '', cuit: cuit || '' }).filter(ct => ct.estado !== 'anulado' && arEqIdx.arena.has(ct.conv_id))
+    .map(ct => ({ eq: arEquipoDeContrato(ct), f: String(fechaDeContrato(ct) || '') })).filter(x => x.eq).sort((a, b) => b.f.localeCompare(a.f));
+  const ult = cts.slice(0, 5).map(x => x.eq);
+  let eq = ult.includes('Coordinadores') ? 'Coordinadores' : ult.includes('Supervisores') ? 'Supervisores' : '';
+  if (!eq && cts.length) {
+    const n = new Map(); cts.forEach(x => n.set(x.eq, (n.get(x.eq) || 0) + 1));
+    eq = [...n.entries()].sort((a, b) => b[1] - a[1] || cts.findIndex(x => x.eq === a[0]) - cts.findIndex(x => x.eq === b[0]))[0][0];
+  }
+  arEqIdx.m.set(key, eq);
+  return eq;
+}
+function arEquipoDe(r, per) {
+  const f = (r && r.datos && typeof r.datos === 'object' && r.datos.equipo) || '', h = arEquipoHist(per, r && r.cuit);
+  if (f === AR_SUP_COORD) return h === 'Coordinadores' || h === 'Supervisores' ? h : 'Supervisores';
+  return f || h || AR_SIN_EQUIPO;
+}
+function arOrdenEquipos(l) { const i = k => k === AR_SIN_EQUIPO ? 999 : AR_EQUIPOS.includes(k) ? AR_EQUIPOS.indexOf(k) : 500; return l.slice().sort((a, b) => i(a) - i(b) || a.localeCompare(b, 'es')); }
+// En la disponibilidad del Arena (la del mes o la de un show; no en un servicio fijo ni con varias juntas): a cada respuesta,
+// su equipo (x.eq), y cuántos hay de cada uno.
+let dispEquipoF = '';
+function dispEquiposDe(c, f, l) {
+  if (!f || !dispDeArena(f) || esFijo(f.area) || dispJuntas() || (c && esFijo(c.area))) return null;
+  const m = new Map(); l.forEach(x => { x.eq = arEquipoDe(x.r, x.per); m.set(x.eq, (m.get(x.eq) || 0) + 1); });
+  return m;
+}
+function dispEquipoSelHTML(m) {
+  const ks = arOrdenEquipos([...new Set([...m.keys()].concat(dispEquipoF ? [dispEquipoF] : []))]);
+  return `<select class="filt" onchange="dispEquipoF=this.value;renderDispBody()" aria-label="Equipo" title="El equipo: el sector en que más trabajó en el Arena, o el grupo del Forms que contestó"><option value="">Todos los equipos</option>${ks.map(k => `<option value="${e(k)}"${k === dispEquipoF ? ' selected' : ''}>${e(k)} · ${m.get(k) || 0}</option>`).join('')}</select>`;
+}
+
+// ── LA DISPONIBILIDAD DEL ARENA QUE LLEGÓ POR UN GOOGLE FORMS (29-dic) ──
+// Thomas: «Tomi ya mandó la disponibilidad de enero por Google Forms, no la hizo por la plataforma, ¿podemos ver de
+// vincularla?». Cada Forms (uno por grupo: TODOS, el 7 de VIP, el 8 de supervisores y coordinadores…) se baja como Excel o CSV
+// y se importa acá: las respuestas pasan a la disponibilidad del mes del Arena (si no está, se crea, con el link cerrado porque
+// la gente contestó por el Forms), como si se hubieran anotado por el link, y la planilla las agrupa por equipo. Una respuesta
+// por CUIL: si alguien contestó dos veces (o en dos Forms), vale la más nueva de cada fecha. Volver a importar actualiza lo
+// que cambió; si después contestó por el link de la plataforma, queda eso. Los archivos se leen en el navegador y van
+// directo a la base.
+let faLeidos = [], faOcupado = false, faDatosCol = null;
+const FA_EQUIPOS = [['', 'Según su historial en el Arena'], [AR_SUP_COORD, AR_SUP_COORD]].concat(AR_EQUIPOS.map(k => [k, k]));
+function openFormsArena() {
+  faLeidos = [];
+  const f = document.getElementById('faFile'); if (f) f.value = '';
+  document.getElementById('faPrev').innerHTML = '';
+  faBoton(); showM('mFormsAr');
+}
+// El nombre que le pone Google al bajarla, sin lo que agrega: «ENERO 7 (respuestas) - Respuestas de formulario 1.csv» → «ENERO 7».
+function faNombreForms(archivo) { return String(archivo || '').replace(/\.(xlsx|csv|txt)$/i, '').replace(/\s*-\s*respuestas de formulario.*$/i, '').replace(/\s*\(respuestas\)\s*/i, ' ').replace(/\s+/g, ' ').trim(); }
+// El grupo, por el nombre del Forms (29-dic, Tomi por WhatsApp: «El 8 es de supervisores y cordis», «El 7 VIP»).
+function faEquipoDelArchivo(archivo) {
+  const t = faNombreForms(archivo);
+  if (/\b8\b|supervis|coordi/i.test(t)) return AR_SUP_COORD;
+  if (/\b7\b|\bvip\b/i.test(t)) return 'VIP';
+  return '';
+}
+const faPad = n => String(n).padStart(2, '0');
+// La marca temporal del Forms: «28/12/2026 14:35:12» (CSV) o la fecha del Excel; en hora de Buenos Aires.
+function faMarca(v) {
+  const t = String(v || '').trim();
+  let m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return m[3] + '-' + faPad(m[2]) + '-' + faPad(m[1]) + 'T' + faPad(m[4] || 0) + ':' + faPad(m[5] || 0) + ':' + faPad(m[6] || 0) + '-03:00';
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3] + 'T' + faPad(m[4] || 0) + ':' + faPad(m[5] || 0) + ':' + faPad(m[6] || 0) + '-03:00';
+  return '';
+}
+// En el Excel la marca temporal es una fecha sin zona (lo que dice la celda viene en UTC): se la escribe como en el CSV.
+function faFechaXlsx(d) { return faPad(d.getUTCDate()) + '/' + faPad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() + ' ' + faPad(d.getUTCHours()) + ':' + faPad(d.getUTCMinutes()) + ':' + faPad(d.getUTCSeconds()); }
+async function faFilasDeArchivo(f) {
+  const sirve = filas => filas.some(r => r.some(x => FB_COLUMNAS.cuil.test(nomPelar(x))));
+  if (/\.xlsx$/i.test(f.name)) {
+    const libro = new ExcelJS.Workbook(); await libro.xlsx.load(await f.arrayBuffer());
+    const celda = v => v instanceof Date ? faFechaXlsx(v) : textoDeCelda(v);
+    for (const hoja of libro.worksheets) {
+      const filas = []; hoja.eachRow({ includeEmpty: true }, fila => { filas.push(Array.from(fila.values || []).slice(1).map(celda)); });
+      if (sirve(filas)) return filas;
+    }
+    return [];
+  }
+  return csvAFilas(await f.text());
+}
+// El año de una fecha sin año («Viernes 15/01»): el de este año, salvo que haya pasado hace más de dos meses (es el que viene).
+function faFechaDeTitulo(t) {
+  const m = String(t || '').match(/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?/); if (!m) return '';
+  const d = +m[1], mes = +m[2]; if (!(d >= 1 && d <= 31 && mes >= 1 && mes <= 12)) return '';
+  const hoy = hoyLocalISO();
+  let y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : +hoy.slice(0, 4);
+  let f = y + '-' + faPad(mes) + '-' + faPad(d);
+  if (!m[3] && (new Date(hoy + 'T12:00:00') - new Date(f + 'T12:00:00')) > 62 * 864e5) f = (y + 1) + '-' + faPad(mes) + '-' + faPad(d);
+  return f;
+}
+const faEsSi = v => /^\s*(s[ií]|puedo|disponible)\b/i.test(String(v || ''));
+function faAnalizar(archivo, filas) {
+  const iCab = filas.findIndex(r => r.some(x => FB_COLUMNAS.cuil.test(nomPelar(x))));
+  if (iCab < 0) return { archivo, error: 'No encontré la columna del CUIL: ¿es la planilla de respuestas del Forms?' };
+  const cab = Array.from(filas[iCab], x => String(x == null ? '' : x)), n = cab.map(x => nomPelar(x).replace(/\s+/g, ' ').trim());
+  const idx = re => n.findIndex(x => re.test(x));
+  const col = { marca: idx(/marca temporal|timestamp/), cuil: idx(FB_COLUMNAS.cuil), apellido: idx(/^apellidos?$/), nombre: idx(/^nombres?$/), ayn: idx(/apellido.*nombre|nombre.*apellido/),
+    celular: idx(/celular|telefono|whatsapp/), alim: idx(/alimentacion/), mails: n.map((x, i) => /correo|e ?mail/.test(x) ? i : -1).filter(i => i >= 0) };
+  const conocidas = new Set([col.marca, col.cuil, col.apellido, col.nombre, col.ayn, col.celular, col.alim].concat(col.mails));
+  const cuerpo = filas.slice(iCab + 1).map(r => Array.from(r || [], x => String(x == null ? '' : x).trim())).filter(r => r.some(Boolean));
+  // Las fechas: las columnas con la fecha en el título y SI o NO en las respuestas.
+  const dias = [];
+  cab.forEach((t, i) => {
+    if (conocidas.has(i)) return; const fecha = faFechaDeTitulo(t); if (!fecha) return;
+    const vals = cuerpo.map(r => r[i] || '').filter(Boolean);
+    if (vals.length && vals.filter(v => faEsSi(v) || /^\s*no\b/i.test(v)).length < vals.length / 2) return;
+    dias.push({ i, fecha, titulo: t.trim() });
+  });
+  if (!dias.length) return { archivo, error: 'No encontré las columnas de las fechas (con la fecha en el título, como «Viernes 15/01», y SI o NO en las respuestas).' };
+  const resp = []; let sinCuil = 0;
+  cuerpo.forEach(r => {
+    const v = i => i < 0 ? '' : (r[i] || '');
+    const dig = v(col.cuil).replace(/\D/g, ''), cn = docNucleo(dig);
+    if (!cn || dig.length < 7) { sinCuil++; return; }
+    const mails = col.mails.map(v).filter(x => /@/.test(x));
+    resp.push({ cn, dig, marca: faMarca(v(col.marca)), apellido: v(col.apellido), nombres: v(col.nombre), ayn: v(col.ayn), celular: v(col.celular), alim: v(col.alim), mail: mails[mails.length - 1] || '',
+      si: dias.filter(d => faEsSi(v(d.i))).map(d => d.fecha), hay: dias.filter(d => v(d.i)).map(d => d.fecha) });
+  });
+  return { archivo, forms: faNombreForms(archivo), dias: [...new Set(dias.map(d => d.fecha))].sort(), resp, sinCuil, equipo: faEquipoDelArchivo(archivo), usar: true };
+}
+// Si se eligen otros archivos mientras se leían los anteriores, vale la última elección.
+let faLectura = 0;
+async function faLeer() {
+  const files = [...document.getElementById('faFile').files], prev = document.getElementById('faPrev'), yo = ++faLectura;
+  faLeidos = []; faBoton();
+  if (!files.length) { prev.innerHTML = ''; return; }
+  prev.innerHTML = '<div class="fbi-msg">Leyendo ' + files.length + ' planilla' + (files.length === 1 ? '' : 's') + '…</div>';
+  const l = [];
+  for (const f of files) { try { l.push(faAnalizar(f.name, await faFilasDeArchivo(f))); } catch (err) { l.push({ archivo: f.name, error: 'No pude leerla: ' + (err && err.message || err) }); } }
+  if (yo !== faLectura) return;
+  faLeidos = l; faPintar();
+}
+// Una respuesta por persona: de cada fecha, la más nueva; el grupo, el del último Forms de un grupo que contestó.
+function faJuntar() {
+  const por = new Map();
+  faLeidos.filter(x => !x.error && x.usar).forEach(x => x.resp.forEach(r => {
+    let p = por.get(r.cn); if (!p) por.set(r.cn, p = { cn: r.cn, dias: new Map(), datos: null, marca: '', primera: '', equipo: '', eqMarca: '', forms: new Set() });
+    const mk = r.marca || '';
+    r.hay.forEach(f => { const ya = p.dias.get(f); if (!ya || mk >= ya.marca) p.dias.set(f, { si: r.si.includes(f), marca: mk }); });
+    if (!p.datos || mk >= p.marca) { p.datos = r; p.marca = mk; }
+    if (mk && (!p.primera || mk < p.primera)) p.primera = mk;
+    if (x.equipo && (!p.equipo || mk >= p.eqMarca)) { p.equipo = x.equipo; p.eqMarca = mk; }
+    p.forms.add(x.forms);
+  }));
+  return [...por.values()].filter(p => p.dias.size);
+}
+// La disponibilidad del Arena de ese mes (la que más días tiene en el mes, si hubiera dos).
+function faGeneral(mes) {
+  const l = convs.filter(c => !c.archivada && esGeneral(c) && normArea(c.area) === 'movistar_arena' && slotsDe(c).some(s => String(s.fecha || '').startsWith(mes)));
+  const n = c => slotsDe(c).filter(s => String(s.fecha || '').startsWith(mes)).length;
+  return l.sort((a, b) => n(b) - n(a))[0] || null;
+}
+const faDiaTxt = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
+function faPintar() {
+  const prev = document.getElementById('faPrev'); if (!prev) return;
+  const enNomina = cn => people.some(p => docNucleo(p.cuit) === cn);
+  const cards = faLeidos.map((x, i) => {
+    if (x.error) return `<div class="hi-plan"><div class="hi-plan-cab"><b>${e(x.archivo)}</b></div><div class="fbi-msg fbi-mal">${e(x.error)}</div></div>`;
+    const fuera = new Set(x.resp.filter(r => !enNomina(r.cn)).map(r => r.cn)).size, dup = x.resp.length - new Set(x.resp.map(r => r.cn)).size;
+    const notas = [fuera ? fuera + (fuera === 1 ? ' no está' : ' no están') + ' en la nómina (se ven igual; para convocarlos hace falta la ficha)' : '', dup ? dup + (dup === 1 ? ' contestó dos veces: vale la última' : ' contestaron dos veces: vale la última') : '', x.sinCuil ? x.sinCuil + ' sin CUIL: ' + (x.sinCuil === 1 ? 'no se importa' : 'no se importan') : ''].filter(Boolean);
+    return `<div class="hi-plan${x.usar ? '' : ' hi-plan-no'}">
+      <div class="hi-plan-cab"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" ${x.usar ? 'checked' : ''} onchange="faLeidos[${i}].usar=this.checked;faPintar()"><b>${e(x.forms || x.archivo)}</b></label><small>${x.resp.length} respuesta${x.resp.length === 1 ? '' : 's'} · ${x.dias.map(faDiaTxt).join(', ')}</small></div>
+      <div class="fa-eq"><label for="faEq${i}">Equipo de los que contestaron este Forms</label><select class="fi" id="faEq${i}" onchange="faLeidos[${i}].equipo=this.value;faPintar()">${FA_EQUIPOS.map(([v, t]) => `<option value="${e(v)}"${v === x.equipo ? ' selected' : ''}>${e(t)}</option>`).join('')}</select></div>
+      ${notas.length ? '<div class="fbi-sub">' + notas.map(e).join(' · ') + '</div>' : ''}
+    </div>`;
+  }).join('');
+  const gente = faJuntar(), meses = [...new Set(gente.flatMap(p => [...p.dias.keys()]).map(f => f.slice(0, 7)))].sort();
+  const destino = meses.map(m => { const g = faGeneral(m); return g ? '«' + g.nombre + '» (ya está: se suman o se actualizan)' : '«Disponibilidad general · Arena · ' + dmNombreMes(m) + '» (se crea, con el link cerrado)'; });
+  const varios = gente.filter(p => p.forms.size > 1).length;
+  prev.innerHTML = cards + (gente.length ? `<div class="fa-res">${gente.length} persona${gente.length === 1 ? '' : 's'}${varios ? ' (' + varios + ' en más de un Forms: de cada fecha vale la respuesta más nueva)' : ''} van a ${destino.join(' y a ')}.</div>` : '');
+  faBoton();
+}
+function faBoton(txt) {
+  const b = document.getElementById('faBtn'); if (!b) return;
+  const n = faJuntar().length; b.disabled = faOcupado || !n;
+  b.textContent = txt || (n ? 'Importar ' + n + ' respuesta' + (n === 1 ? '' : 's') : 'Importar');
+}
+// ¿Ya está la columna «datos» (disponibilidad-datos.sql)? Sin ella se importan los días y el equipo sale sólo del historial.
+async function faHayColDatos() {
+  if (faDatosCol !== null) return faDatosCol;
+  try { const { error } = await sb.from('disponibilidad').select('datos').limit(1); faDatosCol = !error; } catch (_) { faDatosCol = false; }
+  return faDatosCol;
+}
+async function faImportar() {
+  if (faOcupado) return;
+  const gente = faJuntar(); if (!gente.length) return;
+  const meses = [...new Set(gente.flatMap(p => [...p.dias.keys()]).map(f => f.slice(0, 7)))].sort();
+  faOcupado = true; faBoton('Importando…');
+  const res = []; let error = null;
+  try { const conDatos = await faHayColDatos(); for (const mes of meses) res.push(await faImportarMes(mes, gente, conDatos)); }
+  catch (err) { error = err; }
+  finally { faOcupado = false; faBoton(); }
+  try { renderCvList(); } catch (_) {}
+  const prev = document.getElementById('faPrev');
+  if (error) { prev.insertAdjacentHTML('beforeend', '<div class="fa-res fbi-mal">No se pudo terminar: ' + e((error && (error.message || error.details)) || 'la base no aceptó el pedido') + '. Probá de nuevo: lo que ya entró no se repite.</div>'); return; }
+  const txt = r => '<div><b>' + e(r.g.nombre) + '</b>' + (r.creada ? ' (nueva)' : '') + ': ' + [r.nuevas ? r.nuevas + (r.nuevas === 1 ? ' respuesta nueva' : ' respuestas nuevas') : '', r.cambiadas ? r.cambiadas + (r.cambiadas === 1 ? ' actualizada' : ' actualizadas') : '', r.iguales ? r.iguales + (r.iguales === 1 ? ' ya estaba igual' : ' ya estaban igual') : '', r.masNuevas ? r.masNuevas + (r.masNuevas === 1 ? ' ya tenía una respuesta más nueva (por el link): quedó esa' : ' ya tenían una respuesta más nueva (por el link): quedó esa') : ''].filter(Boolean).join(' · ') + '.</div>';
+  prev.innerHTML = '<div class="fa-ok">✓ Listo.' + res.map(txt).join('') + (res.some(r => !r.conDatos) ? '<div class="fbi-sub" style="margin-top:6px">Falta correr disponibilidad-datos.sql en Supabase para guardar el equipo del Forms, el celular y la alimentación (los días ya quedaron).</div>' : '')
+    + '<div style="margin-top:10px">' + res.map(r => '<button class="btn btn-sec btn-sm" onclick="faVer(\'' + r.g.id + '\')">Ver ' + e(String(r.g.nombre).replace(/^Disponibilidad general · /, '')) + ' →</button>').join(' ') + '</div></div>';
+  const b = document.getElementById('faBtn'); if (b) { b.disabled = true; b.textContent = 'Importado'; }
+  toast('✓ Disponibilidad del Forms importada');
+}
+function faVer(id) { closeM('mFormsAr'); openDetail(id); openDispAdmin(); }
+async function faImportarMes(mes, gente, conDatos) {
+  const dias = [...new Set(gente.flatMap(p => [...p.dias.keys()]).filter(f => f.startsWith(mes)))].sort();
+  let g = faGeneral(mes), creada = false;
+  // Las columnas: un día por fecha del Forms (las que falten se suman a la general del mes).
+  const ts = g ? (Array.isArray(g.turnos) && g.turnos.length ? g.turnos.slice() : slotsDe(g).map(s => ({ id: s.id, fecha: s.fecha, horario: s.horario || '' }))) : [];
+  const slotDe = new Map(); ts.forEach(t => { if (t && t.fecha && !slotDe.has(t.fecha)) slotDe.set(t.fecha, t.id); });
+  let nuevos = 0; dias.forEach(d => { if (!slotDe.has(d)) { const t = { id: uid(), fecha: d, horario: '' }; ts.push(t); slotDe.set(d, t.id); nuevos++; } });
+  ts.sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
+  const fecha = [...new Set(ts.map(t => t.fecha))].join(',');
+  if (!g) {
+    const d = { id: uid(), nombre: 'Disponibilidad general · Arena · ' + dmNombreMes(mes), fecha, area: 'movistar_arena', descripcion: 'La disponibilidad del mes del Arena. Las respuestas llegaron por Google Forms y se importaron desde el panel.', horario: null, turnos: ts, venue: null, remuneracion: null, fecha_limite: null, link_whatsapp: null, contratos_habilitados: false, disp_abierta: false };
+    if (convs.some(x => 'disp_general' in x)) d.disp_general = true;
+    await sbUpsert('convocatorias', d); g = Object.assign({}, d, { puestos: [] }); convs.push(g); creada = true;
+  } else if (nuevos) { await sbUpdate('convocatorias', g.id, { turnos: ts, fecha }); Object.assign(g, { turnos: ts, fecha }); }
+  const { data: ex, error } = await sb.from('disponibilidad').select('*').eq('conv_id', g.id);
+  if (error) throw error;
+  const exPor = new Map((ex || []).map(r => [docNucleo(r.cuit), r]));
+  const filas = []; let nuevas = 0, cambiadas = 0, iguales = 0, masNuevas = 0;
+  // jsonb guarda las claves en otro orden: se comparan ordenadas.
+  const canon = o => o && typeof o === 'object' && !Array.isArray(o) ? JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]])) : JSON.stringify(o == null ? null : o);
+  const igual = (a, b) => canon(a) === canon(b);
+  gente.forEach(p => {
+    const fs = [...p.dias.entries()].filter(([f]) => f.startsWith(mes)); if (!fs.length) return;
+    const r0 = exPor.get(p.cn), per = people.find(x => docNucleo(x.cuit) === p.cn), dt = p.datos;
+    // Si después contestó por el link de la plataforma (o ya se importó una respuesta más nueva), queda esa.
+    if (r0 && r0.updated_at && p.marca && new Date(r0.updated_at) - new Date(p.marca) > 60000) { masNuevas++; return; }
+    const toca = new Set(fs.map(([f]) => slotDe.get(f)));
+    const fechas = [...new Set((Array.isArray(r0 && r0.fechas) ? r0.fechas : []).filter(id => !toca.has(id)).concat(fs.filter(([, x]) => x.si).map(([f]) => slotDe.get(f))))];
+    const digPer = per ? String(per.cuit || '').replace(/\D/g, '') : '';
+    const cuit = r0 ? r0.cuit : dt.dig.length === 11 ? dt.dig : digPer.length === 11 ? digPer : dt.dig;
+    const nombre = per ? per.nombre : nombrePropio([dt.nombres, dt.apellido].filter(Boolean).join(' ') || dt.ayn || '');
+    const marca = p.marca || (r0 && r0.updated_at) || new Date().toISOString();
+    const fila = { id: r0 ? r0.id : uid(), conv_id: g.id, cuit, nombre, fechas, created_at: (r0 && r0.created_at) || p.primera || marca, updated_at: marca };
+    if (conDatos) {
+      const ant = r0 && r0.datos && typeof r0.datos === 'object' ? r0.datos : {};
+      fila.datos = Object.assign({}, ant, { origen: 'forms', forms: [...new Set((Array.isArray(ant.forms) ? ant.forms : []).concat([...p.forms]))], apellido: dt.apellido, nombres: dt.nombres || (dt.apellido ? '' : dt.ayn),
+        celular: dt.celular, alimentacion: dt.alim, mail: dt.mail, equipo: p.equipo || ant.equipo || '' });
+    }
+    if (!r0) nuevas++;
+    else if (igual([...r0.fechas || []].sort(), [...fechas].sort()) && r0.nombre === nombre && (!conDatos || igual(r0.datos || null, fila.datos)) && new Date(r0.updated_at) - new Date(marca) === 0) { iguales++; return; }
+    else cambiadas++;
+    filas.push(fila);
+  });
+  for (let i = 0; i < filas.length; i += 200) await sbUpsert('disponibilidad', filas.slice(i, i + 200));
+  return { g, creada, nuevas, cambiadas, iguales, masNuevas, conDatos };
+}
+
 // ── LA PLANILLA DE UNA DISPONIBILIDAD DE UN SERVICIO FIJO (29-dic, Thomas, en «Boletería Teatro Colón @ SBS y Factory · 2 al
 // 10/1»: tocaba una celda y decía «No hay un show cargado el Sáb 2/1»; «si yo toco, que automáticamente se cree lo necesario
 // para que ya salga la convocatoria») ──
@@ -28426,19 +28721,22 @@ function exportarDisponibilidad() {
   if (!dispRows.length) { toast('Todavía no hay respuestas para exportar'); return; }
   const slots = dispSlotsVista();
   const colLabel = s => (fmtFechaCorta(s.fecha) + (s.horario ? ' ' + s.horario : '')).trim();
-  const hdrs = ['Persona', 'CUIT', 'Email', ...slots.map(colLabel), 'Turnos disponibles'];
-  const rows = dispRows.slice().sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es')).map(r => {
+  // 29-dic: en el Arena, con el equipo de cada una, y por equipo.
+  const conEq = !!dispEquiposDe(convs.find(x => x.id === currentConvId), c, []);
+  const eqDe = r => arEquipoDe(r, people.find(p => docNucleo(p.cuit) === docNucleo(r.cuit))), eqOrden = conEq ? arOrdenEquipos([...new Set(dispRows.map(eqDe))]) : [];
+  const hdrs = ['Persona', ...(conEq ? ['Equipo'] : []), 'CUIT', 'Email', ...slots.map(colLabel), 'Turnos disponibles'];
+  const rows = dispRows.slice().sort((a, b) => (conEq ? eqOrden.indexOf(eqDe(a)) - eqOrden.indexOf(eqDe(b)) : 0) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es')).map(r => {
     const rf = Array.isArray(r.fechas) ? r.fechas : [];
     const cn = docNucleo(r.cuit);
     const per = people.find(p => docNucleo(p.cuit) === cn);
     const sol = solicitudes.find(s => docNucleo(s.cuit) === cn);
-    const email = per?.email || sol?.email || '';
+    const email = per?.email || sol?.email || (r.datos && r.datos.mail) || '';
     const marks = slots.map(s => rf.includes(s.id) ? 'SÍ' : '');
     const total = slots.filter(s => rf.includes(s.id)).length;
-    return [r.nombre || '', r.cuit || '', email, ...marks, total];
+    return [r.nombre || '', ...(conEq ? [eqDe(r)] : []), r.cuit || '', email, ...marks, total];
   });
   const counts = slots.map(s => dispRows.filter(r => Array.isArray(r.fechas) && r.fechas.includes(s.id)).length);
-  const footer = ['Disponibles', '', '', ...counts, ''];
+  const footer = ['Disponibles', ...(conEq ? [''] : []), '', '', ...counts, ''];
   descargarExcel(`disponibilidad-${String(c.nombre || '').slice(0, 30).replace(/\s+/g, '-')}-${new Date().toISOString().slice(0, 10)}.xlsx`, [hdrs, ...rows, footer], 'Disponibilidad', { titulo: 'Disponibilidad · ' + (c.nombre || ''), subtitulo: dispRows.length + ' respuesta' + (dispRows.length === 1 ? '' : 's'), negritas: [rows.length + 1] });
 }
 // ── ROTACIÓN ──
