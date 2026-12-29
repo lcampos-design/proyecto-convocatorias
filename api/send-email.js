@@ -14,6 +14,10 @@ const REMITENTES_PERMITIDOS = [
   'convocatorias.arena@show-bs.com',
   'convocatorias.externos@show-bs.com'
 ];
+// La casilla general de RR. HH. (29-dic): los documentos para firmar del Corporativo (Legajos). Sólo con «Todo el panel»
+// (el rol admin), como el Corporativo; los mails de vacaciones salen de la misma casilla, desde el servidor.
+const REMITENTE_RRHH = 'rrhh@show-bs.com';
+const remitenteOk = (from, rol) => REMITENTES_PERMITIDOS.includes(casillaDe(from)) || (casillaDe(from) === REMITENTE_RRHH && rol === 'admin');
 // Tope de destinatarios por llamada: el panel manda de a uno (incluso en el envío
 // masivo, que itera). Un pedido con más es señal de abuso, no de uso normal.
 const MAX_DESTINATARIOS = 5;
@@ -355,7 +359,7 @@ export default async function handler(req, res) {
     res.status(400).json({ error: 'Faltan campos requeridos' }); return;
   }
 
-  if (!REMITENTES_PERMITIDOS.includes(casillaDe(from))) {
+  if (!remitenteOk(from, chk.rol)) {
     res.status(403).json({ error: 'Remitente no permitido' }); return;
   }
   const destinatarios = Array.isArray(to) ? to : [to];
