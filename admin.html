@@ -17956,8 +17956,10 @@ function tgElegirRender(desdeBusca) {
   else if (orden === 'descanso') lista.sort((a, b) => sn(a, b) || ((b.descanso == null ? -1 : b.descanso) - (a.descanso == null ? -1 : a.descanso)) || porNombre(a, b));
   else if (orden === 'shows') lista.sort((a, b) => sn(a, b) || ((shM.get(b.per.id) || 0) - (shM.get(a.per.id) || 0)) || porNombre(a, b));
   else if (orden === 'nombre') lista.sort((a, b) => sn(a, b) || porNombre(a, b));
-  const conDispo = cands.filter(x => x.fuente !== 'nomina' && !x.dijoNo).length, noPueden = cands.noPueden || 0;
-  document.getElementById('tgeResumen').innerHTML = `<span><strong>${lista.length}</strong> ${lista.length === 1 ? 'persona' : 'personas'}</span><span>${conDispo} con dispo para este turno</span>${noPueden ? `<span>${noPueden} ${noPueden === 1 ? 'avisó' : 'avisaron'} que no ${noPueden === 1 ? 'puede' : 'pueden'}: no ${noPueden === 1 ? 'se muestra' : 'se muestran'} (buscando por nombre, sí)</span>` : ''}${q ? '<span>la búsqueda también trae gente de la nómina sin dispo</span>' : ''}`;
+  // 29-dic: «con dispo» cuenta lo mismo que la tarjeta del turno (quien marcó ese día o turno); quien está anotada en una
+  // disponibilidad elegida a mano pero no marcó el día va aparte.
+  const conDispo = cands.filter(x => x.fuente !== 'nomina' && x.fuente !== 'general' && !x.dijoNo).length, sinMarcar = cands.filter(x => x.fuente === 'general' && !x.dijoNo).length, noPueden = cands.noPueden || 0;
+  document.getElementById('tgeResumen').innerHTML = `<span><strong>${lista.length}</strong> ${lista.length === 1 ? 'persona' : 'personas'}</span><span>${conDispo} con dispo para este turno</span>${sinMarcar ? `<span>${sinMarcar} ${sinMarcar === 1 ? 'anotada' : 'anotadas'} en otra disponibilidad, sin marcar este día</span>` : ''}${noPueden ? `<span>${noPueden} ${noPueden === 1 ? 'avisó' : 'avisaron'} que no ${noPueden === 1 ? 'puede' : 'pueden'}: no ${noPueden === 1 ? 'se muestra' : 'se muestran'} (buscando por nombre, sí)</span>` : ''}${q ? '<span>la búsqueda también trae gente de la nómina sin dispo</span>' : ''}`;
   const nota = x => {
     if (x.dijoNo) return '<span class="lr-n">Avisó que no puede este turno</span>';
     if (x.avisos.length) return '<span style="color:var(--tg-naranja)">' + e(x.avisos.join(' · ')) + '</span>';
@@ -25731,7 +25733,19 @@ async function cambiarTipoDispo(v) {
 // tengan días en común (entonces se ve cuántos días marcó cada uno, en vez de los días).
 let dispoVinculos = {};
 function dispVinculadas(c) { return (c && Array.isArray(dispoVinculos[c.id]) ? dispoVinculos[c.id] : []).filter(id => id !== c.id && convs.some(g => g.id === id)); }
+// 29-dic (Thomas, en «Teatro Colón · Enero 2027»: «me dice 3 con dispo y abro y son 21… se está mezclando lo de arriba,
+// que es diciembre, con lo de abajo, que es enero; hay que separar las disponibilidades por mes»): en un servicio fijo,
+// cada mes toma sólo las disponibilidades que tienen días en ese mes, también las vinculadas a su carpeta o a mano (la de
+// abonos del 10 al 30/12 estaba vinculada a la carpeta del Colón y a enero, y sus 21 aparecían en cada turno de enero).
+// Una sin días (no se sabe de qué mes es) sigue entrando.
+function dispMesesDe(x) { return new Set(slotsDe(x).map(s => String(s.fecha || '').slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m))); }
+function dispMismoMes(g, c) { const mg = dispMesesDe(g), mc = dispMesesDe(c); return !mg.size || !mc.size || [...mg].some(m => mc.has(m)); }
+const dispPorMes = c => !!c && esFijo(c.area) && !esGeneral(c);
 function dispGeneralesPara(c, parte) {
+  const l = dispGeneralesTodas(c, parte);
+  return dispPorMes(c) ? l.filter(g => dispMismoMes(g, c)) : l;
+}
+function dispGeneralesTodas(c, parte) {
   if (!c) return [];
   if (parte === undefined) parte = dispParte(c);
   const manual = dispVinculadas(c).map(id => convs.find(g => g.id === id)).filter(Boolean);
@@ -25760,7 +25774,7 @@ function dispGeneralesPara(c, parte) {
 function dispElegibles(c) {
   const ya = new Set([c.id].concat(dispGeneralesPara(c).map(g => g.id)));
   const ult = g => { const s = slotsDe(g); return (s[s.length - 1] || {}).fecha || ''; };
-  return convs.filter(g => !ya.has(g.id) && !g.archivada && esGeneral(g)).sort((a, b) => ult(b).localeCompare(ult(a)));
+  return convs.filter(g => !ya.has(g.id) && !g.archivada && esGeneral(g) && (!dispPorMes(c) || dispMismoMes(g, c))).sort((a, b) => ult(b).localeCompare(ult(a)));
 }
 async function dispGuardarVinculos(mapa) {
   const { data, error } = await sb.from('config').select('value').eq('key', 'dispo_vinculos').maybeSingle();
