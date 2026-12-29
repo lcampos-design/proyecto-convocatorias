@@ -606,6 +606,8 @@ button.dt-card span{font-size:12.5px;color:var(--r-muted);line-height:1.45}
 .dp-top .dp-ayuda{margin-top:8px;font-size:12px;color:var(--r-muted)}
 .dp-top .dp-jornadas{margin:8px 0 0}
 .dp-jornadas .dp-jor{width:auto;min-width:220px;max-width:360px;padding:5px 10px;font-size:12.5px;background:#fff}
+.dp-fijo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;margin:0 0 8px;font-size:12.5px;color:#52525b}
+.dp-fijo-mes{display:inline-flex;align-items:center;gap:6px 8px;flex-wrap:wrap}
 .disp-datos .pos-chip.ocupo{background:#fff;border-color:#d4d4d8;color:#3f3f46;font-weight:500}
 .dp-tabla{width:100%;font-size:13px}
 .dp-th{padding:10px 8px;font-size:12px;font-weight:600;color:var(--r-ink2);border-bottom:1px solid var(--r-line);text-align:center;white-space:nowrap;vertical-align:bottom}
@@ -9589,8 +9591,8 @@ function fijoMesesFaltan(k) { const ya = new Set(convs.filter(c => normArea(c.ar
 const fijoMesTxt = m => MESES_LARGOS[+m.slice(5) - 1].toLowerCase() + ' de ' + m.slice(0, 4);
 const fijoRangoTxt = l => l.length === 1 ? fijoMesTxt(l[0]) : fijoMesTxt(l[0]) + ' a ' + fijoMesTxt(l[l.length - 1]);
 // Una convocatoria por mes que falta: todos los días, un turno por día, sin publicar, sin dispo y sin puestos.
-async function fijoArmarMeses(k) {
-  const nom = areaLargo(k), faltan = fijoMesesFaltan(k); if (!faltan.length) return 0;
+async function fijoArmarMeses(k, soloMeses) {
+  const nom = areaLargo(k), faltan = soloMeses || fijoMesesFaltan(k); if (!faltan.length) return 0;
   const nuevas = faltan.map(m => {
     const [y, mm] = m.split('-').map(Number), n = new Date(y, mm, 0).getDate(), dias = Array.from({ length: n }, (_, i) => m + '-' + String(i + 1).padStart(2, '0'));
     const d = { id: uid(), nombre: nom + ' · ' + MESES_LARGOS[mm - 1] + ' ' + y, fecha: dias.join(','), area: k, venue: nom, descripcion: 'Servicio fijo: el mes completo.', horario: null,
@@ -25680,6 +25682,11 @@ function dispGeneralesPara(c, parte) {
   // En un show del Arena, sólo las disponibilidades del Arena (11-dic): nunca las de Externos, España o un servicio fijo;
   // las que quedaron para «Arena y Externos» valen mientras no haya una propia del Arena.
   if (dispDeArena(c)) { const propias = auto.filter(g => normArea(g.area) === 'movistar_arena'); auto = propias.length ? propias : auto.filter(g => { const a = normArea(g.area); return a === '' || a === 'ambas'; }); }
+  // Un servicio fijo, sólo las suyas (29-dic, Thomas, en «Teatro Colón · Enero 2027»: «me dice 42 disponibles y está mal,
+  // porque la disponibilidad sólo salió para 14 personas y por ahora contestaron 3»): las de ese mismo servicio y las
+  // vinculadas a su carpeta. Antes entraba cualquier general con días en común (la de Coordinadores/Supervisores de enero).
+  // Y al revés: la general de un fijo es de su gente; en otro evento entra sólo si se la elige o se la vincula a mano.
+  if (esFijo(c.area)) auto = auto.filter(g => normArea(g.area) === normArea(c.area)); else auto = auto.filter(g => !esFijo(g.area));
   return auto.concat(manual.filter(g => !auto.includes(g)));
 }
 // Las disponibilidades que se pueden elegir a mano: las generales que no estén archivadas, las más nuevas primero.
@@ -25768,7 +25775,9 @@ async function dispCargarFilas() {
 // Las convocatorias de las jornadas de una general (para ir a sumar a la gente a sus puestos).
 function dispConvsDeLaGeneral(g) {
   const dias = new Set(slotsDe(g).map(x => x.fecha));
-  return convs.filter(c => c.id !== g.id && !c.archivada && !esGeneral(c) && slotsDe(c).some(x => dias.has(x.fecha)))
+  // 29-dic: la de un servicio fijo, sólo los meses de ese servicio; la de otra área, sin los fijos (sus meses tienen todos los días).
+  const fijo = esFijo(g.area) ? normArea(g.area) : '';
+  return convs.filter(c => c.id !== g.id && !c.archivada && !esGeneral(c) && (fijo ? normArea(c.area) === fijo : !esFijo(c.area)) && slotsDe(c).some(x => dias.has(x.fecha)))
     .sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '') || String(a.nombre).localeCompare(String(b.nombre), 'es'));
 }
 // Ir a la convocatoria de una jornada, con la general abierta en su disponibilidad.
@@ -25837,6 +25846,7 @@ function dispQueEsHTML(c, f) {
   const que = juntas ? 'Las respuestas de las ' + nJ + ' disponibilidades juntas: una fila por persona, con los días de esta convocatoria que marcó en cualquiera. Debajo del nombre dice en cuál se anotó.'
     : sinDias ? 'Los que se anotaron en «' + f.nombre + '». No tiene días de esta convocatoria: se ve cuántos días marcó cada uno.'
     : ajena ? 'Los que se anotaron en «' + f.nombre + '» y pueden algún día de esta convocatoria.'
+    : gen && esFijo(f.area) ? 'Es la disponibilidad de un servicio fijo: cada uno marcó qué turnos puede. En la planilla («Ver como planilla»), tocar una celda la pone en ese turno del mes.'
     : gen ? 'Es una disponibilidad general: cada uno marcó qué días puede. Para sumarlos a un puesto, entrá a la convocatoria de la jornada.'
     : 'Los que se anotaron con el link de esta convocatoria.';
   // De quién son las respuestas: una lista (la elegida en el evento primero; después las que tienen más anotados).
@@ -26079,6 +26089,8 @@ function dispConvocIdx(fechas) {
 const dispPesoK = k => k === 'conf' ? 0 : k === 'no' ? 2 : 1;
 function dispPlanillaHTML(c, slots, visibles) {
   const idx = dispConvocIdx(slots.map(s => s.fecha)), hoy = hoyLocalISO();
+  // Servicio fijo (29-dic): cada columna es un turno del calendario del mes (dispFijoDestinos), no un show.
+  const fj = dispFijoDe(c), fjDest = fj ? dispFijoDestinos(fj, slots) : null;
   const diaLargo = f => { const d = new Date(f + 'T12:00:00'); return isNaN(d) ? f : ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'][d.getDay()] + ' ' + String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); };
   const marca = iso => { const d = new Date(iso); return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   // Fechas que ya pasaron: a cuáles fue (contrato sin anular, presente cargado o historial), haya respondido o no.
@@ -26090,13 +26102,15 @@ function dispPlanillaHTML(c, slots, visibles) {
     return m; };
   const dijoSi = (v, s) => Array.isArray(v.r.fechas) && v.r.fechas.includes(s.id);
   const sDia = slots.find(s => s.id === dispDiaF); if (!sDia) dispDiaF = '';
-  let filas = visibles.map(v => { const en = idx(v.per, v.r.cuit), fue = fueDe(v, en); return Object.assign({ en, fue, nConv: new Set(en.filter(it => it.k !== 'no').map(it => it.d)).size }, v); });
+  let filas = visibles.map(v => { const en = idx(v.per, v.r.cuit), fue = fueDe(v, en), fjm = fjDest ? dispFijoEstados(fjDest, v.per, v.r.cuit) : null;
+    return Object.assign({ en, fue, fjm, nConv: fjm ? [...fjm.values()].filter(it => it.k !== 'no').length : new Set(en.filter(it => it.k !== 'no').map(it => it.d)).size }, v); });
   // El filtro: SI o NO, en la fecha elegida (sin fecha: SI en alguna · NO en todas).
   if (dispResp) filas = filas.filter(v => { const si = sDia ? dijoSi(v, sDia) : slots.some(s => dijoSi(v, s)); return dispResp === 'si' ? si : !si; });
   if (dispPlOrden) filas.sort((a, b) => (dispPlOrden === 'menos' ? a.nConv - b.nConv : b.nConv - a.nConv) || String(a.r.nombre || '').localeCompare(String(b.r.nombre || ''), 'es'));
   const celda = (v, s) => {
     const puede = dijoSi(v, s), paso = pasadas.has(s.fecha), fue = v.fue.get(s.fecha);
     if (fue) return `<td class="dp-td pl-c pl-fue" style="cursor:default" title="${e('Fue: ' + fue + (puede ? '' : ' (en la disponibilidad había puesto que no)'))}">FUE</td>`;
+    if (fjDest) return dispFijoCelda(v, s, puede, paso, fjDest);
     const e1 = v.en.filter(it => it.d === s.fecha).sort((a, b) => dispPesoK(a.k) - dispPesoK(b.k))[0];
     const pu = e1 && ((e1.cv.puestos || []).find(p => p.id === e1.x.puestoId) || {}).nombre;
     const cl = !e1 ? '' : e1.k === 'conf' ? ' pl-conf' : e1.k === 'no' ? ' pl-no' : ' pl-conv';
@@ -26108,19 +26122,272 @@ function dispPlanillaHTML(c, slots, visibles) {
     // Apellido y nombre: los de la inscripción, que vienen separados; si no, el último del nombre completo.
     const ap = sol && sol.apellido ? nombrePropio(sol.apellido) : (an.apellido || an.nombre), no = sol && sol.apellido ? nombrePropio(sol.nombres || '') : (an.apellido ? an.nombre : '');
     const nom = per ? `<button class="disp-nom" onclick="dispVerPersona('${per.id}')" title="Ver la ficha">${e(ap)}</button>` : e(ap);
-    const dConv = [...new Set(v.en.filter(it => it.k !== 'no').map(it => it.d))].sort().map(d => diaCorto(d)).join(' · '), dFue = [...v.fue.entries()].sort().map(([d, n]) => diaCorto(d) + ' ' + n).join(' · ');
+    const dConv = v.fjm ? [...v.fjm.values()].filter(it => it.k !== 'no').sort((a, b) => String(a.t.fecha).localeCompare(String(b.t.fecha))).map(it => diaCorto(it.t.fecha) + (it.t.nombre ? ' ' + it.t.nombre : '')).join(' · ') : [...new Set(v.en.filter(it => it.k !== 'no').map(it => it.d))].sort().map(d => diaCorto(d)).join(' · '), dFue = [...v.fue.entries()].sort().map(([d, n]) => diaCorto(d) + ' ' + n).join(' · ');
     return `<tr><td class="dp-td pl-t">${e(marca(v.r.updated_at || v.r.created_at || ''))}</td><td class="dp-td pl-i">${nom}${per ? '' : ' <span class="disp-fuera" title="' + (sol ? 'Se inscribió, no está en la nómina' : 'No está en la plataforma') + '">fuera de la nómina</span>'}</td><td class="dp-td pl-i">${e(no)}</td><td class="dp-td pl-t">${e(v.r.cuit || '')}</td><td class="dp-td pl-t">${e((per && per.tel) || (sol && sol.tel) || '')}</td><td class="dp-td pl-t">${e((solicitudDe(per || { cuit: v.r.cuit }) || {}).alimentacion || '')}</td><td class="dp-td pl-n" title="${e(dConv || 'Todavía sin convocar en estas fechas')}">${v.nConv}</td><td class="dp-td pl-n" title="${e(dFue || 'Sin shows registrados en estas fechas')}">${v.fue.size}</td>${slots.map(s => celda(v, s)).join('')}</tr>`; }).join('');
-  const pie = slots.map(s => { const si = filas.filter(v => dijoSi(v, s)).length, cv = filas.filter(v => v.en.some(it => it.d === s.fecha && it.k !== 'no')).length, fu = filas.filter(v => v.fue.has(s.fecha)).length; return `<td class="dp-tot" title="Dijeron que sí · ${pasadas.has(s.fecha) ? 'fueron' : 'ya convocados'}">${si} sí · ${pasadas.has(s.fecha) ? fu + ' fueron' : cv + ' conv.'}</td>`; }).join('');
+  const pie = slots.map(s => { const si = filas.filter(v => dijoSi(v, s)).length, cv = filas.filter(v => v.fjm ? !!v.fjm.get(s.id) && v.fjm.get(s.id).k !== 'no' : v.en.some(it => it.d === s.fecha && it.k !== 'no')).length, fu = filas.filter(v => v.fue.has(s.fecha)).length; return `<td class="dp-tot" title="Dijeron que sí · ${pasadas.has(s.fecha) ? 'fueron' : 'ya convocados'}">${si} sí · ${pasadas.has(s.fecha) ? fu + ' fueron' : cv + ' conv.'}</td>`; }).join('');
   const bt = (k, txt) => `<button class="btn btn-sm ${dispResp === k ? 'btn-pri' : 'btn-sec'}" onclick="dispResp='${k}';renderDispBody()">${txt}</button>`;
   const filtro = `<div class="disp-filtros" style="margin-top:0"><select class="filt" onchange="dispDiaF=this.value;renderDispBody()" title="La fecha por la que se filtra"><option value="">Todas las fechas</option>${slots.map(s => `<option value="${e(s.id)}"${s.id === dispDiaF ? ' selected' : ''}>${e(diaLargo(s.fecha).toLowerCase())}${s.nombre ? ' · ' + e(s.nombre) : ''}</option>`).join('')}</select>${bt('', 'Todas')}${bt('si', 'SI')}${bt('no', 'NO')}<select class="filt" onchange="dispPlOrden=this.value;renderDispBody()" title="En qué orden"><option value="">Por nombre</option><option value="menos"${dispPlOrden === 'menos' ? ' selected' : ''}>Menos convocadas primero</option><option value="mas"${dispPlOrden === 'mas' ? ' selected' : ''}>Más convocadas primero</option></select><span style="font-size:12px;color:#6b7280">${filas.length} respuesta${filas.length === 1 ? '' : 's'}</span></div>`;
-  return filtro + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Alimentación</th><th class="dp-th" title="En cuántas de estas fechas está convocada">Conv.</th><th class="dp-th" title="A cuántos shows de estas fechas fue">Fue</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot"></td><td class="dp-tot dp-tot-t" colspan="2" title="Dijeron que sí · ya convocados (o fueron, si la fecha pasó)">Sí · convocados</td><td class="dp-tot" colspan="5"></td>${pie}</tr></tfoot></table></div>
-  <div class="dp-ley"><span><span class="pl-ley pl-conv"></span> convocada, sin responder</span><span><span class="pl-ley pl-conf"></span> confirmó</span><span><span class="pl-ley pl-no"></span> dijo que no</span><span><span class="pl-ley pl-fue"></span> fue (fecha pasada)</span><span>Tocá una celda para convocarla ese día (o sacárselo) · tocá el apellido para ver la ficha</span></div>`;
+  return filtro + (fj ? dispFijoBarraHTML(fj, fjDest) : '') + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Alimentación</th><th class="dp-th" title="En cuántas de estas fechas está convocada">Conv.</th><th class="dp-th" title="A cuántos shows de estas fechas fue">Fue</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot"></td><td class="dp-tot dp-tot-t" colspan="2" title="Dijeron que sí · ya convocados (o fueron, si la fecha pasó)">Sí · convocados</td><td class="dp-tot" colspan="5"></td>${pie}</tr></tfoot></table></div>
+  <div class="dp-ley"><span><span class="pl-ley pl-conv"></span> convocada, sin responder</span><span><span class="pl-ley pl-conf"></span> confirmó</span><span><span class="pl-ley pl-no"></span> dijo que no</span><span><span class="pl-ley pl-fue"></span> fue (fecha pasada)</span><span>${fj ? 'Tocá una celda para ponerla en ese turno del calendario del mes, sin mail (o sacarla)' : 'Tocá una celda para convocarla ese día (o sacárselo)'} · tocá el apellido para ver la ficha</span></div>`;
 }
-// Pintar: convocarla al show de ese día; si ya está pintada, sacarle el día.
-function dispPintar(cn, fecha) {
+// ── LA PLANILLA DE UNA DISPONIBILIDAD DE UN SERVICIO FIJO (29-dic, Thomas, en «Boletería Teatro Colón @ SBS y Factory · 2 al
+// 10/1»: tocaba una celda y decía «No hay un show cargado el Sáb 2/1»; «si yo toco, que automáticamente se cree lo necesario
+// para que ya salga la convocatoria») ──
+// En un fijo no hay shows: cada columna de la disponibilidad es un turno del calendario del mes (la convocatoria de ese mes del
+// servicio, con su grilla de Turnos). Tocar la celda pone a la persona en ese turno, «Sin mail», como el calendario; si falta
+// algo, se crea: el mes (como «Armar los meses»), el día, el turno (con lo de su fila de la grilla: nombre, cupo, monto y
+// puesto; o con el horario de la disponibilidad), el puesto (el del mes más cercano) o un lugar más en el turno (preguntando).
+// Tocar una pintada la saca de ese turno (si ya tenía el mail o confirmó, preguntando y ofreciendo el aviso de cancelación).
+// La confirmación se manda después, desde el mes: arriba de la planilla está «Mandar la confirmación».
+// Sólo si lo que está abierto es del servicio fijo (su disponibilidad o un mes): un evento de Externos con la general de un fijo
+// sigue convocando a su evento.
+function dispFijoDe(c) { return c && esFijo(c.area) ? { area: normArea(c.area), c, f: dispConvFuente() || c } : null; }
+// La columna con su franja (slotsDe no la trae): la del turno de la disponibilidad.
+function dispFijoSlot(fj, s) {
+  const t = [fj.f, fj.c].map(g => (Array.isArray(g && g.turnos) ? g.turnos : []).find(z => z && z.id === s.id)).find(Boolean);
+  return Object.assign({}, s, { franja: (t && t.franja) || s.franja || '' });
+}
+// «08.30 a 14.30» y «8:30 a 14:30» son el mismo horario.
+const dispHh = h => (String(h || '').match(/\d{1,2}[:.h]\d{2}/g) || []).map(x => { const [a, b] = x.split(/[:.h]/); return a.padStart(2, '0') + ':' + b; }).join('-');
+const dispFranja = t => t && TG_FRANJAS.includes(t.franja) ? t.franja : franjaDeHorario(t && t.horario);
+const dispConHora = s => !!(s && (String(s.horario || '').trim() || TG_FRANJAS.includes(s.franja)));
+const dispMesN = m => { const [y, mm] = String(m || '').split('-').map(Number); return (y || 0) * 12 + (mm || 0); };
+// Los otros meses del mismo servicio, del más cercano al más lejano.
+function dispFijoOtrosMeses(cv, filtro) {
+  const m = dispMesN(mesDeConv(cv));
+  return convs.filter(x => x.id !== cv.id && !esGeneral(x) && normArea(x.area) === normArea(cv.area) && (!filtro || filtro(x))).sort((a, b) => Math.abs(dispMesN(mesDeConv(a)) - m) - Math.abs(dispMesN(mesDeConv(b)) - m));
+}
+// La convocatoria del mes del servicio: la abierta, si es de ese mes; si no, la que tiene ese día, la que tiene gente, la primera.
+function dispFijoMeses(area, mes) { return convs.filter(cv => !esGeneral(cv) && normArea(cv.area) === area && cfDias(cv).some(d => d.slice(0, 7) === mes)); }
+function dispFijoMes(fj, fecha) {
+  const l = dispFijoMeses(fj.area, String(fecha).slice(0, 7)).filter(cv => !cv.archivada); if (!l.length) return null;
+  const n = cv => posts.filter(x => x.convId === cv.id).length, dia = cv => cfDias(cv).includes(fecha) ? 1 : 0;
+  return l.find(cv => cv.id === fj.c.id) || l.slice().sort((a, b) => dia(b) - dia(a) || n(b) - n(a) || String(a.created_at || '').localeCompare(String(b.created_at || '')))[0];
+}
+// El turno del mes que corresponde a esa columna: el del mismo horario; si no, el de la misma franja (si es uno). Una columna
+// sin horario ni franja («Todas juntas»): el único turno de ese día. Sin la grilla de Turnos, el turno del día.
+function dispFijoTurno(cv, s, unaEseDia) {
+  const ts = cfTurnosDia(cv, s.fecha), nom = ts.filter(t => t.nombre);
+  if (!tgEsGrilla(cv)) return ts[0] || null;
+  if (!nom.length) return null;
+  const h = dispHh(s.horario), fr = dispConHora(s) ? dispFranja(s) : '';
+  if (h) { const t = nom.find(t => dispHh(t.horario) === h); if (t) return t; }
+  if (fr) { const l = nom.filter(t => dispFranja(t) === fr); if (l.length === 1) return l[0]; }
+  return !h && !fr && nom.length === 1 && unaEseDia ? nom[0] : null;
+}
+function dispFijoDestinos(fj, slots) {
+  const porDia = new Map(); slots.forEach(s => porDia.set(s.fecha, (porDia.get(s.fecha) || 0) + 1));
+  const m = new Map();
+  slots.forEach(s0 => { const s = dispFijoSlot(fj, s0), cv = dispFijoMes(fj, s.fecha), una = porDia.get(s.fecha) === 1; m.set(s.id, { s, cv, t: cv ? dispFijoTurno(cv, s, una) : null, una }); });
+  return m;
+}
+// Sus postulaciones en ese mes (por su ficha o por su documento: dos fichas con el mismo CUIL son una).
+function dispFijoPostsDe(cv, per, cuit) {
+  const doc = docNucleo(cuit || (per && per.cuit));
+  return posts.filter(x => x.convId === cv.id && ((per && x.personaId === per.id) || (doc && docNucleo(x.cuit || (personaPorId(x.personaId) || {}).cuit) === doc)));
+}
+// Por columna, en qué está la persona: { k: 'conf' | 'conv' | 'no', st, txt, x, cv, t }. Una columna sin horario («Todas
+// juntas») mira todos los turnos de ese día.
+function dispFijoEstados(dest, per, cuit) {
+  const out = new Map(), cache = new Map();
+  dest.forEach((d, id) => {
+    if (!d.cv) return;
+    const ts = d.t ? [d.t] : dispConHora(d.s) ? [] : cfTurnosDia(d.cv, d.s.fecha); if (!ts.length) return;
+    if (!cache.has(d.cv.id)) cache.set(d.cv.id, dispFijoPostsDe(d.cv, per, cuit));
+    const rank = z => (z.x.estado === 'rechazado' || z.st === 'rechazado' ? 0 : 10) + (CF_PRIO[z.st] || 0);
+    const z = cache.get(d.cv.id).flatMap(x => ts.map(t => ({ x, t, st: asignacionesDe(x)[t.id] }))).filter(z => z.st).sort((a, b) => rank(b) - rank(a))[0];
+    if (!z) return;
+    const fuera = z.x.estado === 'rechazado', no = fuera || z.st === 'rechazado';
+    out.set(id, { k: no ? 'no' : z.st === 'confirmado' ? 'conf' : 'conv', st: z.st, txt: fuera ? 'No viene' : CF_EST[z.st] || z.st, x: z.x, cv: d.cv, t: z.t });
+  });
+  return out;
+}
+function dispFijoCelda(v, s, puede, paso, dest) {
+  const d = dest.get(s.id) || {}, it = v.fjm && v.fjm.get(s.id), cn = docNucleo(v.r.cuit);
+  const cl = !it ? '' : it.k === 'conf' ? ' pl-conf' : it.k === 'no' ? ' pl-no' : ' pl-conv';
+  const donde = d.cv ? d.cv.nombre + (d.t ? ' · ' + (cfTurnoTxt(d.t) || 'el turno del día') : ' (se crea el turno)') : 'el calendario del mes (se arma)';
+  const tit = it ? it.cv.nombre + ' · ' + (cfTurnoTxt(it.t) || tgDia(it.t.fecha)) + ' · ' + it.txt + (paso ? '' : it.k === 'no' ? '. Tocá para ponerla igual.' : '. Tocá para sacarla de ese turno.')
+    : (puede ? 'Puede.' : 'Dijo que no puede.') + (paso ? ' La fecha ya pasó.' : (puede ? ' Tocá para ponerla en ' : ' Tocá para ponerla igual en ') + donde + ', sin mail.');
+  return `<td class="dp-td pl-c${cl}"${paso ? ' style="cursor:default"' : ''} title="${e(tit)}"${paso ? '' : ` onclick="dispPintar('${e(cn)}','${e(s.fecha)}','${e(s.id)}')"`}>${puede ? 'SI' : 'NO'}</td>`;
+}
+// Arriba de la planilla: el mes (o los meses) del servicio, cuántos hay, cuántos sin mail y el botón para mandarles.
+function dispFijoBarraHTML(fj, dest) {
+  const meses = new Map(); dest.forEach(d => { const k = String(d.s.fecha).slice(0, 7); if (!meses.get(k)) meses.set(k, d.cv || null); });
+  const partes = [...meses].sort((a, b) => a[0].localeCompare(b[0])).map(([m, cv]) => {
+    if (!cv) return '<span class="dp-fijo-mes">' + e(areaLargo(fj.area)) + ' · ' + e(nombreDeMes(m)) + ': todavía no está armado; se arma solo al poner a la primera persona</span>';
+    const gente = cfGente(cv).length, sin = cfPendientes(cv, 'sin').length;
+    return '<span class="dp-fijo-mes"><span>' + e(cv.nombre) + ' · ' + gente + (gente === 1 ? ' persona' : ' personas') + (sin ? ' · ' + sin + ' sin mail' : '') + '</span>'
+      + (sin ? '<button class="btn btn-primary btn-xs" onclick="dispFijoIr(\'' + cv.id + '\', true)" title="Abre el mes y la ventana del envío: cada persona recibe el mail con sus días y los botones para confirmar">Mandar la confirmación</button>' : '')
+      + '<button class="btn btn-sec btn-xs" onclick="dispFijoIr(\'' + cv.id + '\')" title="El calendario del mes, con quién va cada día">Abrir el mes</button></span>';
+  });
+  return '<div class="dp-fijo">' + partes.join('') + '</div>';
+}
+function dispFijoIr(id, mandar) { closeM('mDispAdmin'); openDetail(id); if (mandar) cfEnvioAbrir({ modo: 'sin' }); }
+let dispFijoOcupado = false;
+async function dispFijoPintar(per, s, fj) {
+  if (dispFijoOcupado) { toast('Esperá: se está guardando lo anterior'); return; }
+  if (!asignacionesEnBase) { toast('Falta correr turnos-acreditaciones.sql en Supabase'); return; }
+  dispFijoOcupado = true;
+  try { await dispFijoPintarYa(per, s, fj); } finally { dispFijoOcupado = false; }
+  dispFijoRepintar();
+}
+function dispFijoRepintar() { tgIdx = null; [renderDispBody, renderPuestos, renderDetStats, renderCalFijo].forEach(fn => { try { fn(); } catch (_) {} }); }
+async function dispFijoPintarYa(per, s, fj) {
+  const unaEseDia = dispSlotsVista().filter(x => x.fecha === s.fecha).length <= 1, nom = nombrePropio(per.nombre || '');
+  let cv = dispFijoMes(fj, s.fecha);
+  // Ya está en ese turno: se la saca (si ya tenía el mail o confirmó, preguntando).
+  if (cv) {
+    const it = dispFijoEstados(new Map([[s.id, { s, cv, t: dispFijoTurno(cv, s, unaEseDia) }]]), per, per.cuit).get(s.id);
+    if (it && it.k !== 'no') {
+      const x = it.x, st = it.st, t = it.t;
+      if (st !== 'propuesto' && !confirm('¿Sacar a ' + nom + ' de ' + (cfTurnoTxt(t) || 'ese día') + ' del ' + tgDiaLargo(t.fecha).toLowerCase() + '? (' + it.txt + ')')) return;
+      if (await tgQuitar(x, t.id)) { toast('✓ ' + nom + ' fuera de ' + (t.nombre || 'ese día') + ' del ' + tgDia(t.fecha)); if (TG_YA_AVISADO.includes(st)) setTimeout(() => tgOfrecerCancelacion(x, cv, t, st), 60); }
+      return;
+    }
+  }
+  const hechos = [];
+  // El mes: si no está, se arma (como «Armar los meses»: todos los días, sin publicar).
+  if (!cv) {
+    const mes = String(s.fecha).slice(0, 7);
+    if (dispFijoMeses(fj.area, mes).some(x => x.archivada)) { toast(areaLargo(fj.area) + ' · ' + nombreDeMes(mes) + ' está archivada: desarchivala para poner gente'); return; }
+    if (await fijoArmarMeses(fj.area, [mes]) <= 0) return;
+    cv = dispFijoMes(fj, s.fecha); if (!cv) return;
+    hechos.push('el mes');
+    try { renderCvList(); } catch (_) {}
+  }
+  const r = await dispFijoTurnoListo(cv, s, unaEseDia, per, fj, hechos); if (!r) return;
+  if (r.elegir) { dispFijoElegir(per, cv, s, r.elegir, fj); return; }
+  await dispFijoConvocar(per, cv, r.t, fj, hechos);
+}
+// El turno de esa columna en el mes, listo para usar: si al mes le falta el día o el turno, se agregan.
+async function dispFijoTurnoListo(cv, s, una, per, fj, hechos) {
+  await tgTurnosAlDia(cv);
+  if (!cfDias(cv).includes(s.fecha)) {
+    const fechas = cfDias(cv).concat(s.fecha).sort().join(',');
+    try { await sbUpdate('convocatorias', cv.id, { fecha: fechas }); cv.fecha = fechas; } catch (_) { return null; }
+    hechos.push('el día');
+  }
+  const grilla = tgEsGrilla(cv), conGente = posts.some(x => x.convId === cv.id && Object.keys(asignacionesDe(x)).length);
+  // Sin la grilla de Turnos: el turno del día (como tocar el día en el calendario). Si la disponibilidad es por turnos y el
+  // mes todavía no tiene a nadie (uno recién armado), se arma la grilla con ese turno.
+  if (!grilla && (!dispConHora(s) || conGente)) { const t2 = await cfAsegurarTurno(cv, s.fecha); return t2 ? { t: t2 } : null; }
+  if (grilla) { const t = dispFijoTurno(cv, s, una); if (t) return { t }; }
+  const nomDia = cfTurnosDia(cv, s.fecha).filter(z => z.nombre);
+  if (!dispConHora(s)) {
+    if (nomDia.length) return { elegir: nomDia };
+    toast('Ese día no tiene turnos en ' + cv.nombre + ': cargalos en su grilla de Turnos'); return null;
+  }
+  const datos = dispFijoMolde(cv, s);
+  if (!datos.puestoId) { const pid = await dispFijoPuesto(cv, per, '', fj, hechos); if (!pid) return null; datos.puestoId = pid; }
+  const ts = tgTurnos(cv), viejo = ts.find(z => z.fecha === s.fecha && !z.nombre);
+  const nuevo = viejo ? Object.assign({}, viejo, datos) : Object.assign({ id: uid(), fecha: s.fecha }, datos);
+  const nuevos = viejo ? ts.map(z => z.id === viejo.id ? nuevo : z) : ts.concat([nuevo]);
+  try { await sbUpdate('convocatorias', cv.id, { turnos: nuevos }); cv.turnos = nuevos; } catch (_) { return null; }
+  hechos.push('el turno ' + nuevo.nombre);
+  return { t: nuevo };
+}
+// Lo que lleva el turno nuevo: lo de su fila de la grilla (el mismo horario o la misma franja), como tocar una celda vacía de la
+// grilla; si no, el nombre, la franja y el cupo del mismo horario en el mes más cercano (el monto queda el del servicio, 6 u 8
+// hs.); si tampoco, el horario de la disponibilidad.
+function dispFijoMolde(cv, s) {
+  const h = dispHh(s.horario), fr = dispFranja(s), filas = tgEsGrilla(cv) ? tgGrilla(cv).filas : [];
+  let f = (h && filas.find(f => dispHh(f.horario) === h || tgTurnos(cv).some(t => t.nombre && tgClave(t) === f.clave && dispHh(t.horario) === h))) || null;
+  if (!f && fr) { const l = filas.filter(z => dispFranja(z) === fr); if (l.length === 1) f = l[0]; }
+  if (f) return { nombre: f.nombre, franja: f.franja || '', horario: s.horario || f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: (cv.puestos || []).some(p => p.id === f.puestoId) ? f.puestoId : '', pago: f.pago === 'periodo' ? 'periodo' : '' };
+  if (h) for (const o of dispFijoOtrosMeses(cv, tgEsGrilla)) {
+    const t = tgTurnos(o).find(z => z.nombre && dispHh(z.horario) === h);
+    if (t) return { nombre: t.nombre, franja: t.franja || '', horario: s.horario || t.horario || '', cupo: Math.max(1, Number(t.cupo) || 1), monto: '', puestoId: '', pago: '' };
+  }
+  const fra = TG_FRANJAS.includes(s.franja) ? s.franja : '';
+  return { nombre: s.franja ? 'Turno ' + String(s.franja).toLowerCase() : fr ? 'Turno ' + fr.toLowerCase() : 'Turno', franja: fra, horario: String(s.horario || '').trim(), cupo: 1, monto: '', puestoId: '', pago: '' };
+}
+// El puesto: el del turno, el suyo en ese mes, el primero; sin puestos, el del mes más cercano del servicio (nombre,
+// remuneración y descripción) y, si ninguno tiene, se pregunta el nombre (es el que dice el contrato).
+async function dispFijoPuesto(cv, per, pid, fj, hechos) {
+  const ps = cv.puestos || [];
+  if (pid && ps.some(p => p.id === pid)) return pid;
+  const suya = posts.find(x => x.convId === cv.id && x.personaId === per.id && x.estado !== 'rechazado' && ps.some(p => p.id === x.puestoId));
+  if (suya) return suya.puestoId;
+  if (ps.length) return ps[0].id;
+  const otro = dispFijoOtrosMeses(cv, x => (x.puestos || []).length)[0], p0 = otro && otro.puestos[0];
+  let nombre = p0 ? p0.nombre : '';
+  if (!nombre) {
+    const area = areaLargo(fj.area), base = String((fj.f && fj.f.nombre) || '').split(/\s+[@·—-]\s+/)[0];
+    const guess = base.toLowerCase().includes(area.toLowerCase()) ? base.slice(0, base.toLowerCase().indexOf(area.toLowerCase())).trim() : '';
+    nombre = (prompt(cv.nombre + ' todavía no tiene puestos.\n\nNombre del puesto (es el que va a decir el contrato):', guess) || '').trim(); if (!nombre) return null;
+  }
+  const d = { id: uid(), conv_id: cv.id, nombre, cupos: 1, area: null, descripcion: (p0 && (p0.desc || p0.descripcion)) || null, remuneracion: (p0 && p0.remuneracion) || null };
+  try { await sbUpsert('puestos', d); } catch (_) { toast('No se pudo crear el puesto'); return null; }
+  if (!cv.puestos) cv.puestos = [];
+  cv.puestos.push({ id: d.id, nombre, cupos: 1, area: '', desc: d.descripcion || '', remuneracion: d.remuneracion || '', alConfirmar: false });
+  hechos.push('el puesto ' + nombre);
+  return d.id;
+}
+// Ponerla en el turno, «Sin mail» (como «Agregar» del calendario o asignar en la grilla).
+async function dispFijoConvocar(per, cv, t, fj, hechos) {
+  hechos = hechos || [];
+  const nom = nombrePropio(per.nombre || ''), todas = dispFijoPostsDe(cv, per, per.cuit), vivas = todas.filter(x => x.estado !== 'rechazado');
+  let x = vivas.find(z => asignacionesDe(z)[t.id]) || vivas.find(z => z.personaId === per.id) || vivas[0] || null;
+  const st = x && asignacionesDe(x)[t.id], cual = (t.nombre || 'el turno') + ' del ' + tgDia(t.fecha);
+  if (st && st !== 'rechazado') { toast(nom + ' ya está en ' + cual); return; }
+  if (st === 'rechazado' && !confirm(nom + ' avisó que no puede ' + cual + '. ¿Ponerla igual?')) return;
+  if (!vivas.length && todas.length && !confirm(nom + ' quedó como «No viene» en ' + cv.nombre + '. ¿Ponerla igual en ' + cual + '?')) return;
+  // El lugar: con la grilla, si el turno ya está completo, se pregunta si se le suma uno.
+  if (t.nombre) {
+    const cupo = Math.max(1, Number(t.cupo) || 1);
+    if (tgActivos(cv.id, t.id).length >= cupo) {
+      if (!confirm(cual.charAt(0).toUpperCase() + cual.slice(1) + ' ya tiene ' + (cupo === 1 ? 'su lugar ocupado' : 'sus ' + cupo + ' lugares ocupados') + '. ¿Sumarle un lugar y poner a ' + nom + '?')) return;
+      await tgTurnosAlDia(cv);
+      const ts = tgTurnos(cv), y = ts.find(z => z.id === t.id); if (!y) { toast('Ese turno ya no está: volvé a abrir la disponibilidad'); return; }
+      const nuevos = ts.map(z => z.id === t.id ? Object.assign({}, z, { cupo: Math.max(cupo, Number(z.cupo) || 1) + 1 }) : z);
+      try { await sbUpdate('convocatorias', cv.id, { turnos: nuevos }); cv.turnos = nuevos; } catch (_) { return; }
+      t = tgSlot(cv, t.id); hechos.push('un lugar más');
+    }
+  }
+  const puestoId = x ? x.puestoId : await dispFijoPuesto(cv, per, tgPuestoDef(cv, t.puestoId), fj, hechos); if (!puestoId) return;
+  const pu = (cv.puestos || []).find(p => p.id === puestoId);
+  const ch = pu ? choquesDeFecha(per, cv, pu, [t.fecha]).filter(z => !z.mismaConv) : [];
+  if (ch.length && !confirm(nom + ' ya está en ' + choqueTxt(ch) + '.\n\n¿Ponerla igual en ' + cual + '?')) return;
+  try {
+    if (!x) {
+      x = { id: uid(), convId: cv.id, puestoId, personaId: per.id, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: { [t.id]: 'propuesto' }, cuit: per.cuit || null, confirmacion: null };
+      await sbInsert('postulaciones', [{ id: x.id, conv_id: cv.id, puesto_id: puestoId, persona_id: per.id, nombre: per.nombre, estado: 'aprobado', notas: null, asignaciones: x.asignaciones }]);
+      posts.push(x);
+      // Que el cupo del puesto alcance para todos los del mes (como «Agregar» del calendario).
+      const n = posts.filter(z => z.convId === cv.id && z.puestoId === puestoId && z.estado !== 'rechazado').length;
+      if (pu && (Number(pu.cupos) || 0) < n) { pu.cupos = n; try { await sbUpdate('puestos', pu.id, { cupos: n }); } catch (_) {} }
+    } else {
+      if (!(await tgGuardarAsig(x, Object.assign({}, asignacionesDe(x), { [t.id]: 'propuesto' })))) return;
+      if (!esAprobado(x)) { await sbUpdate('postulaciones', x.id, { estado: 'aprobado' }); x.estado = 'aprobado'; }
+    }
+  } catch (_) { return; }
+  toast('✓ ' + nom + ' en ' + cual + ', sin mail' + (hechos.length ? ' (se creó ' + listaY(hechos) + ')' : ''));
+}
+// Un día con varios turnos y una columna sin horario («Todas juntas»): se elige en cuál.
+function dispFijoElegir(per, cv, s, lista, fj) {
+  dispPint = { fijo: true, perId: per.id, convId: cv.id, turnoId: lista[0].id, fj };
+  document.getElementById('pintTitulo').textContent = 'Poner a ' + nombrePropio(per.nombre || '') + ' · ' + diaCorto(s.fecha);
+  document.getElementById('pintCuerpo').innerHTML = '<div style="font-size:13px;color:#27272a;margin-bottom:12px">' + e(cv.nombre) + '</div>'
+    + '<div style="font-size:12px;font-weight:600;color:#52525b">Turno</div><select style="width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13.5px;margin:4px 0 12px" onchange="dispPint.turnoId=this.value">'
+    + lista.map(t => '<option value="' + e(t.id) + '">' + e(cfTurnoTxt(t)) + '</option>').join('') + '</select>'
+    + '<div style="font-size:12.5px;color:#6b7280;line-height:1.5">Queda en el calendario del mes, sin mail: la confirmación se manda después, desde el mes.</div>';
+  showM('mPintar');
+}
+async function dispFijoElegidoOk() {
+  const k = dispPint, per = k && personaPorId(k.perId), cv = k && convs.find(x => x.id === k.convId), t = cv && tgSlot(cv, k.turnoId); if (!per || !t) return;
+  closeM('mPintar'); dispPint = null;
+  if (dispFijoOcupado) { toast('Esperá: se está guardando lo anterior'); return; }
+  dispFijoOcupado = true;
+  try { await dispFijoConvocar(per, cv, t, k.fj, []); } finally { dispFijoOcupado = false; }
+  dispFijoRepintar();
+}
+// Pintar: convocarla al show de ese día; si ya está pintada, sacarle el día. En un servicio fijo, ese turno del mes (dispFijoPintar).
+function dispPintar(cn, fecha, slotId) {
   const c = convs.find(x => x.id === currentConvId), r = dispRows.find(z => docNucleo(z.cuit) === cn); if (!c || !r) return;
   const per = people.find(p => docNucleo(p.cuit) === cn);
   if (!per) { toast('No está en la nómina: pasá a «Ver como lista» para sumarla desde su inscripción o crearle la ficha'); return; }
+  const fj = dispFijoDe(c);
+  if (fj) { const s0 = dispSlotsVista().find(x => x.id === slotId) || { id: slotId || 'dia:' + fecha, fecha, horario: '', nombre: '' }; dispFijoPintar(per, dispFijoSlot(fj, s0), fj); return; }
   const en = dispConvocIdx([fecha])(per, r.cuit).filter(it => it.k !== 'no');
   if (en.length) {
     const it = en[0], pu = ((it.cv.puestos || []).find(p => p.id === it.x.puestoId) || {}).nombre || '';
@@ -26149,6 +26416,7 @@ function dispPintPintar() {
     + '<div style="font-size:12.5px;color:#6b7280;line-height:1.5">Queda en la base del show, sin mail: la confirmación se manda después desde el show.</div>';
 }
 async function dispPintOk() {
+  if (dispPint && dispPint.fijo) return dispFijoElegidoOk();
   const k = dispPint; if (!k) return; const per = personaPorId(k.perId), cv = convs.find(x => x.id === k.convId), p = cv && (cv.puestos || []).find(x => x.id === k.puestoId); if (!per || !p) return;
   // Si ya está en ese show otros días, se le suma el día a lo que tiene.
   const ya = posts.find(x => x.convId === cv.id && x.personaId === per.id && x.estado !== 'rechazado');
