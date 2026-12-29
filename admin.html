@@ -2026,7 +2026,7 @@ body.tg-pestana #mTurnosAcr .mclose,body.tg-pestana .tg-cab-acc{display:none}
 .tg-pc-d{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .tg-pc-d b{font-size:14.5px;font-weight:650;color:var(--tg-tinta)}
 .tg-pc-d span{font-size:13px;color:var(--tg-gris);line-height:1.35}
-.tg-pc-d span.warn{color:var(--tg-naranja)}
+.tg-pc-d span.warn,.tg-alerta{color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;padding:3px 8px;font-weight:600;display:inline-block;line-height:1.45;white-space:normal}
 .tg-pc-d span.no{color:#A1A1AA}
 .tg-pc-nom{border:none;background:none;padding:0;font:inherit;font-weight:650;color:var(--tg-tinta);cursor:pointer;text-align:left}
 .tg-pc-nom:hover{text-decoration:underline;text-underline-offset:3px}
@@ -17932,7 +17932,7 @@ function tgPintarLista() {
   const cands = tgCandidatos(c, t);
   const nota = x => {
     if (x.dijoNo) return '<span class="no">' + (x.noEvento ? 'Dijo que no a este evento' : 'Avisó que no puede este turno') + '</span>';
-    if (x.avisos.length) return '<span class="warn">' + e(x.avisos.join(' · ')) + '</span>';
+    if (x.avisos.length) return '<span class="warn">⚠ ' + e(x.avisos.join(' · ')) + '</span>';
     if (x.fuente === 'nomina') return '<span class="no">Sin dispo para este turno</span>';
     if (x.fuente === 'general') return '<span>Anotada en «' + e(x.gen || 'la disponibilidad') + '» (no marcó este día)</span>';
     const d = x.descanso > 0 ? 'Libre, con ' + x.descanso + ' día' + (x.descanso === 1 ? '' : 's') + ' de descanso' : 'Libre, sin feedback en rojo';
@@ -18016,7 +18016,7 @@ function tgElegirRender(desdeBusca) {
   document.getElementById('tgeResumen').innerHTML = `<span><strong>${lista.length}</strong> ${lista.length === 1 ? 'persona' : 'personas'}</span><span>${conDispo} con dispo para este turno</span>${sinMarcar ? `<span>${sinMarcar} ${sinMarcar === 1 ? 'anotada' : 'anotadas'} en otra disponibilidad, sin marcar este día</span>` : ''}${noPueden ? `<span>${noPueden} ${noPueden === 1 ? 'avisó' : 'avisaron'} que no ${noPueden === 1 ? 'puede' : 'pueden'}: no ${noPueden === 1 ? 'se muestra' : 'se muestran'} (buscando por nombre, sí)</span>` : ''}${q ? '<span>la búsqueda también trae gente de la nómina sin dispo</span>' : ''}`;
   const nota = x => {
     if (x.dijoNo) return '<span class="lr-n">Avisó que no puede este turno</span>';
-    if (x.avisos.length) return '<span style="color:var(--tg-naranja)">' + e(x.avisos.join(' · ')) + '</span>';
+    if (x.avisos.length) return '<span class="tg-alerta">⚠ ' + e(x.avisos.join(' · ')) + '</span>';
     if (x.fuente === 'nomina') return '<span class="lr-n">Sin dispo para este turno</span>';
     if (x.fuente === 'general') return 'Anotada en «' + e(x.gen || 'la disponibilidad') + '» (no marcó este día)';
     return (x.descanso > 0 ? 'Libre, con ' + x.descanso + ' día' + (x.descanso === 1 ? '' : 's') + ' de descanso' : 'Libre, sin feedback en rojo') + (x.fuente === 'dia' ? ' · dispo del día' : '');
@@ -18037,8 +18037,24 @@ function tgElegirRender(desdeBusca) {
 }
 async function tgElegirAsignar(personaId) {
   if (String(personaId).startsWith('sol:')) { toast('Primero aprobala en Postulantes'); return; }
+  const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, tgElegirSlotId), per = personaPorId(personaId);
+  if (t && per && !tgConfirmarAvisos(c, t, per)) return;
   tgSlotElegido = tgElegirSlotId; closeM('mTgElegir');
-  await tgAsignar(personaId);
+  await tgAsignar(personaId, true);
+}
+// 29-dic (Thomas, en «Dispo para este turno»: «ponelo en rojo, que se note bien, porque es un peligro si no, y que te salte
+// un cartel si tocás Asignar, de la situación de la persona»): si hay algo para avisar (ya tiene otro turno ese día, días
+// seguidos, viene de una noche, está en OUT, feedback en rojo, ese día está en otro evento, dijo que no), antes de asignar
+// pregunta con todo eso a la vista. Sin nada para avisar, asigna como siempre.
+function tgConfirmarAvisos(c, t, per) {
+  const idx = tgIndice(c), av = tgAvisos(c, t, per, idx).avisos.slice();
+  const r = rechazadosDeConv(c.id)(per), todo = !!r && (r.estado === 'rechazado' || r.confirmacion === 'no');
+  const esteNo = (idx.mias.get(per.id) || []).some(x => asignacionesDe(x)[t.id] === 'rechazado');
+  if (todo) av.unshift('Dijo que no a este evento');
+  else if (esteNo) av.unshift('Avisó que no puede este turno');
+  else if (r) av.push('Dijo que no a otro turno de este evento');
+  if (!av.length) return true;
+  return confirm('Ojo con ' + nombrePropio(per.nombre || '') + ':\n\n' + [...new Set(av)].map(x => '• ' + x).join('\n') + '\n\n¿Asignar igual ' + (t.nombre ? t.nombre + ' del ' : 'el ') + tgDia(t.fecha) + '?');
 }
 function tgUbicarPop(ancla) {
   const pop = document.getElementById('tgPop'); pop.style.display = 'flex';
@@ -18051,8 +18067,9 @@ function tgUbicarPop(ancla) {
   pop.style.left = izq + 'px';
   pop.style.top = Math.max(arriba > abajo ? 8 : arriba, Math.min(abajo, r.top - 10)) + 'px';
 }
-async function tgAsignar(personaId) {
+async function tgAsignar(personaId, yaPregunto) {
   const c = convs.find(x => x.id === tgConvId), t = tgSlot(c, tgSlotElegido), per = personaPorId(personaId); if (!t || !per) return;
+  if (!yaPregunto && !tgConfirmarAvisos(c, t, per)) return;
   if (!asignacionesEnBase) { toast('Falta correr turnos-acreditaciones.sql en Supabase'); return; }
   let puestoId = tgPuestoDef(c, t.puestoId) || null;
   // Sin puestos (1-dic): se crea solo "Operador de acreditaciones", que es el que dice el contrato.
