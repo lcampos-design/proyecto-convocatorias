@@ -997,6 +997,12 @@ tbody .cf-per{padding-right:34px!important}
 td.cf-per.cf-pie{font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;color:var(--r-muted)}
 .cf-ayuda{font-size:12px;color:var(--r-faint);margin-top:8px}
 .cf-turnos{display:flex;gap:4px 16px;flex-wrap:wrap}.cf-turnos b{color:var(--r-ink)}
+/* 29-dic: el glosario del calendario: cada sigla como se ve en la celda, qué es y su horario. */
+.cf-glo{display:inline-flex;align-items:center;gap:6px}
+.cf-glo-c{font-style:normal;display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:20px;padding:0 4px;border-radius:4px;border:1px solid #D1D5DB;background:#fff;font-size:11px;font-weight:700;color:#4B5563;box-sizing:border-box}
+.cf-glo-c.no{background:#FEE2E2;border-color:#FECACA;color:#991B1B}
+.cf-glo-rep{color:#B45309}
+.cf-glosario{flex-wrap:nowrap;align-items:flex-start}.cf-glosario .cf-dispo-t{padding-top:3px}.cf-glosario .cf-turnos{flex:1 1 0;min-width:0;gap:5px 14px}.cf-glosario>.btn{flex:none}
 .cf-c{font-size:11px}
 .cf-t-lista{display:flex;flex-direction:column;gap:8px;margin:10px 0 4px}
 .cf-t-op{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid #E5E7EB;border-radius:10px;background:#fff;padding:10px 12px;font:inherit;cursor:pointer}
@@ -30619,10 +30625,24 @@ function cfRot(x, c, d, k) {
   if (cod) return cod + (k === 'conf' ? ' ✓' : k === 'falta' ? ' · mail' : '');
   return k === 'conf' ? 'Confirmó' : k === 'falta' ? 'Mail' : 'Va';
 }
+// 29-dic (Thomas: «me confunde un poco los TU, TF, etc.; tendría que haber un glosario»): la línea de los turnos pasa a ser
+// un glosario: cada sigla como se ve en la celda, qué turno es (TM, TT y TN dicen mañana, tarde y noche) y su horario, y
+// las marcas que no son siglas. Si dos turnos dan la misma sigla, lo dice.
+const CF_SIGLA = { TM: 'Turno mañana', TT: 'Turno tarde', TN: 'Turno noche' };
 function cfTurnosLineaHTML(c) {
   const filas = tgEsGrilla(c) ? tgGrilla(c).filas.filter(f => !f.virtual) : [];
   if (!filas.length) return '<div class="cf-dispo"><span class="cf-dispo-t">Turnos</span><span class="cf-dispo-v">Un turno por día. Si hay más de uno (mañana, tarde, noche), cargalos con su horario y se ve en cuál va cada persona.</span><button class="btn btn-sec btn-xs" onclick="openTurnosAcr()">Cargar turnos y horarios</button></div>';
-  return '<div class="cf-dispo"><span class="cf-dispo-t">Turnos</span><span class="cf-dispo-v cf-turnos">' + filas.map(f => '<span><b>' + e(cfCod(f)) + '</b> ' + e(f.nombre) + (f.horario && f.horarioUnico ? ' · ' + e(f.horario) : f.horario ? ' · horario según el día' : ' · sin horario') + '</span>').join('') + '</span><button class="btn btn-sec btn-xs" onclick="openTurnosAcr()" title="La grilla día × turno: quién va en cada uno, horarios, cupos y la planilla">Ver la grilla de turnos</button></div>';
+  const cods = filas.map(f => cfCod(f)), rep = new Set(cods.filter((x, i) => cods.indexOf(x) !== i));
+  const que = f => { const n = String(f.nombre || '').trim(); return CF_SIGLA[n.toUpperCase()] || n; };
+  const hor = f => f.horario && f.horarioUnico ? f.horario : f.horario ? 'horario según el día' : 'sin horario';
+  const item = (cod, txt, cls, tit) => '<span class="cf-glo"' + (tit ? ' title="' + e(tit) + '"' : '') + '><i class="cf-glo-c' + (cls ? ' ' + cls : '') + '">' + e(cod) + '</i>' + txt + '</span>';
+  // Los días sin un turno con nombre se marcan con ✓ (confirmó) o • (va, sin confirmar).
+  const sinNombre = cfDias(c).some(d => !cfTurnosDia(c, d).some(t => t.nombre));
+  return '<div class="cf-dispo cf-glosario"><span class="cf-dispo-t">Glosario</span><span class="cf-dispo-v cf-turnos">'
+    + filas.map((f, i) => item(cods[i], e(que(f)) + ' · ' + e(hor(f)) + (rep.has(cods[i]) ? ' <span class="cf-glo-rep">(otro turno tiene la misma sigla: cambiale el nombre en la grilla)</span>' : ''), '', 'En el calendario, ' + cods[i] + ' es ' + que(f))).join('')
+    + item('✕', 'No puede', 'no')
+    + (sinNombre ? item('✓', 'Confirmó', '', 'En un día sin turno con nombre') + item('•', 'Va, sin confirmar', '', 'En un día sin turno con nombre') : '')
+    + '</span><button class="btn btn-sec btn-xs" onclick="openTurnosAcr()" title="La grilla día × turno: quién va en cada uno, horarios, cupos y la planilla">Ver la grilla de turnos</button></div>';
 }
 // 9-dic (Thomas: «en servicios fijos respetemos lo mismo que en acreditaciones y servicios: que estén bien las cuentas, los
 // faltantes»): por día, los lugares de sus turnos, confirmados, sin confirmar y faltan (lugares menos confirmados).
