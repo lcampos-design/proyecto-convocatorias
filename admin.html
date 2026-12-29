@@ -2726,11 +2726,16 @@ body.vidrio .lg-nums7 .lg-numc b{font-size:28px}
 .a-co{background:#f4f4f5;color:#3f3f46;border-color:transparent}
 .co-acc{display:flex;justify-content:flex-end;gap:10px;margin-bottom:14px}
 /* Legajos › Corporativo › Documentos para firmar (29-dic) */
-.cd-doc{display:flex;align-items:baseline;gap:2px 12px;flex-wrap:wrap;min-width:0}.cd-doc+.cd-doc{margin-top:4px}.cd-doc-t{max-width:100%}
-.cd-sub{margin-top:4px;overflow-wrap:anywhere}
-.cd-link{background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--r-ink2);text-decoration:underline;cursor:pointer;white-space:nowrap}
+.cd-doc{display:flex;align-items:baseline;gap:2px 12px;min-width:0}.cd-doc+.cd-doc{margin-top:4px}.cd-doc-t{font-weight:500;min-width:0;flex:0 1 auto}
+.cd-sub{margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cd-link{background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--r-ink2);text-decoration:underline;cursor:pointer;white-space:nowrap;flex:none}
+.cd-tabla td{vertical-align:middle;padding-top:13px;padding-bottom:13px}
+.cd-tabla .cd-c1{width:100%;max-width:0}
+.cd-tabla .cd-c2{white-space:nowrap;min-width:190px;padding-right:28px}
+.cd-est-x{padding-left:13px;margin-top:2px}
+.lg-est.cd-anul{color:var(--r-muted)}.lg-est.cd-anul::before{background:#d4d4d8}
+.cd-anulada .cd-doc-t{color:var(--r-muted);font-weight:400}
 .cd-acc{text-align:right;white-space:nowrap}.cd-acc .btn+.btn{margin-left:6px}
-.cd-tabla td{vertical-align:top}
 .cd-modal{max-width:1000px}.cd-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px}@media (max-width:980px){.cd-grid{grid-template-columns:minmax(0,1fr)}}
 .cd-arch{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;margin-bottom:10px}.cd-arch .lg-sub{grid-column:1 / -1}
 .cd-elegir{position:relative;overflow:hidden;cursor:pointer;display:inline-block}.cd-elegir input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
@@ -29696,9 +29701,11 @@ async function corpDocsCargar(c) {
   const ahora = corpDe(c.id);
   if (ahora && lgVista === 'legajo' && lgArea === 'corporativo' && lgId === c.id && corpEnLegajos()) corpPintarLegajo(ahora);
 }
+// «29/12 a las 13:15» (con el año si no es este).
+function corpDocCuando(iso) { return corpDocFecha(iso).replace(/ (\d\d:\d\d)$/, ' a las $1'); }
 function corpDocEstado(x) {
-  return x.estado === 'firmado' ? 'Firmado el ' + corpDocFecha(x.firmado_at) : x.estado === 'anulado' ? 'Anulado el ' + corpDocFecha(x.anulado_at)
-    : x.estado === 'visto' ? 'Lo abrió el ' + corpDocFecha(x.visto_at) : 'Sin abrir';
+  return x.estado === 'firmado' ? 'Firmado el ' + corpDocCuando(x.firmado_at) : x.estado === 'anulado' ? 'Anulado el ' + corpDocCuando(x.anulado_at)
+    : x.estado === 'visto' ? 'Lo abrió el ' + corpDocCuando(x.visto_at) : 'Sin abrir';
 }
 function corpDocCard(c) {
   const st = corpDocs.id === c.id ? corpDocs : { l: null }, l = st.l, puede = !st.falta && Array.isArray(l);
@@ -29706,7 +29713,7 @@ function corpDocCard(c) {
     : st.falla ? '<div class="lg-vacio">No se pudieron traer los documentos. Volvé a abrir el legajo.</div>'
     : !l ? '<div class="lg-vacio">Trayendo los documentos…</div>'
     : !l.length ? '<div class="lg-vacio">Todavía no se le mandó nada para firmar.</div>'
-    : '<table class="lg-tabla lg-lisa lg-fija cd-tabla"><colgroup><col><col style="width:26%"><col style="width:236px"></colgroup><thead><tr><th>Documentos</th><th>Estado</th><th></th></tr></thead><tbody>'
+    : '<table class="lg-tabla lg-lisa cd-tabla"><thead><tr><th class="cd-c1">Documento</th><th class="cd-c2">Estado</th><th></th></tr></thead><tbody>'
       + l.map(corpDocFila).join('') + '</tbody></table>';
   return '<div class="lg-card lg-c6" id="lg-c-documentos-para-firmar"><div class="lg-card-cab"><h3>Documentos para firmar</h3>'
     + (l && l.length ? '<span class="lg-sub">' + e(lgPl(l.length, 'envío', 'envíos')) + '</span>' : '')
@@ -29717,11 +29724,14 @@ function corpDocFila(x) {
   const docs = (x.docs || []).map(d => '<div class="cd-doc"><span class="lg-una cd-doc-t" title="' + e(d.archivo || d.titulo) + '">' + e(d.titulo) + '</span>'
     + '<button class="cd-link" onclick="corpDocVer(\'' + e(d.id) + '\',false)">Ver el original</button>'
     + (d.firmado ? '<button class="cd-link" onclick="corpDocVer(\'' + e(d.id) + '\',true)">Ver el firmado</button>' : '') + '</div>').join('');
-  const sub = 'A ' + x.email + ' · ' + (x.mails ? 'mandado el ' + corpDocFecha(x.mail_at) + (x.mails > 1 ? ' (' + x.mails + ' veces)' : '') : 'cargado el ' + corpDocFecha(x.created_at));
-  const est = '<div>' + e(corpDocEstado(x)) + '</div>' + (x.estado === 'firmado' && x.aclaracion ? '<div class="lg-sub">Firmó como ' + e(x.aclaracion) + '</div>' : '')
-    + (vivo && !x.mails ? '<div class="lg-sub lg-ojo">El mail no salió</div>' : vivo && x.mail_error ? '<div class="lg-sub lg-ojo">El último mail no salió</div>' : '');
-  const acc = vivo ? '<button class="btn btn-sec btn-xs" onclick="corpDocReAbrir(\'' + id + '\')">Reenviar</button><button class="btn btn-sec btn-xs" onclick="corpDocCopiar(\'' + id + '\')">Copiar link</button><button class="btn btn-sec btn-xs" onclick="corpDocAnular(\'' + id + '\')">Anular</button>' : '';
-  return '<tr data-envio="' + id + '"><td>' + docs + '<div class="lg-sub cd-sub">' + e(sub) + '</div></td><td>' + est + '</td><td class="cd-acc">' + acc + '</td></tr>';
+  const sub = !x.mails ? 'Cargado el ' + corpDocCuando(x.created_at) + ' para ' + x.email
+    : x.mails > 1 ? 'Mandado ' + x.mails + ' veces a ' + x.email + ', la última el ' + corpDocCuando(x.mail_at) : 'Mandado el ' + corpDocCuando(x.mail_at) + ' a ' + x.email;
+  const cl = x.estado === 'firmado' ? ' ok' : x.estado === 'visto' ? ' pend' : x.estado === 'anulado' ? ' cd-anul' : '';
+  const est = '<div class="lg-est' + cl + '">' + e(corpDocEstado(x)) + '</div>' + (x.estado === 'firmado' && x.aclaracion ? '<div class="lg-sub cd-est-x">Firmó como ' + e(x.aclaracion) + '</div>' : '')
+    + (vivo && !x.mails ? '<div class="lg-sub lg-ojo cd-est-x">El mail no salió</div>' : vivo && x.mail_error ? '<div class="lg-sub lg-ojo cd-est-x">El último mail no salió</div>' : '');
+  const acc = vivo ? '<button class="btn btn-sec btn-xs" onclick="corpDocVistaEnvio(\'' + id + '\')" title="Abre en otra pestaña la página que le llega, con sus PDF y los lugares de la firma. No abre su link: no queda como que lo abrió.">Ver cómo le llega</button>'
+    + '<button class="btn btn-sec btn-xs" onclick="corpDocReAbrir(\'' + id + '\')">Reenviar</button><button class="btn btn-sec btn-xs" onclick="corpDocCopiar(\'' + id + '\')">Copiar link</button><button class="btn btn-sec btn-xs" onclick="corpDocAnular(\'' + id + '\')">Anular</button>' : '';
+  return '<tr data-envio="' + id + '"' + (x.estado === 'anulado' ? ' class="cd-anulada"' : '') + '><td class="cd-c1">' + docs + '<div class="lg-sub cd-sub" title="' + e(sub) + '">' + e(sub) + '</div></td><td class="cd-c2">' + est + '</td><td class="cd-acc">' + acc + '</td></tr>';
 }
 const corpDocDe = id => ((corpDocs.l || []).find(x => x.id === id)) || null;
 
@@ -29965,6 +29975,27 @@ function corpDocVista() {
   if (corpDocVistaEsc) window.removeEventListener('message', corpDocVistaEsc);
   corpDocVistaEsc = ev => { if (ev.origin !== location.origin || ev.source !== w || !ev.data || ev.data.tipo !== 'documento-vista-lista') return; w.postMessage(datos, location.origin); };
   window.addEventListener('message', corpDocVistaEsc);
+}
+// La misma vista previa, para un envío ya mandado (29-dic, Thomas: «quiero saber cómo se le ve la visual desde la pc»): los PDF
+// originales del envío, con sus lugares de firma. No usa su link, así que no queda como que lo abrió.
+async function corpDocVistaEnvio(id) {
+  const x = corpDocDe(id), c = corpDe(corpDocs.id); if (!x || !c) return;
+  const w = window.open('/documento.html?vista=1', '_blank');
+  if (!w) { toast('El navegador no dejó abrir la pestaña: permití las ventanas emergentes de este sitio.'); return; }
+  let datos = null, lista = false;
+  const mandar = () => { if (datos && lista && !w.closed) w.postMessage(datos, location.origin); };
+  if (corpDocVistaEsc) window.removeEventListener('message', corpDocVistaEsc);
+  corpDocVistaEsc = ev => { if (ev.origin !== location.origin || ev.source !== w || !ev.data || ev.data.tipo !== 'documento-vista-lista') return; lista = true; mandar(); };
+  window.addEventListener('message', corpDocVistaEsc);
+  const docs = [];
+  for (const d of x.docs || []) {
+    let p = null;
+    try { const r = await sb.rpc('corporativo_firma_pdf', { p_doc: d.id, p_firmado: false }); p = r && r.data; } catch (_) {}
+    if (!p || p.ok !== true || !p.pdf) { try { w.close(); } catch (_) {} toast(p && p.error ? p.error + '.' : 'No se pudieron traer los PDF. Probá de nuevo.'); return; }
+    docs.push({ titulo: d.titulo || p.titulo || 'Documento', bytes: base64ABytes(p.pdf), campos: Array.isArray(d.campos) && d.campos.length ? d.campos : null });
+  }
+  datos = { tipo: 'documento-vista', nombre: x.nombre || c.nombre, email: x.email || '', docs };
+  mandar();
 }
 function corpDocB64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
 
