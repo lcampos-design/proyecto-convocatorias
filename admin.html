@@ -1945,6 +1945,28 @@ tr.fila-dijo-no .disp-nom{color:#71717A}
 .tg-al{position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);z-index:2;white-space:nowrap}
 .tg-pl-acc{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
 .tg-pl-dias{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;color:var(--tg-gris)}
+/* 29-dic (Thomas: «los días me tapan toda la grilla, no puedo ver bien»): la búsqueda, los días, ocultar y las descargas en
+   un renglón; con más de siete días, «Días: …» los pliega y se abren sólo para elegir. La leyenda, abajo, en una línea. */
+.tg-busq-extra{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
+.tg-busq-extra .tg-oc-barra{margin:0;font-size:12.5px;display:inline-flex}
+.tg-busq-extra .tg-pl-der{margin-left:auto;display:inline-flex;gap:6px}
+.tg-busq.con-extra .tg-busq-res{order:9;flex:1 1 100%}.tg-busq.con-extra .tg-busq-res:empty{display:none}
+.tg-busq .btn.on{background:var(--tg-pastilla);border-color:#CBD5E1;color:var(--tg-azul)}
+.tg-pl-dias.abierto{margin:0 0 10px;padding:8px 10px;border:1px solid var(--tg-linea);border-radius:9px;background:#FAFAFA}
+.tg-pl-dias.abierto .tg-link{margin-left:6px}
+.tg-pl-ley{flex:none;margin:8px 0 0;font-size:12px;color:var(--tg-gris)}
+/* La ventana de Turnos en toda la pantalla (tgGrande) o en una pestaña aparte (?turnos=…). */
+.tg-cab-acc{display:inline-flex;gap:6px;flex:none}
+#mTurnosAcr.tg-grande{padding:0}
+#mTurnosAcr.tg-grande .tg-modal{max-width:none;width:100vw;height:100vh;max-height:100vh;border-radius:0}
+#mTurnosAcr.tg-grande .tg-cab{padding:10px 18px}
+#mTurnosAcr.tg-grande .tg-cuerpo{padding:12px 18px 14px}
+body.tg-pestana{overflow:hidden}
+body.tg-pestana #mTurnosAcr{padding:0;background:#fff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+body.tg-pestana #mTurnosAcr .tg-modal{max-width:none;width:100vw;height:100vh;max-height:100vh;border-radius:0;border:0;box-shadow:none;animation:none}
+body.tg-pestana #mTurnosAcr .tg-cab{padding:10px 18px}
+body.tg-pestana #mTurnosAcr .tg-cuerpo{padding:12px 18px 14px}
+body.tg-pestana #mTurnosAcr .mclose,body.tg-pestana .tg-cab-acc{display:none}
 .tg-pl{border-collapse:collapse;font-size:12.5px;min-width:100%}
 .tg-pl th{position:sticky;top:0;background:#fff;text-align:left;font-size:12px;font-weight:600;color:var(--tg-gris);padding:6px 8px;border-bottom:1px solid var(--tg-linea);white-space:nowrap}
 .tg-pl td{padding:5px 8px;border:1px solid var(--tg-linea);white-space:nowrap;min-width:110px}
@@ -4969,7 +4991,7 @@ body.vidrio #ctContent .pp-tabla th:nth-child(5){width:184px}
 <!-- Modal: Turnos de acreditaciones (24-nov), como en el video de RR. HH.: Turnos, Presentismo y Liquidación. -->
 <div class="modal-bg" id="mTurnosAcr" style="display:none" onclick="bgClose('mTurnosAcr',event)">
   <div class="modal tg-modal">
-    <div class="tg-cab"><div class="tg-titulo" id="tgTitulo">Turnos</div><div class="tg-tabs" id="tgTabs"></div><span class="tg-quien" id="tgQuien">Vista de RRHH</span><button class="mclose" onclick="tgCerrarPop();closeM('mTurnosAcr')">✕</button></div>
+    <div class="tg-cab"><div class="tg-titulo" id="tgTitulo">Turnos</div><div class="tg-tabs" id="tgTabs"></div><span class="tg-cab-acc" id="tgCabAcc"></span><span class="tg-quien" id="tgQuien">Vista de RRHH</span><button class="mclose" onclick="tgCerrarPop();closeM('mTurnosAcr')">✕</button></div>
     <div id="tgCuerpo" class="tg-cuerpo"></div>
   </div>
 </div>
@@ -5968,6 +5990,7 @@ async function showApp(user) {
   vivoArrancar();
   if (plModo()) { plIniciar(); return; }
   if (dispPestanaModo()) { dispPestanaIniciar(); return; }
+  if (tgPestanaModo()) { tgPestanaIniciar(); return; }
   cvMudarFondo(90000);
 }
 
@@ -17063,15 +17086,20 @@ async function tgOcultarDias(dias, ocultar) {
 function tgOcultarPasados() { const c = convs.find(x => x.id === tgConvId); if (!c) return; const hoy = hoyLocalISO(), oc = tgOcultosDe(c); tgOcultarDias(tgGrilla(c).dias.filter(d => d < hoy && !oc.has(d)), true); }
 function tgMostrarOcultos() { const c = convs.find(x => x.id === tgConvId); if (c) tgOcultarDias([...tgOcultosDe(c)], false); }
 // Arriba de Turnos y de Planilla: cuántos hay ocultos, elegir cuáles se ven, ocultar los que ya pasaron o mostrar todos.
-function tgOcBarraHTML(c) {
+// Desde el 29-dic los botones van en el renglón de la búsqueda (tgOcBotonesHTML) y los días para elegir, debajo (tgOcPanelHTML).
+function tgOcBotonesHTML(c, txtElegir) {
   const dias = tgGrilla(c).dias, oc = tgOcultosDe(c), hoy = hoyLocalISO(), nOc = dias.filter(d => oc.has(d)).length, nPas = dias.filter(d => d < hoy && !oc.has(d)).length;
   if (dias.length < 2 && !nOc) return '';
-  const b = (fn, txt, tit) => '<button type="button" class="btn btn-sec btn-xs" onclick="' + fn + '" title="' + e(tit) + '">' + txt + '</button>';
-  return '<div class="tg-nota tg-oc-barra">' + (nOc ? '<span>' + nOc + (nOc === 1 ? ' día oculto' : ' días ocultos') + '</span>' : '')
-    + b('tgOcPanel = !tgOcPanel; renderTurnosAcr()', tgOcPanel ? 'Listo' : 'Elegir qué días se ven', 'Tocá cada día para ocultarlo o volver a mostrarlo, en Turnos y en Planilla. No se borra nada')
+  const b = (fn, txt, tit, on) => '<button type="button" class="btn btn-sec btn-sm' + (on ? ' on' : '') + '" onclick="' + fn + '" title="' + e(tit) + '">' + txt + '</button>';
+  return '<span class="tg-nota tg-oc-barra">' + (nOc ? '<span>' + nOc + (nOc === 1 ? ' día oculto' : ' días ocultos') + '</span>' : '')
+    + b('tgOcPanel = !tgOcPanel; renderTurnosAcr()', tgOcPanel ? 'Listo' : (txtElegir || 'Elegir qué días se ven'), 'Tocá cada día para ocultarlo o volver a mostrarlo, en Turnos y en Planilla, para todo RR. HH. No se borra nada', tgOcPanel)
     + (nPas ? b('tgOcultarPasados()', nPas === 1 ? 'Ocultar el día que ya pasó' : 'Ocultar los ' + nPas + ' días que ya pasaron', 'Dejan de verse en Turnos y en Planilla; no se borra nada') : '')
-    + (nOc ? b('tgMostrarOcultos()', 'Mostrar todos', 'Vuelven a verse todos los días') : '') + '</div>'
-    + (tgOcPanel ? '<div class="tg-oc-dias"><span>Se ven los marcados:</span>' + dias.map(d => '<button type="button" class="turno-chip chico' + (oc.has(d) ? ' oc' : ' on') + '" onclick="tgOcultarDias([\'' + e(d) + '\'], ' + !oc.has(d) + ')" title="' + e(tgDia(d)) + (oc.has(d) ? ': oculto. Tocá para mostrarlo' : ': se ve. Tocá para ocultarlo') + '">' + e(tgDia(d)) + '</button>').join('') + '</div>' : '');
+    + (nOc ? b('tgMostrarOcultos()', 'Mostrar todos', 'Vuelven a verse todos los días') : '') + '</span>';
+}
+function tgOcPanelHTML(c) {
+  if (!tgOcPanel) return '';
+  const dias = tgGrilla(c).dias, oc = tgOcultosDe(c);
+  return '<div class="tg-oc-dias"><span>Se ven los marcados:</span>' + dias.map(d => '<button type="button" class="turno-chip chico' + (oc.has(d) ? ' oc' : ' on') + '" onclick="tgOcultarDias([\'' + e(d) + '\'], ' + !oc.has(d) + ')" title="' + e(tgDia(d)) + (oc.has(d) ? ': oculto. Tocá para mostrarlo' : ': se ve. Tocá para ocultarlo') + '">' + e(tgDia(d)) + '</button>').join('') + '</div>';
 }
 // «Ocultar», al pasar por la fecha de un día (en la grilla y en la planilla).
 const tgOcLink = d => `<span class="tg-oc" role="button" onclick="event.stopPropagation();tgOcultarDias(['${e(d)}'], true)" title="Ocultar el ${e(tgDia(d))} en Turnos y en Planilla. No se borra nada">Ocultar</span>`;
@@ -17148,9 +17176,9 @@ function tgDuracion(f) {
 const tgFranjaTxt = t => (t.franja || t.nombre || 'turno').toLowerCase();
 const tgCodigo = t => { const m = String(t.nombre || '').match(/\bT[MTN]\b/i); return m ? m[0].toUpperCase() : (t.franja || t.nombre || ''); };
 
-async function openTurnosAcr() {
+async function openTurnosAcr(vista) {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  tgConvId = c.id; tgSlotElegido = null; tgBusca = ''; tgVista = 'turnos'; tgAviso = null; tgJornada = ''; tgEnviada = ''; tgRecien = null; tgFilaEdit = null;
+  tgConvId = c.id; tgSlotElegido = null; tgBusca = ''; tgVista = TG_VISTAS.includes(vista) ? vista : 'turnos'; tgPlDiasAbierto = false; tgAviso = null; tgJornada = ''; tgEnviada = ''; tgRecien = null; tgFilaEdit = null;
   tgCerrarPop();
   document.getElementById('tgCuerpo').innerHTML = '<div class="empty">Cargando…</div>';
   showM('mTurnosAcr');
@@ -17221,6 +17249,7 @@ async function tgRefrescar() {
 
 function tgIrA(v) {
   tgVista = v; tgCerrarPop(); if (v === 'mails') tgCargarMails();
+  if (document.body.classList.contains('tg-pestana')) { try { const u = new URL(location.href); u.searchParams.set('vista', v); history.replaceState(null, '', u); } catch (_) {} }
   // Al entrar a Presentismo se revisan las P sin contrato del evento: sale el que falta o queda dicho por qué no salió.
   if (v === 'presentismo') { try { ctRevisar(tgConvId).then(() => { if (!ctRevisando) tgRefrescarConv(tgConvId); }); } catch (_) {} }
   renderTurnosAcr();
@@ -17244,10 +17273,12 @@ function renderTurnosAcr() {
     .map(([k, t]) => `<button type="button" class="${tgVista === k ? 'on' : ''}" onclick="tgIrA('${k}')">${t}</button>`).join('');
   // Quién mira (en el video, la pastilla de arriba a la derecha): en el panel, RR. HH.
   document.getElementById('tgQuien').textContent = 'Vista de RRHH';
+  tgCabAccPintar();
+  if (document.body.classList.contains('tg-pestana')) document.title = titulo + ' · ' + String(c.nombre || '').split(' — ')[0];
   const el = document.getElementById('tgCuerpo');
   const faltaSql = asignacionesEnBase ? '' : '<div class="tg-aviso">Para asignar turnos falta correr <b>turnos-acreditaciones.sql</b> en Supabase.</div>';
   if (!tgTurnos(c).length) { el.innerHTML = '<div class="empty">Este evento todavía no tiene días. Cargalos en "Editar" (el calendario) y después armá los turnos acá.</div>'; return; }
-  if (tgVista === 'planilla') { el.innerHTML = tgBusqHTML() + tgPlanillaHTML(c); tgAplicarBusq(); return; }
+  if (tgVista === 'planilla') { el.innerHTML = tgPlanillaHTML(c); tgAplicarBusq(); return; }
   if (tgVista === 'mails') { el.innerHTML = faltaSql + tgBusqHTML() + tgMailsHTML(c); tgAplicarBusq(); return; }
   if (tgVista === 'presentismo') { el.innerHTML = faltaSql + tgPresentismoHTML(c); return; }
   if (tgVista === 'liquidacion') {
@@ -17255,13 +17286,39 @@ function renderTurnosAcr() {
     if (!(c.id in appComs)) cargarComsApp(c.id).then(() => { if (tgVista === 'liquidacion' && tgConvId === c.id) renderTurnosAcr(); });
     el.innerHTML = tgLiquidacionHTML(c) + tgLiqComsHTML(c); return;
   }
-  el.innerHTML = faltaSql + tgGrupoHTML(c) + tgBusqHTML() + tgGrillaHTML(c);
+  el.innerHTML = faltaSql + tgGrupoHTML(c) + tgBusqHTML(tgOcBotonesHTML(c)) + tgGrillaHTML(c);
   tgAplicarBusq();
+}
+// ── Pantalla completa y otra pestaña (29-dic, Thomas, en la Planilla de «Teatro Colón · Enero 2027»: «incluso incluir lo de
+// expandir o abrir en otra pestaña», como en la disponibilidad) ── Valen para todas las vistas de la ventana.
+const TG_VISTAS = ['turnos', 'planilla', 'mails', 'presentismo', 'liquidacion'];
+let tgGrandeOn = false;
+function tgCabAccPintar() {
+  const m = document.getElementById('mTurnosAcr'); if (m) m.classList.toggle('tg-grande', tgGrandeOn);
+  const a = document.getElementById('tgCabAcc'); if (!a) return;
+  a.innerHTML = '<button type="button" class="btn btn-sec btn-sm" onclick="tgGrande()" title="' + (tgGrandeOn ? 'Volver a la ventana de siempre' : 'La ventana en toda la pantalla, para ver más días y más filas') + '">' + (tgGrandeOn ? 'Achicar' : '⤢ Pantalla completa') + '</button>'
+    + '<button type="button" class="btn btn-sec btn-sm" onclick="tgOtraPestana()" title="Esta vista en una pestaña aparte, en toda la pantalla">Otra pestaña ↗</button>';
+}
+function tgGrande(v) { tgGrandeOn = v == null ? !tgGrandeOn : !!v; tgCabAccPintar(); }
+function tgOtraPestana() {
+  if (!tgConvId) return;
+  window.open(location.pathname + '?' + new URLSearchParams({ turnos: tgConvId, vista: tgVista }).toString(), '_blank');
+}
+function tgPestanaModo() { try { return new URLSearchParams(location.search).get('turnos') || ''; } catch (_) { return ''; } }
+async function tgPestanaIniciar() {
+  const u = new URLSearchParams(location.search), c = convs.find(x => x.id === u.get('turnos'));
+  document.body.classList.add('tg-pestana');
+  if (!c) { document.body.insertAdjacentHTML('beforeend', '<div id="planilla"><div class="pl-vacio">No se encontró el evento. Cerrá esta pestaña y abrila de nuevo desde el panel.</div></div>'); return; }
+  currentConvId = c.id;
+  // La ventana es la pestaña: no se cierra (ni con Escape ni tocando afuera).
+  const cerrar = closeM; closeM = id => { if (id !== 'mTurnosAcr') cerrar(id); };
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') { const m = document.getElementById('mTurnosAcr'); if (m) m.style.display = 'flex'; } });
+  await openTurnosAcr(u.get('vista') || 'planilla');
 }
 // ── Buscar una persona en la grilla (1-dic) ──
 let tgBuscaPersona = '';
-function tgBusqHTML() {
-  return `<div class="tg-busq"><input type="text" class="fi" id="tgBusqIn" value="${e(tgBuscaPersona)}" placeholder="Buscar una persona por nombre o CUIL: ve sus turnos" oninput="tgBuscaPersona=this.value;tgAplicarBusq()" aria-label="Buscar una persona en la grilla">${tgBuscaPersona ? '<button type="button" class="tg-link" onclick="tgBuscaPersona=\'\';document.getElementById(\'tgBusqIn\').value=\'\';tgAplicarBusq()">Limpiar</button>' : ''}<span class="tg-busq-res" id="tgBusqRes"></span></div>`;
+function tgBusqHTML(extra) {
+  return `<div class="tg-busq${extra ? ' con-extra' : ''}"><input type="text" class="fi" id="tgBusqIn" value="${e(tgBuscaPersona)}" placeholder="Buscar una persona por nombre o CUIL: ve sus turnos" oninput="tgBuscaPersona=this.value;tgAplicarBusq()" aria-label="Buscar una persona en la grilla">${tgBuscaPersona ? '<button type="button" class="tg-link" onclick="tgBuscaPersona=\'\';document.getElementById(\'tgBusqIn\').value=\'\';tgAplicarBusq()">Limpiar</button>' : ''}<span class="tg-busq-res" id="tgBusqRes"></span>${extra ? '<span class="tg-busq-extra">' + extra + '</span>' : ''}</div>`;
 }
 function tgAplicarBusq() {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
@@ -17342,7 +17399,7 @@ function tgGrillaHTML(c) {
   }).join('')).join('');
   const mas = `<button type="button" class="tg-mas" onclick="tgFila(event,'')" title="Sumar otro turno a la grilla (por ejemplo, uno de 12 horas)">+ Turno</button>`;
   const ordenNota = g.filas.length > 1 ? '<div class="tg-nota" style="margin:8px 0 0">Para ordenar las filas, arrastrá el nombre de una y soltala sobre otra: el orden queda guardado y es el de la planilla, el Excel y el PDF.' + (tgOrden[c.id] ? ' <button type="button" class="btn btn-sec btn-xs" onclick="tgOrdenSacar()">Volver al orden por horario</button>' : '') + '</div>' : '';
-  const ocBarra = tgOcBarraHTML(c);
+  const ocBarra = tgOcPanelHTML(c);
   return `${ocBarra}<div class="tg-scroll"><div class="tg-grid" style="grid-template-columns:150px repeat(${Math.max(1, nd)},minmax(150px,1fr))">${cab}${filas}${mas}</div></div>${ordenNota}
     <div class="tg-pie">${tgLeyendaHTML(c)}
       ${tgAviso && !avisoPuesto ? pastilla(tgAviso) : ''}
@@ -17373,6 +17430,8 @@ function tgMatriz(c) {
 // Los días elegidos para la planilla (ninguno = todos).
 let tgPlDias = new Set();
 function tgPlToggleDia(d) { if (d === '*') tgPlDias = new Set(); else if (tgPlDias.has(d)) tgPlDias.delete(d); else tgPlDias.add(d); renderTurnosAcr(); }
+// «Días: …» abierto (29-dic): con más de siete días, los botones de cada día se ven sólo al elegir.
+let tgPlDiasAbierto = false;
 function tgPlSeleccion(m) {
   const oc = tgOcultosDe(convs.find(x => x.id === tgConvId));
   const dias = (tgPlDias.size ? m.dias.filter(d => tgPlDias.has(d)) : m.dias.slice()).filter(d => !oc.has(d));
@@ -17383,16 +17442,24 @@ const TG_PL_COLOR = { conf: { fill: 'FF1B3A6B', color: 'FFFFFFFF', bold: true },
 const tgPlEstado = x => x.libre ? 'libre' : x.conf ? 'conf' : x.estado === 'avisado' ? 'falta' : 'prop';
 function tgPlanillaHTML(c) {
   const todo = tgMatriz(c);
-  if (!todo.filas.length) return '<div class="empty">Todavía no hay turnos cargados: tocá las celdas en Turnos.</div>';
+  if (!todo.filas.length) return tgBusqHTML() + '<div class="empty">Todavía no hay turnos cargados: tocá las celdas en Turnos.</div>';
   const m = tgPlSeleccion(todo), oc = tgOcultosDe(c), visibles = todo.dias.filter(d => !oc.has(d));
-  const chips = '<div class="tg-pl-dias"><span>Días:</span><button type="button" class="turno-chip chico' + (tgPlDias.size ? '' : ' on') + '" onclick="tgPlToggleDia(\'*\')">Todos</button>'
-    + visibles.map(d => '<button type="button" class="turno-chip chico' + (tgPlDias.has(d) ? ' on' : '') + '" onclick="tgPlToggleDia(\'' + e(d) + '\')">' + e(tgDia(d)) + '</button>').join('') + '</div>';
+  const elegidos = visibles.filter(d => tgPlDias.has(d)), pocos = visibles.length <= 7;
+  const chipsDias = '<button type="button" class="turno-chip chico' + (elegidos.length ? '' : ' on') + '" onclick="tgPlToggleDia(\'*\')">Todos</button>'
+    + visibles.map(d => '<button type="button" class="turno-chip chico' + (tgPlDias.has(d) ? ' on' : '') + '" onclick="tgPlToggleDia(\'' + e(d) + '\')">' + e(tgDia(d)) + '</button>').join('');
+  // 29-dic (Thomas: «los días me tapan toda la grilla»): con pocos días, los botones a la vista, en el renglón; con más,
+  // plegados en «Días: …», que dice cuáles se ven y se abre para elegir.
+  const txtDias = !elegidos.length ? 'todos' : elegidos.length <= 2 ? elegidos.map(tgDia).join(', ') : elegidos.length + ' de ' + visibles.length;
+  const dsel = pocos ? '<span class="tg-pl-dias"><span>Días:</span>' + chipsDias + '</span>'
+    : '<button type="button" class="btn btn-sec btn-sm' + (tgPlDiasAbierto ? ' on' : '') + '" onclick="tgPlDiasAbierto=!tgPlDiasAbierto;renderTurnosAcr()" aria-expanded="' + tgPlDiasAbierto + '" title="Elegir qué días se ven en la planilla y bajan en el Excel y el PDF (sólo en esta pantalla)">Días: ' + e(txtDias) + (tgPlDiasAbierto ? ' ▴' : ' ▾') + '</button>';
+  const panelDias = !pocos && tgPlDiasAbierto ? '<div class="tg-pl-dias abierto">' + chipsDias + '<button type="button" class="tg-link" onclick="tgPlDiasAbierto=false;renderTurnosAcr()">Listo</button></div>' : '';
+  const desc = '<span class="tg-pl-der"><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()" title="Baja en Excel los días elegidos, con los colores">↓ Excel</button><button type="button" class="btn btn-sec btn-sm" onclick="tgPdfGrilla()" title="Abre la planilla de los días elegidos para guardarla en PDF o imprimirla">↓ PDF</button></span>';
   const cab = '<th class="tg-pl-c">Cargo</th>' + m.dias.map(d => '<th' + (tgEsShowday(c, d) ? ' class="sd"' : '') + '>' + e(tgDia(d)) + tgEtapaHTML(c, d) + tgOcLink(d) + '</th>').join('');
   const filas = m.filas.map(f => '<tr><td class="tg-pl-c"><b>' + e(f.nombre) + '</b>' + (f.horario ? '<span>' + e(f.horario) + '</span>' : '') + '</td>'
     + f.celdas.map(x => !x ? '<td class="tg-pl-no"></td>' : x.libre ? '<td class="tg-pl-libre">' + e(x.texto) + '</td>' : '<td class="' + (x.conf ? 'tg-pl-conf' : x.estado === 'avisado' ? 'tg-pl-falta' : 'tg-pl-prop') + '" data-pid="' + e(x.x.personaId || '') + '" title="' + (TG_ESTADOS[x.estado] || '') + (x.presente ? ' · presente' : '') + '">' + e(tgApellido(x.x)) + (x.presente ? ' <i>P</i>' : '') + (!f.horario && x.hor ? '<span style="display:block;font-size:10.5px;font-weight:400;opacity:.8">' + e(x.hor) + '</span>' : '') + '</td>').join('') + '</tr>').join('');
-  return `${tgOcBarraHTML(c)}<div class="tg-pl-acc">${chips}<span><button type="button" class="btn btn-sec btn-sm" onclick="tgExcelGrilla()" title="Baja en Excel los días elegidos, con los colores">↓ Excel</button> <button type="button" class="btn btn-sec btn-sm" onclick="tgPdfGrilla()" title="Abre la planilla de los días elegidos para guardarla en PDF o imprimirla">↓ PDF</button></span></div>
-    <div class="tg-nota" style="margin:0 0 10px">Una fila por lugar; en cada día, quien va (blanco sin mail, naranja mail enviado, azul confirmó) o el horario si está libre.${m.dias.length < todo.dias.length ? ' Se ven ' + m.dias.length + ' de ' + todo.dias.length + ' días: el Excel y el PDF bajan ésos.' : ''}</div>
-    <div class="tg-scroll"><table class="tg-pl"><thead><tr>${cab}</tr></thead><tbody>${filas}</tbody></table></div>`;
+  return `${tgBusqHTML(dsel + tgOcBotonesHTML(c, 'Ocultar días') + desc)}${panelDias}${tgOcPanelHTML(c)}
+    <div class="tg-scroll"><table class="tg-pl"><thead><tr>${cab}</tr></thead><tbody>${filas}</tbody></table></div>
+    <div class="tg-pl-ley">Una fila por lugar; en cada día, quien va (blanco sin mail, naranja mail enviado, azul confirmó) o el horario si está libre.${m.dias.length < todo.dias.length ? ' Se ven ' + m.dias.length + ' de ' + todo.dias.length + ' días: el Excel y el PDF bajan ésos.' : ''}</div>`;
 }
 // Las filas de la planilla para Excel o PDF (los días elegidos), con el color de cada celda.
 function tgPlFilas(c) {
