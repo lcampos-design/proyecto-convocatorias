@@ -2069,6 +2069,7 @@ body.tg-pestana #mTurnosAcr .mclose,body.tg-pestana .tg-cab-acc{display:none}
 .tg-pop-b.peligro{color:#B91C1C}
 .tg-pop label.tg-cpo{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--tg-gris)}
 .tg-pop label.tg-cpo .fi{padding:7px 9px;font-size:13px}
+.tg-pop .tg-cpo-nota{align-self:end;padding-bottom:4px;font-size:11.5px;line-height:1.35;color:var(--tg-gris)}
 .tg-pop .tg-dos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tg-pop .tg-acc{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
 #mTurnosAcr .btn-primary,#tgPop .btn-primary{background:var(--tg-azul);border-color:var(--tg-azul);color:#fff}
@@ -15308,7 +15309,7 @@ function cvMontoFijoPintar() {
   [['cMontoH6', 'h6'], ['cMontoH8', 'h8']].forEach(([id, h]) => { const i = document.getElementById(id); if (i) { i.value = montoTexto(m[h] || ''); i.dataset.antes = i.value; } });
   const c = editConvId ? convs.find(x => x.id === editConvId) : null, vieja = c && normArea(c.area) === k && !(m.h6 && m.h8) ? montoTexto(c.remuneracion || '') : '';
   const ay = document.getElementById('cvMontoFijoAyuda');
-  if (ay) ay.textContent = 'Valen para todos los meses de ' + areaLargo(k) + ' y son los mismos de Acciones › Montos: van en el mail y en el contrato.'
+  if (ay) ay.textContent = 'Valen para todos los meses de ' + areaLargo(k) + ' y son los mismos de Acciones › Montos: van en el mail y en el contrato. Si un turno es de otras horas (por ejemplo, 9), cargá sus horas y su monto en «Turnos», tocando su nombre.'
     + (vieja ? ' Este mes tenía ' + vieja + ' como remuneración: el mail la usa mientras falte alguno de estos dos.' : '');
 }
 // Al guardar el evento: si cambiaron, quedan en config.montos_fijo y se revisan los contratos que esperaban el monto.
@@ -15480,7 +15481,8 @@ function openMontos() {
   let h = '';
   if (esFijo(c.area)) { const mf = montosFijoDeArea(c) || {};
     h += '<div class="mt-sec">Por horas · ' + e(areaLargo(c.area)) + ' (todos los meses)</div>'
-      + fila('f', 'h6', '6 hs.', 'Lunes a sábado', montoTexto(mf.h6 || '')) + fila('f', 'h8', '8 hs.', 'Domingos', montoTexto(mf.h8 || '')); }
+      + fila('f', 'h6', '6 hs.', 'Lunes a sábado', montoTexto(mf.h6 || '')) + fila('f', 'h8', '8 hs.', 'Domingos', montoTexto(mf.h8 || ''))
+      + '<div class="cv-ayuda">¿Un turno de otras horas (por ejemplo, 9)? Cargá sus horas y su monto en «Turnos», tocando su nombre: ése vale más que estos dos.</div>'; }
   // En un servicio fijo quedan sólo los dos de arriba (11-dic, Thomas: «habría que sacar estos entonces»).
   const soloHoras = esFijo(c.area);
   if (ps.length && !soloHoras) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
@@ -15814,7 +15816,7 @@ function puBoceto() {
     fechasM = diasM.length ? fechasTexto(diasM) : '[COMPLETAR FECHA]';
     if (ej) saludo = nombrePropio(ej.nombre || '');
     horarioM = (ej && fijoHorarioDe(c, ej)) || horario;
-    if (!(puPagoSel === 'sin' || porPeriodo)) montoM = montoFijoMail(c, diasM) || monto;
+    if (!(puPagoSel === 'sin' || porPeriodo)) montoM = (ej && montoFijoTurnos(c, editPuestoId, fijoTurnosDe(c, ej))) || montoFijoMail(c, diasM) || monto;
     if (def.sinVestimenta) extra.sinVestimenta = true;
     if (extra.preaviso && !def.encuentro && !tgGrupoValido(c.link_whatsapp)) extra.sinSegundo = true;
   }
@@ -17094,7 +17096,14 @@ let tgFilasExtra = [], tgFilaEdit = null, tgRecien = null;
 // Las filas sin días se guardan en la base (7-dic, Mercedes: «al guardar "Editar convocatoria" se borran las filas de
 // turno que todavía no tienen gente asignada… perdí Operador TM, TT y TN y la de Asistente»): vivían sólo en la memoria
 // de la pantalla y se perdían al recargar. Van en config.turnos_filas: { evento: [filas] }.
-function tgFilaLimpia(f) { return { nombre: String(f.nombre || '').trim(), franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: f.puestoId || '', pago: f.pago === 'periodo' ? 'periodo' : '' }; }
+// Las horas por jornada de un turno de un servicio fijo (29-dic, Mafalda: turnos de 9 hs. y el mail decía siempre «6 hs.»): «9», «7,5»
+// o '' (las de siempre: 6 de lunes a sábado, 8 los domingos). tgHoras: para copiarlas con el resto del turno, sólo si las tiene.
+function horasTurno(t) {
+  const m = String(t && t.horas != null ? t.horas : '').trim().match(/^(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:h|hs|horas)?\.?$/i), n = m ? Number(m[1].replace(',', '.')) : 0;
+  return n > 0 && n <= 24 ? String(n).replace('.', ',') : '';
+}
+function tgHoras(t) { const h = horasTurno(t); return h ? { horas: h } : {}; }
+function tgFilaLimpia(f) { return { nombre: String(f.nombre || '').trim(), franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: f.puestoId || '', pago: f.pago === 'periodo' ? 'periodo' : '', ...tgHoras(f) }; }
 function tgFilasDesdeCfg(v) {
   const out = []; if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   Object.keys(v).forEach(convId => (Array.isArray(v[convId]) ? v[convId] : []).forEach(f => { if (f && String(f.nombre || '').trim()) out.push(Object.assign({ convId }, tgFilaLimpia(f))); }));
@@ -17221,7 +17230,7 @@ function tgGrilla(c) {
   const ts = tgTurnos(c), dias = [...new Set(ts.map(t => t.fecha))].sort(), filas = [], vistas = new Set();
   ts.filter(t => t.nombre).forEach(t => { const k = tgClave(t); if (vistas.has(k)) return; vistas.add(k);
     const delTurno = ts.filter(x => x.nombre && tgClave(x) === k), hs = [...new Set(delTurno.map(x => x.horario || ''))];
-    filas.push({ clave: k, nombre: t.nombre, franja: t.franja || '', horario: t.horario || '', horarioUnico: hs.length === 1, cupo: t.cupo || '', monto: t.monto == null ? '' : t.monto, puestoId: t.puestoId || '', pago: t.pago === 'periodo' ? 'periodo' : '' }); });
+    filas.push({ clave: k, nombre: t.nombre, franja: t.franja || '', horario: t.horario || '', horarioUnico: hs.length === 1, cupo: t.cupo || '', monto: t.monto == null ? '' : t.monto, puestoId: t.puestoId || '', pago: t.pago === 'periodo' ? 'periodo' : '', ...tgHoras(t) }); });
   tgFilasExtra.filter(f => f.convId === c.id).forEach(f => { const k = 'n:' + hiNorm(f.nombre); if (vistas.has(k)) return; vistas.add(k); filas.push(Object.assign({}, f, { clave: k, virtual: true, horarioUnico: true })); });
   filas.sort((a, b) => tgRango(a) - tgRango(b) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
   // Con un orden puesto a mano (13-dic), ése; las filas nuevas, al final, como venían.
@@ -17618,7 +17627,7 @@ async function tgCrearCelda(dia, clave) {
   // Si mientras tanto otra persona ya cargó ese día de esa fila, queda el suyo.
   if (tgTurnos(c).some(t => t.fecha === dia && t.nombre && tgClave(t) === clave)) { renderTurnosAcr(); return; }
   const ts = tgTurnos(c), viejo = ts.find(t => t.fecha === dia && !t.nombre);
-  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId), pago: f.pago === 'periodo' ? 'periodo' : '' };
+  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId), pago: f.pago === 'periodo' ? 'periodo' : '', ...tgHoras(f) };
   const nuevos = viejo ? ts.map(t => t.id === viejo.id ? Object.assign({}, t, datos) : t) : ts.concat([Object.assign({ id: uid(), fecha: dia }, datos)]);
   try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
   renderTurnosAcr();
@@ -17731,7 +17740,7 @@ async function tgQuitarCelda(slotId) {
   if (!(await tgBorrarTurnos(c, [slotId], (t.nombre || 'este turno') + ' del ' + tgDia(t.fecha)))) return;
   // Si era el único día de esa fila, la fila queda (vacía) para volver a cargarla.
   if (fila && !tgTurnos(c).some(x => x.nombre && tgClave(x) === k) && !tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === k)) {
-    tgFilasExtra.push({ convId: c.id, nombre: fila.nombre, franja: fila.franja, horario: fila.horario, cupo: fila.cupo, monto: fila.monto, puestoId: fila.puestoId, pago: fila.pago || '' });
+    tgFilasExtra.push({ convId: c.id, nombre: fila.nombre, franja: fila.franja, horario: fila.horario, cupo: fila.cupo, monto: fila.monto, puestoId: fila.puestoId, pago: fila.pago || '', ...tgHoras(fila) });
     tgGuardarFilas(c.id);
   }
   renderTurnosAcr();
@@ -17787,7 +17796,7 @@ function tgFila(ev, clave) {
   const c = convs.find(x => x.id === tgConvId); if (!c) return;
   const f = clave ? tgGrilla(c).filas.find(x => x.clave === clave) : null, pues = conPartes(c) ? tgPuestosAcr(c) : (c.puestos || []);
   tgSlotElegido = null; tgFilaEdit = { clave: f ? f.clave : '', virtual: !f || !!f.virtual };
-  const val = (k, def) => e(f && f[k] != null ? f[k] : def);
+  const val = (k, def) => e(f && f[k] != null ? f[k] : def), fijo = esFijo(c.area);
   const pop = document.getElementById('tgPop');
   pop.className = 'tg-pop';
   pop.innerHTML = `<div class="tg-pop-t">${f ? e(f.nombre) : 'Turno nuevo'}</div>
@@ -17796,7 +17805,8 @@ function tgFila(ev, clave) {
       <label class="tg-cpo">Franja<select class="fi" id="tgfFra">${[''].concat(TG_FRANJAS).map(x => `<option value="${x}"${x === ((f && f.franja) || '') ? ' selected' : ''}>${x || '—'}</option>`).join('')}</select></label></div>
     <div class="tg-dos"><label class="tg-cpo">Horario${f && !f.virtual ? ' de todos los días' : ''}<input class="fi" id="tgfHor" value="${f && f.horarioUnico ? val('horario', '') : ''}" placeholder="${f && !f.horarioUnico ? 'Cada día tiene el suyo' : '08:00 a 17:00'}"></label>
       <label class="tg-cpo">Cupo por día<input class="fi" id="tgfCupo" type="number" min="1" value="${val('cupo', 1) || 1}"></label></div>
-    <div class="tg-dos"><label class="tg-cpo" id="tgfMontoLbl">${f && f.pago === 'periodo' ? 'Monto por el total del período' : 'Monto por jornada'}<input class="fi" id="tgfMonto" inputmode="decimal" value="${val('monto', '')}" placeholder="Según tarifario"></label>
+    ${fijo ? `<div class="tg-dos"><label class="tg-cpo">Horas por jornada<input class="fi" id="tgfHoras" inputmode="decimal" value="${val('horas', '')}" placeholder="6 (domingos, 8)" title="Las que dice el mail de confirmación. Vacío: 6 hs. de lunes a sábado y 8 hs. los domingos"></label><span class="tg-cpo-nota">Con otras horas, cargá también el monto: va en el mail y en el contrato.</span></div>` : ''}
+    <div class="tg-dos"><label class="tg-cpo" id="tgfMontoLbl">${f && f.pago === 'periodo' ? 'Monto por el total del período' : 'Monto por jornada'}<input class="fi" id="tgfMonto" inputmode="decimal" value="${val('monto', '')}" placeholder="${fijo ? 'El de 6 u 8 hs.' : 'Según tarifario'}"></label>
       <label class="tg-cpo">Cómo se paga<select class="fi" id="tgfPago" onchange="document.getElementById('tgfMontoLbl').firstChild.textContent = this.value ? 'Monto por el total del período' : 'Monto por jornada'" title="Por el total del período: un solo contrato por todos los días de la fila, con el primer presente"><option value="">Por jornada</option><option value="periodo"${f && f.pago === 'periodo' ? ' selected' : ''}>Total del período</option></select></label></div>
     <div class="tg-dos">
       <label class="tg-cpo">Puesto (contrato)<select class="fi" id="tgfPue">${pues.length ? pues.map(p => `<option value="${p.id}"${p.id === tgPuestoDef(c, f && f.puestoId) ? ' selected' : ''}>${e(p.nombre)}</option>`).join('') : '<option value="">—</option>'}</select></label></div>
@@ -17814,20 +17824,28 @@ async function tgFilaGuardar() {
   if (pago && !tgMonto(monto)) { toast('Para pagar por el total del período, cargá el monto total en la fila'); return; }
   const k = 'n:' + hiNorm(nombre);
   if (k !== st.clave && tgGrilla(c).filas.some(f => f.clave === k)) { toast('Ya hay un turno con ese nombre'); return; }
+  // Las horas (sólo en un servicio fijo): si son otras y no hay monto, se pregunta: el mail y el contrato irían con el de 6 u 8 hs.
+  const fijo = esFijo(c.area), horas = horasTurno({ horas: v('tgfHoras') }), hx = fijo ? { horas } : {};
+  if (fijo && v('tgfHoras').trim() && !horas) { toast('Escribí las horas por jornada con un número (por ejemplo, 9 o 7,5)'); return; }
+  if (horas && !tgMonto(monto)) {
+    const suyos = tgTurnos(c).filter(t => t.nombre && tgClave(t) === st.clave);
+    const deSiempre = suyos.length ? suyos.every(t => horas === (cfDow(t.fecha) === 0 ? '8' : '6')) : horas === '6' || horas === '8';
+    if (!deSiempre && !confirm('El turno dice ' + horas + ' hs. pero no tiene monto: el mail y el contrato van a salir con el de siempre (el de 6 hs. de lunes a sábado o el de 8 hs. los domingos).\n\n¿Guardar igual? (Si no, cargá el «Monto por jornada».)')) return;
+  }
   if (st.virtual) {
     const i = tgFilasExtra.findIndex(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave);
-    const fila = { convId: c.id, nombre, franja, horario: horario || (i >= 0 ? tgFilasExtra[i].horario : ''), cupo, monto, puestoId, pago };
+    const fila = { convId: c.id, nombre, franja, horario: horario || (i >= 0 ? tgFilasExtra[i].horario : ''), cupo, monto, puestoId, pago, ...hx };
     if (i >= 0) tgFilasExtra[i] = fila; else tgFilasExtra.push(fila);
     await tgGuardarFilas(c.id);
   } else {
     await tgTurnosAlDia(c);
     const antesDe = {}; if (horario) tgTurnos(c).forEach(t => { if (t.nombre && tgClave(t) === st.clave && (t.horario || '') !== horario) antesDe[t.id] = t.horario || ''; });
-    const nuevos = tgTurnos(c).map(t => t.nombre && tgClave(t) === st.clave ? Object.assign({}, t, { nombre, franja, cupo, monto, puestoId, pago }, horario ? { horario } : {}) : t);
+    const nuevos = tgTurnos(c).map(t => t.nombre && tgClave(t) === st.clave ? Object.assign({}, t, { nombre, franja, cupo, monto, puestoId, pago }, hx, horario ? { horario } : {}) : t);
     try { await sbUpdate('convocatorias', c.id, { turnos: nuevos }); c.turnos = nuevos; } catch (_) { return; }
     if (Object.keys(antesDe).length) setTimeout(() => tgPreguntarHorario(c, antesDe), 50);
     // Si era una de las filas que arrancaron vacías, cambia con ella (si no, volvería a aparecer con el nombre viejo).
     const eraVacia = tgFilasExtra.some(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave);
-    tgFilasExtra = tgFilasExtra.map(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave ? Object.assign({}, f, { nombre, franja, cupo, monto, puestoId, pago }, horario ? { horario } : {}) : f);
+    tgFilasExtra = tgFilasExtra.map(f => f.convId === c.id && 'n:' + hiNorm(f.nombre) === st.clave ? Object.assign({}, f, { nombre, franja, cupo, monto, puestoId, pago }, hx, horario ? { horario } : {}) : f);
     if (eraVacia) tgGuardarFilas(c.id);
   }
   tgFilaEdit = null; tgCerrarPop(); renderTurnosAcr();
@@ -17840,7 +17858,7 @@ async function tgFilaTodos() {
   const dias = [...new Set(ts.map(x => x.fecha))].sort(), faltan = dias.filter(d => !ts.some(x => x.fecha === d && x.nombre && tgClave(x) === st.clave));
   if (!faltan.length) { toast(f.nombre + ' ya está en todos los días'); return; }
   if (!confirm('¿Cargar ' + f.nombre + (f.horario ? ' (' + f.horario + ')' : ' (todavía sin horario)') + ' en ' + (faltan.length === 1 ? 'el día que falta' : 'los ' + faltan.length + ' días que faltan') + '? El de un día se saca después con la cruz de la celda.')) return;
-  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId), pago: f.pago === 'periodo' ? 'periodo' : '' };
+  const datos = { nombre: f.nombre, franja: f.franja || '', horario: f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: tgPuestoDef(c, f.puestoId), pago: f.pago === 'periodo' ? 'periodo' : '', ...tgHoras(f) };
   // El día del calendario que todavía no era de ningún turno pasa a ser de éste (con su gente); si no, uno nuevo.
   faltan.forEach(d => { const viejo = ts.find(x => x.fecha === d && !x.nombre); ts = viejo ? ts.map(x => x.id === viejo.id ? Object.assign({}, x, datos) : x) : ts.concat([Object.assign({ id: uid(), fecha: d }, datos)]); });
   try { await sbUpdate('convocatorias', c.id, { turnos: ts }); c.turnos = ts; } catch (_) { toast('No se pudo guardar: reintentá'); return; }
@@ -21917,6 +21935,8 @@ function prepBulkTemplate(area) {
         document.getElementById('bmFMonto').value = mailDatosPuesto(conv, currentPuestoId).monto;
         const xs = bulkMailRecipients.map(r => posts.find(x => x.id === r.postulacionId));
         if (xs.length && xs.every(x => x && fijoDiasDe(conv, x).length)) document.getElementById('bmFFecha').value = '{fecha}';
+        // 29-dic: si alguno tiene un turno con sus horas o su monto, a cada uno el suyo.
+        if (xs.some(x => x && montoFijoTurnos(conv, x.puestoId, fijoTurnosDe(conv, x)))) document.getElementById('bmFMonto').value = '{monto}';
       }
     }
     bmExtra.style.display = 'flex';
@@ -21931,13 +21951,19 @@ function prepBulkTemplate(area) {
   document.getElementById('bmStep2').style.display = 'block';
 }
 
+// El monto del mail de una persona del envío a varios: en un servicio fijo, el de sus días y sus turnos (como el calendario).
+function bmMontoDe(conv, r) {
+  if (!conv || !esFijo(conv.area)) return montoMailDe(conv, r.puestoId);
+  const m = mailDatosPuesto(conv, r.puestoId, r.postulacionId ? posts.find(x => x.id === r.postulacionId) : null).monto;
+  return /^\[COMPLETAR/.test(m) ? '' : m;
+}
 // El texto del mail para una persona: su nombre, su puesto, su monto y (Externos) los datos de su puesto.
 function bmCuerpoDe(r, bodyTpl, conv) {
   const puestoDeR = (conv?.puestos || []).find(x => x.id === r.puestoId);
   // 27-dic: fuera del Arena, el nombre bien escrito.
   let body = bodyTpl.replace(/\{nombre\}/g, () => bmFromArea === 'movistar' ? r.nombre || '' : nombrePropio(r.nombre || ''))
     .replace(/\{puesto\}/g, (puestoDeR && puestoDeR.nombre) || v('bmcPuesto') || 'STAFF')
-    .replace(/\{monto\}/g, montoMailDe(conv, r.puestoId) || v('bmFMonto'));
+    .replace(/\{monto\}/g, () => bmMontoDe(conv, r) || v('bmFMonto'));
   body = remuArreglar(body);
   if (bmFromArea === 'movistar') body = body.replace(/\{horario\}/g, (puestoDeR && puestoDeR.horario) || conv?.horario || 'a confirmar');
   if (bmFromArea !== 'movistar' && conv) {   // los datos de su puesto (4-dic)
@@ -22066,13 +22092,16 @@ async function sendBulkMail() {
 // Un solo mail con todos en copia oculta (ver bmModo): de a tandas, con la copia y la imagen; si Resend frena, se retoma.
 async function sendBulkMailCco(subject, bodyTpl) {
   if (queMandas('bm') !== 'conf') { toast('En copia oculta va sólo la confirmación'); return; }
+  // Un solo texto para todos: en un servicio fijo, si no tienen la misma remuneración (turnos con sus horas o su monto), de a uno.
+  { const cF = convs.find(c => c.id === currentConvId);
+    if (cF && esFijo(cF.area) && bodyTpl.includes('{monto}') && new Set(bulkMailRecipients.map(r => bmMontoDe(cF, r))).size > 1) { toast('No se envió: no todos tienen la misma remuneración. Mandalo de a uno'); return; } }
   const n = bulkMailRecipients.length, tandas = Math.ceil(n / BM_CCO_TANDA);
   if (!confirm(`¿Enviar ${tandas > 1 ? tandas + ' mails (de a ' + BM_CCO_TANDA + ')' : 'un solo mail'} con ${n} persona(s) en copia oculta?\n\nVa sin los botones: confirman respondiendo el mail.`)) return;
   const from = bmFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
   const conv = convs.find(c => c.id === currentConvId), r0 = bulkMailRecipients[0] || {};
   const puestoR = (conv?.puestos || []).find(x => x.id === r0.puestoId);
   // Los datos de su puesto, como en el de a uno (son todos del mismo puesto); sin el nombre de nadie.
-  let body = textoCco(bodyTpl).replace(/\{puesto\}/g, (puestoR && puestoR.nombre) || v('bmcPuesto') || 'STAFF').replace(/\{monto\}/g, montoMailDe(conv, r0.puestoId) || v('bmFMonto'));
+  let body = textoCco(bodyTpl).replace(/\{puesto\}/g, (puestoR && puestoR.nombre) || v('bmcPuesto') || 'STAFF').replace(/\{monto\}/g, () => bmMontoDe(conv, r0) || v('bmFMonto'));
   body = remuArreglar(body);
   if (bmFromArea !== 'movistar' && conv) {
     const md = mailDatosPuesto(conv, r0.puestoId);
@@ -25604,7 +25633,7 @@ function mailDatosPuesto(c, pid, post, nv) {
   const k = x => String(dm[x] || '').trim() || def[x];
   const sinVest = !!def.sinVestimenta && !String(dm.vestimenta || '').trim();
   return { fecha: fs.length ? fechasTexto(fs) || fs.map(f => fmtFecha(f)).join(' y ') : '[COMPLETAR FECHA]', dias: fs, horario: (fijo && post && fijoHorarioDe(c, post, nv ? nv.ids : null)) || (p && p.horario) || (c && c.horario) || '[COMPLETAR HORARIO]',
-    venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: (fijo ? montoMailFijo(c, pid, fs) : montoMailDe(c, pid)) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
+    venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: (fijo ? montoMailFijo(c, pid, fs, post ? fijoTurnosDe(c, post, nv) : null) : montoMailDe(c, pid)) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
     pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: sinVest ? '' : dm.vestimenta || def.vestimenta, sinVestimenta: sinVest, encuentro: String(dm.encuentro || '').trim() || def.encuentro || '', puesto: p ? p.nombre : '',
     // 9-dic: la descripción del puesto, el asunto, la copia, las aclaraciones del pago, las tareas, la capacitación y la imagen.
     desc: String((p && p.desc) || '').trim(), asunto: asuntoDe(k('asunto'), c, p ? p.nombre : '', fs), cc: k('cc'), aclaraciones: k('aclaraciones'), tareas: k('tareas'), capacitacion: k('capacitacion'), imagen: imagenDe(dm, def) };
@@ -25729,8 +25758,33 @@ function montoFijoMail(c, dias) {
   if ((sem && !h6) || (dom && !h8)) return '';
   return [sem && h6 + ' por jornada de 6 hs. (lunes a sábado)', dom && h8 + ' por jornada de 8 hs. (domingos)'].filter(Boolean).join(' y ');
 }
+// 29-dic (Mafalda: turnos de 9 hs. y el mail decía «6 hs.»; además, el contrato usa el monto propio del turno y el mail no lo
+// miraba): los turnos de la persona y, si alguno tiene sus horas o su monto, la remuneración turno por turno, como el contrato
+// (api/contrato-al-confirmar.js): el monto propio; si no, el de 6 u 8 hs. del día. Con más de una, cada una con sus días.
+function fijoTurnosDe(c, x, nv) {
+  const a = asignacionesDe(x);
+  return tgTurnos(c).filter(t => a[t.id] && a[t.id] !== 'rechazado' && (!nv || nv.ids.includes(t.id)));
+}
+function montoFijoTurnos(c, pid, ts) {
+  const sin = esSinRemu(pid), conMonto = ts.some(t => tgMonto(t.monto));
+  if (!conMonto && (sin || esPagoPeriodo(pid) || !ts.some(t => horasTurno(t)))) return '';   // lo de siempre
+  const m = montosFijoDeArea(c) || {}, g = new Map();
+  for (const t of ts) {
+    const propio = tgMonto(t.monto), dom = cfDow(t.fecha) === 0, hs = horasTurno(t), base = dom ? m.h8 : m.h6, conBase = montoANumero(base) > 0;
+    if (sin && !propio) continue;   // sin remuneración: sólo se paga el turno con su monto
+    const monto = montoTexto(propio ? t.monto : conBase ? base : remuneracionDe(c, t.puestoId || pid)); if (!montoANumero(monto)) return '';
+    const periodo = !!propio && t.pago === 'periodo', dicen = hs || (propio || !conBase ? '' : dom ? '8' : '6');
+    const txt = monto + (periodo ? ' por el total del período' : ' por jornada' + (dicen ? ' de ' + dicen + ' hs.' : '')), k = txt + (periodo ? tgClave(t) : '');
+    if (!g.has(k)) g.set(k, { txt, dias: [], nota: propio || hs || !conBase ? '' : dom ? 'domingos' : 'lunes a sábado' });
+    g.get(k).dias.push(t.fecha);
+  }
+  const l = [...g.values()];
+  return l.length === 1 ? l[0].txt + (l[0].nota ? ' (' + l[0].nota + ')' : '') : l.map(z => z.txt + ' (' + fechasTexto(z.dias) + ')').join('; ');
+}
 // Sin remuneración y por el total del período, como el contrato; si no, los de 6 y 8 hs. o, sin ellos, lo de siempre.
-function montoMailFijo(c, pid, dias) {
+// ts: los turnos de la persona (fijoTurnosDe); los que tienen sus horas o su monto mandan.
+function montoMailFijo(c, pid, dias, ts) {
+  const deTurnos = ts && ts.length ? montoFijoTurnos(c, pid, ts) : ''; if (deTurnos) return deTurnos;
   const p = ((c && c.puestos) || []).find(x => x.id === pid);
   if (p && esSinRemu(p.id)) return SIN_REMU;
   if (p && esPagoPeriodo(p.id) && montoTexto(p.remuneracion)) return montoMailDe(c, pid);
@@ -26974,7 +27028,7 @@ function dispFijoMolde(cv, s) {
   const h = dispHh(s.horario), fr = dispFranja(s), filas = tgEsGrilla(cv) ? tgGrilla(cv).filas : [];
   let f = (h && filas.find(f => dispHh(f.horario) === h || tgTurnos(cv).some(t => t.nombre && tgClave(t) === f.clave && dispHh(t.horario) === h))) || null;
   if (!f && fr) { const l = filas.filter(z => dispFranja(z) === fr); if (l.length === 1) f = l[0]; }
-  if (f) return { nombre: f.nombre, franja: f.franja || '', horario: s.horario || f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: (cv.puestos || []).some(p => p.id === f.puestoId) ? f.puestoId : '', pago: f.pago === 'periodo' ? 'periodo' : '' };
+  if (f) return { nombre: f.nombre, franja: f.franja || '', horario: s.horario || f.horario || '', cupo: Math.max(1, Number(f.cupo) || 1), monto: f.monto == null ? '' : String(f.monto), puestoId: (cv.puestos || []).some(p => p.id === f.puestoId) ? f.puestoId : '', pago: f.pago === 'periodo' ? 'periodo' : '', ...tgHoras(f) };
   if (h) for (const o of dispFijoOtrosMeses(cv, tgEsGrilla)) {
     const t = tgTurnos(o).find(z => z.nombre && dispHh(z.horario) === h);
     if (t) return { nombre: t.nombre, franja: t.franja || '', horario: s.horario || t.horario || '', cupo: Math.max(1, Number(t.cupo) || 1), monto: '', puestoId: '', pago: '' };
