@@ -3159,6 +3159,10 @@ body.vidrio #cvCards:has(>.cv-pasos){background:none;border:0;box-shadow:none;pa
 .cv-paso-t{font-size:24px;font-weight:700;letter-spacing:-.6px;color:#18181b;margin:4px 0 16px}.cv-paso-t.cv-paso-2{font-size:17px;font-weight:600;letter-spacing:-.2px;color:#52525b;margin-top:28px}
 .cv-meses{max-width:none}.cv-meses .cc-tile{flex:0 1 210px}.cv-meses:not(.fn-tiles) .cc-ico{display:none}
 .cv-mes-nav{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0 6px}
+/* 29-dic: los meses, por año. */
+.cv-anio+.cv-anio{margin-top:22px}
+.cv-anio-t{font-size:15px;font-weight:600;color:#52525b;margin:0 0 12px}
+.cv-nav-anio{display:inline-flex;align-items:center;font-size:13px;font-weight:600;color:#52525b;margin:0 2px 0 6px}
 /* Neón (16-dic, Thomas: «colores en botones, estilo sombra neón, no mucho más») ── el botón principal lleva un halo de color, y las tarjetas de cada área o servicio se encienden con su color al pasar el mouse. */
 body.vidrio .btn-primary{box-shadow:0 4px 12px -7px rgba(59,130,255,.55),0 0 12px -7px rgba(160,107,255,.5)}
 body.vidrio .btn-primary:hover{box-shadow:0 5px 15px -6px rgba(59,130,255,.75),0 0 16px -6px rgba(160,107,255,.65)}
@@ -9766,14 +9770,28 @@ function renderCvList() {
   if (!q) {
     const todosM = vienen.concat(pasaron).concat(porMes[''] ? [''] : []);
     const nom = m => m ? nombreDeMes(m) : 'Sin fecha';
+    // 29-dic (Thomas, en Servicios fijos: «¿tendríamos que dividir esto por año? y a su vez por mes»): con meses de más de
+    // un año, cada año con sus meses (la carpeta dice sólo el mes); con uno solo, como siempre.
+    const anioDe = m => String(m || '').slice(0, 4), variosAnios = new Set(meses.map(anioDe)).size > 1;
     if (cvMes == null || !todosM.includes(cvMes)) {
-      const carp = m => carpetaHTML(porMes[m].length, nom(m), '', '', "elegirMesConv('" + m + "')");
-      cont.innerHTML = '<div class="cv-pasos"><div class="cv-paso-t">Elegí el mes</div><div class="cc-tiles cv-meses">' + vienen.map(carp).join('') + '</div>'
-        + (pasaron.length || porMes[''] ? '<div class="cv-paso-t cv-paso-2">' + (archivadas ? 'Archivadas' : 'Ya pasaron') + '</div><div class="cc-tiles cv-meses">' + pasaron.concat(porMes[''] ? [''] : []).map(carp).join('') + '</div>' : '') + '</div>';
+      const carp = m => carpetaHTML(porMes[m].length, variosAnios && m ? MESES_LARGOS[+m.slice(5) - 1] : nom(m), '', '', "elegirMesConv('" + m + "')", nom(m));
+      const grupo = lista => {
+        if (!variosAnios) return '<div class="cc-tiles cv-meses">' + lista.map(carp).join('') + '</div>';
+        const ys = []; lista.forEach(m => { if (!ys.includes(anioDe(m))) ys.push(anioDe(m)); });
+        return ys.map(y => '<div class="cv-anio"><div class="cv-anio-t">' + (y || 'Sin fecha') + '</div><div class="cc-tiles cv-meses">' + lista.filter(m => anioDe(m) === y).map(carp).join('') + '</div></div>').join('');
+      };
+      cont.innerHTML = '<div class="cv-pasos"><div class="cv-paso-t">Elegí el mes</div>' + grupo(vienen)
+        + (pasaron.length || porMes[''] ? '<div class="cv-paso-t cv-paso-2">' + (archivadas ? 'Archivadas' : 'Ya pasaron') + '</div>' + grupo(pasaron.concat(porMes[''] ? [''] : [])) : '') + '</div>';
       return;
     }
+    // Adentro de un mes: con varios años, los meses del mismo año (en orden) y los otros años, que llevan a su primer mes.
+    const yM = anioDe(cvMes), navM = variosAnios ? todosM.filter(m => anioDe(m) === yM).sort() : todosM;
+    const otrosY = variosAnios ? [...new Set(todosM.map(anioDe))].filter(y => y !== yM).sort() : [];
+    const primeroDe = y => todosM.find(m => anioDe(m) === y);
     cont.innerHTML = '<div class="cv-list"><div class="cv-mes-nav"><button type="button" class="ct-mes" onclick="elegirMesConv(null)">← Meses</button>'
-      + todosM.map(m => '<button type="button" class="ct-mes' + (m === cvMes ? ' on' : '') + '" onclick="elegirMesConv(\'' + m + '\')">' + e(nom(m)) + ' <small>' + porMes[m].length + '</small></button>').join('') + '</div>'
+      + (variosAnios ? '<span class="cv-nav-anio">' + e(yM || 'Sin fecha') + '</span>' : '')
+      + navM.map(m => '<button type="button" class="ct-mes' + (m === cvMes ? ' on' : '') + '" onclick="elegirMesConv(\'' + m + '\')">' + e(variosAnios && m ? MESES_LARGOS[+m.slice(5) - 1] : nom(m)) + ' <small>' + porMes[m].length + '</small></button>').join('')
+      + otrosY.map(y => '<button type="button" class="ct-mes" onclick="elegirMesConv(\'' + primeroDe(y) + '\')" title="Ir a ' + e(y || 'Sin fecha') + '">' + e(y || 'Sin fecha') + ' ›</button>').join('') + '</div>'
       + bloque(cvMes, cvMes && (archivadas || cvMes < hoyMes)) + '</div>';
     return;
   }
