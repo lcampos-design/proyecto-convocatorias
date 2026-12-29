@@ -64,6 +64,9 @@ const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJ
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const q = new URLSearchParams(location.search);
 const CUIT = q.get('c'), CONV = q.get('v'), RESP = (q.get('r') || '').toLowerCase(), FIRMA = q.get('f');
+// 29-dic: s=1, el mail de los días nuevos de un servicio fijo (quien ya confirmó los otros): sólo «Sí, confirmo». «No puedo ir»
+// la dejaría «No viene» en todo el mes, también en lo que ya confirmó: si no puede, responde el mail.
+const SOLO = q.get('s') === '1' && RESP === 'si';
 
 // Íconos dibujados, en blanco y negro: iguales en cualquier equipo.
 const ICONO_SI = '<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="29" fill="#1a1a1a"/><path d="M18 31l8 8 16-17" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -93,7 +96,7 @@ function preguntar(aviso){
   show('<div class="t">' + (QUIEN ? esc(QUIEN) + ', ¿' : '¿') + (RESP === 'si' ? 'confirmás tu asistencia?' : 'no podés ir?') + '</div>'
     + '<div class="center">' + (EVENTO ? '<strong>' + esc(EVENTO) + '</strong>. ' : '') + 'Tocá el botón para que quede registrada tu respuesta.</div>'
     + (aviso ? '<div class="aviso">' + esc(aviso) + '</div>' : '')
-    + (RESP === 'si' ? si + no : no + si));
+    + (SOLO ? si + '<div class="note">Si no podés, respondé el mail que te mandamos: lo que ya confirmaste no cambia.</div>' : RESP === 'si' ? si + no : no + si));
 }
 // 11-dic: al confirmar, el servidor manda el segundo mail (punto de encuentro y grupo de WhatsApp) si el evento lo usa.
 // Si sale, se lo decimos acá también. Si no hay nada para mandar, la página queda como siempre.
@@ -132,7 +135,7 @@ async function registrar(resp){
         avisarDatos();
         show('<div class="ic">' + ICONO_SI + '</div><div class="t">¡Gracias' + esc(nombre) + '!</div>'
           + '<div class="center">Registramos que <strong>CONFIRMÁS</strong> tu asistencia' + conv + '. ¡Nos vemos!</div>'
-          + '<div class="note">¿Te equivocaste? Volvé al mail y tocá el otro botón.</div>');
+          + '<div class="note">' + (SOLO ? 'Si después no podés, respondé el mail que te mandamos.' : '¿Te equivocaste? Volvé al mail y tocá el otro botón.') + '</div>');
       } else {
         show('<div class="ic">' + ICONO_NO + '</div><div class="t">Listo' + esc(nombre) + '</div>'
           + '<div class="center">Registramos que <strong>NO vas a asistir</strong>' + conv + '. Gracias por avisar.</div>'
