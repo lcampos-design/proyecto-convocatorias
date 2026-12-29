@@ -58,6 +58,11 @@ html{background:#E8E7E3}
 .center{text-align:center;color:#4b5563;padding:40px 10px;line-height:1.6}
 .bajar{display:flex;flex-direction:column;gap:10px;margin-top:18px}
 .bajar .btn{margin-top:0}
+/* 29-dic: los lugares de la firma, marcados por RR. HH. sobre la hoja (en amarillo, como en Adobe); con la firma dibujada, se ve ahí. */
+.campo{position:absolute;border:1.5px dashed #0f1117;background:rgba(255,236,153,.62);border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;cursor:pointer;color:#0f1117;font-size:11px;font-weight:600;line-height:1.15;text-align:center;padding:2px}
+.campo.lleno{border-style:solid;background:rgba(255,255,255,.8)}
+.campo img{display:block;max-width:100%;min-height:0;flex:1 1 0;object-fit:contain;width:100%}
+.campo small{font-size:8px;font-weight:400;color:#4b5563;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .vista{background:#fff;border:1px solid #D6D5D1;border-left:3px solid #0f1117;border-radius:10px;padding:10px 14px;font-size:12.5px;color:#374151;line-height:1.5;margin-bottom:12px}
 button,input,select,textarea,optgroup,option{font-family:inherit}
 .pie-rrhh{position:relative;z-index:1;text-align:center;font-size:11px;color:#8a8a8a;margin-top:auto;padding:16px 16px 20px}@media print{.pie-rrhh{display:none}}
@@ -127,6 +132,9 @@ function fechaLarga(iso) {
 }
 const fechaUTC = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC'; };
 const nombreArchivo = (t, firmado) => String(t || 'documento').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) + (firmado ? ' - firmado' : '') + '.pdf';
+// Los lugares de la firma de un documento (corporativo-firma-campos.sql): la hoja y dónde, de 0 a 1 desde arriba a la izquierda.
+const camposDe = (d, n) => (Array.isArray(d && d.campos) ? d.campos : []).filter(c => c && Number.isInteger(c.p) && c.p >= 1 && (!n || c.p <= n)
+  && [c.x, c.y, c.w, c.h].every(v => typeof v === 'number' && isFinite(v)) && c.x >= 0 && c.y >= 0 && c.w > 0 && c.h > 0 && c.x + c.w <= 1.001 && c.y + c.h <= 1.001);
 function urlDe(bytes) { return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); }
 async function rpc(nombre, args) {
   let r = null;
@@ -171,7 +179,7 @@ async function armarVista() {
   caja.textContent = 'Vista previa: así lo ve ' + (primerNombre(v.nombre) || 'la persona') + '. Podés probar la firma: no se guarda ni se le manda nada, y lo que bajes dice «VISTA PREVIA · SIN VALIDEZ».';
   envio = { nombre: String(v.nombre || ''), email: String(v.email || ''), estado: 'enviado' };
   docs = [];
-  for (const x of v.docs) { const bytes = new Uint8Array(x.bytes), h = await sha256(bytes); docs.push({ id: 'vista' + docs.length, titulo: String(x.titulo || 'Documento'), huella: h, mia: h, bytes, url: urlDe(bytes), firmadoBytes: null, guardado: true }); }
+  for (const x of v.docs) { const bytes = new Uint8Array(x.bytes), h = await sha256(bytes); docs.push({ id: 'vista' + docs.length, titulo: String(x.titulo || 'Documento'), huella: h, mia: h, bytes, url: urlDe(bytes), firmadoBytes: null, guardado: true, campos: Array.isArray(x.campos) ? x.campos : null }); }
   const t = docs.length === 1 ? docs[0].titulo : 'Documentos para firmar';
   document.getElementById('titulo').textContent = t; document.title = 'Vista previa — ' + t;
   renderForm();
@@ -210,8 +218,14 @@ async function cargarDoc(i) {
       const h = document.createElement('div'); h.className = 'hoja'; h.style.aspectRatio = vp.width + ' / ' + vp.height;
       const cv = document.createElement('canvas'); h.appendChild(cv);
       if (pdf.numPages > 1) { const s = document.createElement('span'); s.className = 'hoja-n'; s.textContent = k + ' de ' + pdf.numPages; h.appendChild(s); }
+      camposDe(d, pdf.numPages).filter(c => c.p === k).forEach(c => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'campo'; b.title = 'Acá va tu firma'; b.onclick = irAFirmar;
+        Object.assign(b.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
+        h.appendChild(b);
+      });
       box.appendChild(h); hojas.push({ pg, cv, h, hecha: false });
     }
+    pintarCampos();
     const dibujar = async x => {
       if (x.hecha) return; x.hecha = true;
       const vp1 = x.pg.getViewport({ scale: 1 }), ancho = Math.max(300, x.h.clientWidth || box.clientWidth || 600);
@@ -228,9 +242,11 @@ async function cargarDoc(i) {
 
 function renderForm() {
   const n = docs.length, titulos = docs.map(d => '«' + d.titulo + '»');
+  const lug = docs.reduce((s, d) => s + camposDe(d).length, 0), todos = lug > 0 && docs.every(d => camposDe(d).length);
+  const dondeVa = !lug ? 'tu firma al pie de cada hoja' : todos ? 'tu firma en los lugares marcados' : 'tu firma en los lugares marcados (o, donde no hay, al pie de cada hoja)';
   show(`<div class="card">
     <div class="conv-name">${esc(envio.nombre || '')}</div>
-    <div class="conv-meta">RR. HH. te mandó ${n === 1 ? 'un documento' : n + ' documentos'} para firmar. Leé${n === 1 ? 'lo' : 'los'}, escribí tu nombre y firmá abajo: con una sola firma ${n === 1 ? 'queda firmado' : 'quedan firmados todos'}.</div>
+    <div class="conv-meta">RR. HH. te mandó ${n === 1 ? 'un documento' : n + ' documentos'} para firmar. Leé${n === 1 ? 'lo' : 'los'}, escribí tu nombre y firmá abajo: con una sola firma ${n === 1 ? 'queda firmado' : 'quedan firmados todos'}.${lug ? ' Tu firma va ' + (lug === 1 ? 'en el lugar marcado en amarillo' : 'en los ' + lug + ' lugares marcados en amarillo') + '.' : ''}</div>
     ${docs.map((d, i) => `<div class="doc"><div class="doc-cab"><span class="doc-t">${esc(d.titulo)}</span><span class="doc-n" id="hojas${i}"></span>
       <a class="doc-abrir" id="abrir${i}" target="_blank" rel="noopener" style="display:none">Abrir el PDF</a></div>
       <div class="visor" id="visor${i}"><div class="visor-msg">Cargando…</div></div></div>`).join('')}
@@ -242,11 +258,12 @@ function renderForm() {
       <span>Leí ${n === 1 ? 'el documento ' + esc(titulos[0]) : 'los documentos ' + esc(listaY(titulos))} y acepto firmarlo${n === 1 ? '' : 's'} por medios electrónicos, con el mismo valor legal que mi firma manuscrita (arts. 286 y 288 del Código Civil y Comercial de la Nación y art. 5 de la Ley N.º 25.506).</span></label>
     <div class="btnrow"><button class="btn btn-sec" onclick="limpiarFirma()">Borrar</button><button class="btn" id="firmarBtn" onclick="firmar()" disabled>Firmar</button></div>
     <div class="msg err" id="err"></div>
-    <div class="legal">Al firmar, cada documento lleva tu firma al pie de cada hoja y una hoja final con la constancia: tu nombre, tu mail, la fecha y la hora, la dirección IP y la huella de cada documento original, que permite comprobar que no se cambió.</div>
+    <div class="legal">Al firmar, cada documento lleva ${dondeVa} y una hoja final con la constancia: tu nombre, tu mail, la fecha y la hora, la dirección IP y la huella de cada documento original, que permite comprobar que no se cambió.</div>
   </div>`);
   const canvas = document.getElementById('sigCanvas');
   pad = new SignaturePad(canvas, { backgroundColor: 'rgba(255,255,255,0)' });
   pad.addEventListener('beginStroke', () => { const ph = document.getElementById('sigPh'); if (ph) ph.style.display = 'none'; });
+  pad.addEventListener('endStroke', pintarCampos);
   ajustarFirma(); window.addEventListener('resize', ajustarFirma);
 }
 function ajustarFirma() {
@@ -256,8 +273,35 @@ function ajustarFirma() {
   canvas.getContext('2d').scale(ratio, ratio); pad.clear();
   if (datos && datos.length) pad.fromData(datos);
 }
-function limpiarFirma() { if (pad) pad.clear(); const ph = document.getElementById('sigPh'); if (ph) ph.style.display = ''; }
-function revisar() { const b = document.getElementById('firmarBtn'); if (b && !firmando) b.disabled = !document.getElementById('consentChk').checked; }
+function limpiarFirma() { if (pad) pad.clear(); const ph = document.getElementById('sigPh'); if (ph) ph.style.display = ''; pintarCampos(); }
+function revisar() { const b = document.getElementById('firmarBtn'); if (b && !firmando) b.disabled = !document.getElementById('consentChk').checked; clearTimeout(revisarT); revisarT = setTimeout(pintarCampos, 200); }
+let revisarT = null, pintarN = 0;
+// Tocar un recuadro lleva a donde se firma.
+function irAFirmar() { const w = document.querySelector('.sig-wrap'); if (w) w.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+// La firma dibujada (recortada) y el nombre, adentro de cada recuadro: así se ve dónde queda.
+async function pintarCampos() {
+  const bs = document.querySelectorAll('.campo'); if (!bs.length) return;
+  const n = ++pintarN, acl = String((document.getElementById('aclaracion') || {}).value || '').replace(/\s+/g, ' ').trim();
+  let png = '';
+  if (pad && !pad.isEmpty()) { try { png = await recortarFirma(pad.toDataURL('image/png')); } catch (_) { png = ''; } }
+  if (n !== pintarN) return;
+  document.querySelectorAll('.campo').forEach(b => { b.classList.toggle('lleno', !!png); b.innerHTML = png ? '<img alt="Tu firma" src="' + png + '">' + (acl ? '<small>' + esc(acl) + '</small>' : '') : 'Firmá acá'; });
+}
+// La firma sin el blanco de alrededor (para que entre grande en el recuadro).
+async function recortarFirma(url) {
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('firma')); i.src = url; });
+  const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0);
+  const W = cv.width, H = cv.height, px = cx.getImageData(0, 0, W, H).data;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return url;
+  const m = Math.round(Math.max(x1 - x0, y1 - y0) * 0.03) + 2;
+  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+  const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
 function error(t) { const e = document.getElementById('err'); if (!e) return; e.textContent = t; e.style.display = t ? 'block' : 'none'; if (t) e.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 
 // ── Firmar ──
@@ -361,6 +405,7 @@ async function fetchBytes(url) { const r = await fetch(url); if (!r.ok) throw ne
 // La letra (Poppins, como los contratos) y el logo se bajan una vez; si no llegan, Helvetica y sin logo.
 async function recursosPdf(png) {
   const x = { firma: b64aBytes(String(png).split(',')[1] || '') };
+  try { if (docs.some(d => camposDe(d).length)) x.firmaRec = b64aBytes(String(await recortarFirma(png)).split(',')[1] || ''); } catch (_) {}
   try { x.regular = await fetchBytes(location.origin + '/fuentes/Poppins-Regular.ttf'); x.negrita = await fetchBytes(location.origin + '/fuentes/Poppins-SemiBold.ttf'); } catch (_) {}
   try { x.logo = await fetchBytes(location.origin + '/logo-sbs.png'); } catch (_) {}
   return x;
@@ -406,6 +451,31 @@ function marcar(page, F, firmaImg, linea1, linea2) {
   page.drawText(l1, Object.assign(P(tx, m + alto / 2 + 1.2 * k), { size: fs, font: F.normal, color: rgb(0.15, 0.15, 0.17), rotate: R }));
   page.drawText(l2, Object.assign(P(tx, m + alto / 2 - fs - 0.4 * k), { size: fs, font: F.normal, color: rgb(0.42, 0.42, 0.42), rotate: R }));
 }
+// 29-dic: la firma adentro de un lugar marcado por RR. HH.: la firma, una línea finita y, abajo, el nombre y la fecha. Como se
+// ve la hoja (si está girada, también), igual que la marca del pie.
+function enCampo(page, F, firmaImg, c, linea) {
+  const { degrees, rgb } = PDFLib;
+  const rot = ((page.getRotation().angle % 360) + 360) % 360;
+  const b = page.getCropBox ? page.getCropBox() : page.getMediaBox();
+  const W = rot % 180 ? b.height : b.width, H = rot % 180 ? b.width : b.height;
+  const P = (u, v) => rot === 90 ? { x: b.x + b.width - v, y: b.y + u } : rot === 180 ? { x: b.x + b.width - u, y: b.y + b.height - v } : rot === 270 ? { x: b.x + v, y: b.y + b.height - u } : { x: b.x + u, y: b.y + v };
+  const R = degrees(rot), u0 = c.x * W, w = c.w * W, h = c.h * H, v0 = (1 - c.y - c.h) * H;
+  const pad = Math.min(3, h * 0.06, w * 0.04);
+  let fs = Math.max(4, Math.min(7, h * 0.15)), t = texto(F, linea);
+  while (fs > 4 && F.normal.widthOfTextAtSize(t, fs) > w - 2 * pad) fs -= 0.25;
+  while (t.length > 1 && F.normal.widthOfTextAtSize(t, fs) > w - 2 * pad) t = t.slice(0, -1);
+  const tira = pad + fs * 1.3;
+  if (firmaImg) {
+    const aw = w - 2 * pad, ah = h - tira - 2 * pad;
+    if (aw > 2 && ah > 2) {
+      const s = Math.min(aw / firmaImg.width, ah / firmaImg.height), iw = firmaImg.width * s, ih = firmaImg.height * s;
+      page.drawImage(firmaImg, Object.assign(P(u0 + (w - iw) / 2, v0 + tira + pad + (ah - ih) / 2), { width: iw, height: ih, rotate: R }));
+    }
+  }
+  page.drawLine({ start: P(u0 + pad, v0 + tira), end: P(u0 + w - pad, v0 + tira), thickness: 0.5, color: rgb(0.6, 0.6, 0.6) });
+  const tw = F.normal.widthOfTextAtSize(t, fs);
+  page.drawText(t, Object.assign(P(u0 + (w - tw) / 2, v0 + pad + fs * 0.2), { size: fs, font: F.normal, color: rgb(0.3, 0.3, 0.32), rotate: R }));
+}
 const TIPOS = { creado: 'Documentos cargados por Recursos Humanos', enviado: 'Link enviado por mail', reenviado: 'Link reenviado por mail', visto: 'Abiertos por primera vez', firmado: 'Firmados' };
 // La hoja final: la constancia de la firma de todo el envío, con la huella de cada documento.
 function constancia(pdf, F, firmaImg, logo, d, datos) {
@@ -447,7 +517,7 @@ function constancia(pdf, F, firmaImg, logo, d, datos) {
     l2.forEach(l => { page.drawText(l, { x: M + 14, y, size: size - 0.5, font: F.normal, color: gris }); y -= lh - 2; });
     y -= 8;
   });
-  const legal = T('Validez legal: la firma electrónica aplicada sobre ' + (otros.length ? 'estos documentos' : 'este documento') + ' constituye una manifestación de voluntad válida conforme a los artículos 286 y 288 del Código Civil y Comercial de la Nación y al artículo 5 de la Ley N.º 25.506 de Firma Digital. Esta constancia, generada automáticamente por el sistema, registra el envío por correo electrónico, la apertura, el consentimiento expreso y la firma, con la fecha y la hora del servidor, la dirección IP y el dispositivo, y la huella digital SHA-256 de cada documento original, que permite verificar que su contenido no fue alterado. La firma figura además al pie de cada hoja del documento.');
+  const legal = T('Validez legal: la firma electrónica aplicada sobre ' + (otros.length ? 'estos documentos' : 'este documento') + ' constituye una manifestación de voluntad válida conforme a los artículos 286 y 288 del Código Civil y Comercial de la Nación y al artículo 5 de la Ley N.º 25.506 de Firma Digital. Esta constancia, generada automáticamente por el sistema, registra el envío por correo electrónico, la apertura, el consentimiento expreso y la firma, con la fecha y la hora del servidor, la dirección IP y el dispositivo, y la huella digital SHA-256 de cada documento original, que permite verificar que su contenido no fue alterado. ' + (d.conCampos ? 'La firma figura además en los lugares marcados del documento.' : 'La firma figura además al pie de cada hoja del documento.'));
   const ll = cortar(legal, F.normal, size - 0.5, ancho);
   y -= 6; lugar(ll.length * (lh - 2) + 16);
   page.drawLine({ start: { x: M, y: y + 6 }, end: { x: W - M, y: y + 6 }, thickness: 0.7, color: rgb(0.82, 0.82, 0.82) }); y -= 8;
@@ -474,7 +544,13 @@ async function armarFirmado(d, datos, rec) {
   try { if (rec.logo) logo = await pdf.embedPng(rec.logo); } catch (_) {}
   const pages = pdf.getPages(), n = pages.length, cuando = fechaAR(datos.firmado_at);
   const acl = datos.aclaracion.length > 60 ? datos.aclaracion.slice(0, 59) + '…' : datos.aclaracion;
-  pages.forEach((p, i) => marcar(p, F, firmaImg, 'Firmado electrónicamente por ' + acl + ' el ' + cuando + ' (hora de Buenos Aires)', 'Hoja ' + (i + 1) + ' de ' + n + ' · constancia de la firma en la última hoja'));
+  // 29-dic: con lugares marcados, la firma va en cada uno (y no al pie); sin lugares, al pie de cada hoja, como siempre.
+  const lug = camposDe(d, n);
+  if (lug.length) {
+    let firmaRec = null; try { if (rec.firmaRec && rec.firmaRec.length) firmaRec = await pdf.embedPng(rec.firmaRec); } catch (_) {}
+    lug.forEach(c => enCampo(pages[c.p - 1], F, firmaRec || firmaImg, c, acl + ' · ' + cuando));
+  } else pages.forEach((p, i) => marcar(p, F, firmaImg, 'Firmado electrónicamente por ' + acl + ' el ' + cuando + ' (hora de Buenos Aires)', 'Hoja ' + (i + 1) + ' de ' + n + ' · constancia de la firma en la última hoja'));
+  d.conCampos = lug.length > 0;
   d.paginas = n;
   constancia(pdf, F, firmaImg, logo, d, datos);
   if (datos.vista) marcaVista(pdf, F);

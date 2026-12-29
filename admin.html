@@ -2734,6 +2734,18 @@ body.vidrio .lg-nums7 .lg-numc b{font-size:28px}
 .cd-modal{max-width:1000px}.cd-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px}@media (max-width:980px){.cd-grid{grid-template-columns:minmax(0,1fr)}}
 .cd-arch{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;margin-bottom:10px}.cd-arch .lg-sub{grid-column:1 / -1}
 .cd-elegir{position:relative;overflow:hidden;cursor:pointer;display:inline-block}.cd-elegir input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+/* 29-dic: dónde firma (los recuadros sobre las hojas del PDF). */
+.cd-lug{grid-column:1 / -1;display:flex;align-items:center;gap:8px;font-size:12.5px;color:#374151}.cd-lug .btn{margin-left:auto;flex:none}
+.cc-modal{max-width:860px}.cc-ayuda{font-size:12.5px;color:#4b5563;line-height:1.5;margin:-4px 0 12px}
+.cc-hojas{position:relative;max-height:min(66vh,760px);overflow-y:auto;background:#f3f3f1;border:1px solid #e5e5e2;border-radius:10px;padding:12px}
+.cc-hoja{position:relative;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12);margin:0 auto 12px;width:100%;max-width:700px;cursor:crosshair;user-select:none;-webkit-user-select:none}.cc-hoja:last-child{margin-bottom:0}
+.cc-hoja canvas{display:block;width:100%;height:100%}
+.cc-n{position:absolute;right:6px;bottom:5px;font-size:10px;color:#9ca3af;background:rgba(255,255,255,.85);padding:0 5px;border-radius:4px;pointer-events:none}
+.cc-campo{position:absolute;border:1.5px solid #0f1117;background:rgba(255,236,153,.6);border-radius:4px;cursor:move;display:flex;align-items:center;justify-content:center;font-size:11px;color:#0f1117;touch-action:none}
+.cc-x{position:absolute;top:-9px;right:-9px;width:18px;height:18px;border-radius:50%;border:none;background:#0f1117;color:#fff;font-size:10px;line-height:18px;cursor:pointer;padding:0;text-align:center}
+.cc-tam{position:absolute;right:-5px;bottom:-5px;width:11px;height:11px;background:#fff;border:1.5px solid #0f1117;border-radius:2px;cursor:nwse-resize}
+.cc-msg{font-size:13px;color:#6b7280;text-align:center;padding:26px 10px;line-height:1.6}
+.cc-cuenta{margin-right:auto;font-size:12.5px;color:#4b5563;align-self:center}
 .cd-ver{max-width:960px}.cd-ver-marco{display:block;width:100%;height:72vh;border:1px solid var(--r-line);border-radius:10px;background:#f4f4f5}
 .co-tilde{margin:0;accent-color:#111827;width:16px;height:16px;cursor:pointer;vertical-align:middle}.co-rec{white-space:normal;overflow-wrap:anywhere;font-size:12.5px}.co-prev.co-alto{max-height:50vh}
 .co-prev{margin-top:10px;max-height:32vh;overflow:auto;border:1px solid var(--r-line);border-radius:10px;padding:2px 14px}
@@ -29784,11 +29796,120 @@ async function corpDocElegir(inp) {
 function corpDocPintarSel() {
   const box = document.getElementById('cdSel'); if (!box) return;
   box.innerHTML = corpDocSel.length ? corpDocSel.map((x, i) => '<div class="cd-arch"><input class="fi" maxlength="150" value="' + e(x.titulo) + '" oninput="corpDocTitulo(' + i + ',this.value)" aria-label="Título">'
-    + '<button class="mclose" title="Sacar" onclick="corpDocSacar(' + i + ')">✕</button><div class="lg-sub lg-una">' + e(x.archivo) + ' · ' + e(corpDocTam(x.bytes.length)) + '</div></div>').join('')
+    + '<button class="mclose" title="Sacar" onclick="corpDocSacar(' + i + ')">✕</button><div class="lg-sub lg-una">' + e(x.archivo) + ' · ' + e(corpDocTam(x.bytes.length)) + '</div>'
+    + '<div class="cd-lug"><span>' + (x.campos && x.campos.length ? (x.campos.length === 1 ? 'Firma en 1 lugar marcado' : 'Firma en ' + x.campos.length + ' lugares marcados') : 'Firma al pie de cada hoja') + '</span>'
+    + '<button class="btn btn-sec btn-xs" onclick="corpCampAbrir(' + i + ')">' + (x.campos && x.campos.length ? 'Cambiar' : 'Marcar dónde firma') + '</button></div></div>').join('')
     : '<div class="lg-sub" style="margin-bottom:8px">Todavía no elegiste ningún PDF.</div>';
 }
 function corpDocTitulo(i, v) { if (corpDocSel[i]) corpDocSel[i].titulo = v; corpDocPreviaLuego(); }
 function corpDocSacar(i) { corpDocSel.splice(i, 1); corpDocPintarSel(); corpDocPrevia(); }
+// ── Dónde firma (29-dic, Thomas: «¿hay posibilidad de poner campo de firma? Estilo Adobe, sobre el mismo documento, no algo
+// aparte») ── Las hojas del PDF; un clic pone un recuadro donde va la firma: se arrastra para moverlo y desde la esquina para
+// cambiar el tamaño; ✕ lo saca. Se guarda con el PDF (corporativo-firma-campos.sql): la hoja y dónde, de 0 a 1 desde arriba a la
+// izquierda, como se ve la hoja. En la página del link van ahí su firma, su nombre y la fecha. Sin recuadros, como siempre: la
+// firma al pie de cada hoja.
+let corpCamp = null, corpCampListo = null;
+const CC_ANCHO = 170, CC_ALTO = 52, CC_MIN_A = 50, CC_MIN_H = 18, CC_TOPE = 30;   // en puntos de la hoja
+const ccRed = v => Math.round(v * 10000) / 10000;
+async function corpCampAbrir(i) {
+  const x = corpDocSel[i]; if (!x || corpDocEnviando) return;
+  if (corpCampListo !== true) {
+    let r = null; try { r = await sb.rpc('corporativo_firma_campos_listo'); } catch (_) {}
+    corpCampListo = r && r.data === true ? true : r && r.error && corpDocFalta(r.error) ? false : null;
+    if (corpCampListo === false) { toast('Para marcar dónde firma, falta correr corporativo-firma-campos.sql en Supabase.'); return; }
+    if (corpCampListo !== true) { toast('No se pudo revisar la base: probá de nuevo.'); return; }
+  }
+  const m = corpVentana('mCorpCamp', '<div class="modal cc-modal"><div class="modal-title"><span id="ccTitulo"></span><button class="mclose" onclick="closeM(\'mCorpCamp\')">✕</button></div>'
+    + '<div class="cc-ayuda">Tocá la hoja donde tiene que firmar: aparece un recuadro. Arrastralo para moverlo y, desde la esquina, cambiale el tamaño. Ahí van su firma, su nombre y la fecha.</div>'
+    + '<div class="cc-hojas" id="ccHojas"></div>'
+    + '<div class="ma"><span class="cc-cuenta" id="ccCuenta"></span><button class="btn btn-sec" id="ccSacar" onclick="corpCampSacarTodos()">Sacar todos</button><button class="btn btn-sec" onclick="closeM(\'mCorpCamp\')">Cancelar</button><button class="btn btn-primary" id="ccListo" onclick="corpCampGuardar()">Listo</button></div></div>');
+  document.body.appendChild(m);   // arriba de «Subir para firmar»
+  if (corpCamp && corpCamp.io) corpCamp.io.disconnect();
+  const ses = corpCamp = { i, x, campos: (x.campos || []).map(c => Object.assign({}, c)), hojas: [], n: 0, soltado: 0 };
+  document.getElementById('ccTitulo').textContent = 'Dónde firma · ' + (String(x.titulo || '').trim() || x.archivo);
+  const box = document.getElementById('ccHojas'); box.innerHTML = '<div class="cc-msg">Cargando las hojas…</div>'; box.scrollTop = 0;
+  document.getElementById('ccListo').disabled = true;
+  corpCampCuenta(); showM('mCorpCamp');
+  let pdf = null;
+  try { const lib = await pedLector(); pdf = await lib.getDocument({ data: x.bytes.slice() }).promise; } catch (_) { pdf = null; }
+  if (corpCamp !== ses) return;
+  if (!pdf) { box.innerHTML = '<div class="cc-msg">No se pudo mostrar este PDF acá. Se puede mandar igual, sin marcar: la firma va al pie de cada hoja.</div>'; return; }
+  const hojas = [];
+  for (let k = 1; k <= pdf.numPages; k++) {
+    const pg = await pdf.getPage(k), vp = pg.getViewport({ scale: 1 });
+    if (corpCamp !== ses) return;
+    const h = document.createElement('div'); h.className = 'cc-hoja'; h.style.aspectRatio = vp.width + ' / ' + vp.height; h.dataset.p = k;
+    h.innerHTML = '<canvas></canvas>' + (pdf.numPages > 1 ? '<span class="cc-n">Hoja ' + k + ' de ' + pdf.numPages + '</span>' : '');
+    h.addEventListener('click', ev => corpCampClic(ev, k));
+    hojas.push(h); ses.hojas[k] = { pg, w: vp.width, h: vp.height, el: h, hecha: false };
+  }
+  ses.n = pdf.numPages; ses.campos = ses.campos.filter(c => c.p <= ses.n);
+  box.innerHTML = ''; hojas.forEach(h => box.appendChild(h));
+  document.getElementById('ccListo').disabled = false;
+  const dibujar = async y => {
+    if (y.hecha) return; y.hecha = true;
+    const cv = y.el.querySelector('canvas'), ancho = Math.max(300, y.el.clientWidth || 640), vp = y.pg.getViewport({ scale: ancho * Math.min(2, window.devicePixelRatio || 1) / y.w });
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    try { await y.pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; } catch (_) { y.hecha = false; }
+  };
+  if ('IntersectionObserver' in window) {
+    ses.io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { const y = ses.hojas[+en.target.dataset.p]; if (y) dibujar(y); } }), { root: box, rootMargin: '600px 0px' });
+    ses.hojas.forEach(y => { if (y) ses.io.observe(y.el); });
+  } else ses.hojas.forEach(y => { if (y) dibujar(y); });
+  corpCampPintar();
+  const pri = ses.campos[0]; if (pri && ses.hojas[pri.p]) box.scrollTop = Math.max(0, ses.hojas[pri.p].el.offsetTop + pri.y * ses.hojas[pri.p].el.offsetHeight - box.clientHeight / 2);
+}
+function corpCampCuenta() {
+  const ses = corpCamp, n = ses ? ses.campos.length : 0, t = document.getElementById('ccCuenta'), b = document.getElementById('ccSacar');
+  if (t) t.textContent = n ? (n === 1 ? '1 lugar marcado' : n + ' lugares marcados') : 'Sin marcar: la firma va al pie de cada hoja';
+  if (b) b.disabled = !n;
+}
+// Un clic en la hoja (no en un recuadro): un recuadro nuevo, centrado donde se tocó.
+function corpCampClic(ev, k) {
+  const ses = corpCamp, y = ses && ses.hojas[k]; if (!y || ev.target.closest('.cc-campo') || Date.now() - ses.soltado < 350) return;
+  if (ses.campos.length >= CC_TOPE) { toast('Hasta ' + CC_TOPE + ' lugares por PDF.'); return; }
+  const r = y.el.getBoundingClientRect(), w = Math.min(0.9, CC_ANCHO / y.w), h = Math.min(0.9, CC_ALTO / y.h);
+  const fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+  ses.campos.push({ p: k, x: Math.max(0, Math.min(1 - w, fx - w / 2)), y: Math.max(0, Math.min(1 - h, fy - h / 2)), w, h });
+  corpCampPintar();
+}
+function corpCampPintar() {
+  const ses = corpCamp; if (!ses) return;
+  document.querySelectorAll('#ccHojas .cc-campo').forEach(el => el.remove());
+  ses.campos.forEach((c, j) => {
+    const y = ses.hojas[c.p]; if (!y) return;
+    const el = document.createElement('div'); el.className = 'cc-campo';
+    Object.assign(el.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
+    el.innerHTML = '<span>Firma</span><button type="button" class="cc-x" title="Sacar" aria-label="Sacar">✕</button><span class="cc-tam" title="Cambiar el tamaño"></span>';
+    el.querySelector('.cc-x').addEventListener('click', ev => { ev.stopPropagation(); ses.campos.splice(j, 1); corpCampPintar(); });
+    el.addEventListener('pointerdown', ev => { if (ev.target.closest('.cc-x')) return; corpCampTomar(ev, j, ev.target.closest('.cc-tam') ? 'tam' : 'mover', el); });
+    y.el.appendChild(el);
+  });
+  corpCampCuenta();
+}
+// Arrastrar (mover o cambiar el tamaño), siempre dentro de la hoja.
+function corpCampTomar(ev, j, modo, el) {
+  const ses = corpCamp, c = ses && ses.campos[j], y = c && ses.hojas[c.p]; if (!y || ev.button > 0) return;
+  ev.preventDefault(); ev.stopPropagation();
+  const r = y.el.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY, c0 = Object.assign({}, c);
+  const minW = Math.min(0.9, CC_MIN_A / y.w), minH = Math.min(0.9, CC_MIN_H / y.h);
+  const mover = e2 => {
+    const dx = (e2.clientX - x0) / r.width, dy = (e2.clientY - y0) / r.height;
+    if (modo === 'tam') { c.w = Math.max(minW, Math.min(1 - c.x, c0.w + dx)); c.h = Math.max(minH, Math.min(1 - c.y, c0.h + dy)); }
+    else { c.x = Math.max(0, Math.min(1 - c.w, c0.x + dx)); c.y = Math.max(0, Math.min(1 - c.h, c0.y + dy)); }
+    Object.assign(el.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
+  };
+  const soltar = () => { ses.soltado = Date.now(); window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', soltar); window.removeEventListener('pointercancel', soltar); };
+  window.addEventListener('pointermove', mover); window.addEventListener('pointerup', soltar); window.addEventListener('pointercancel', soltar);
+}
+function corpCampSacarTodos() { if (!corpCamp || !corpCamp.campos.length) return; corpCamp.campos = []; corpCampPintar(); }
+function corpCampGuardar() {
+  const ses = corpCamp; if (!ses || !ses.n) return;
+  ses.x.campos = ses.campos.length ? ses.campos.map(c => ({ p: c.p, x: ccRed(c.x), y: ccRed(c.y), w: ccRed(c.w), h: ccRed(c.h) })) : null;
+  if (ses.io) ses.io.disconnect();
+  corpCamp = null; closeM('mCorpCamp');
+  corpDocPintarSel(); corpDocPrevia(true);
+}
 let corpDocVpT = null;
 function corpDocPreviaLuego() { clearTimeout(corpDocVpT); corpDocVpT = setTimeout(corpDocPrevia, 250); }
 function corpDocPrevia(sinVp) {
@@ -29805,15 +29926,22 @@ function corpDocPrevia(sinVp) {
 async function corpDocMandar() {
   const c = corpDe(corpDocPara); if (!c || corpDocEnviando) return;
   const para = String(document.getElementById('cdMail').value || '').trim().toLowerCase();
-  const docs = corpDocSel.map(x => ({ titulo: x.titulo.replace(/\s+/g, ' ').trim(), archivo: x.archivo, bytes: x.bytes }));
+  const docs = corpDocSel.map(x => ({ titulo: x.titulo.replace(/\s+/g, ' ').trim(), archivo: x.archivo, bytes: x.bytes, campos: x.campos && x.campos.length ? x.campos : null }));
   if (!docs.length || !corpDocMailOk(para) || docs.some(x => !x.titulo)) return;
+  const conLugares = docs.some(x => x.campos);
   const b = document.getElementById('cdMandar'); corpDocEnviando = true; b.disabled = true; b.textContent = 'Subiendo…';
   let d = null, er = null;
-  try { const r = await sb.rpc('corporativo_firma_crear', { p: { persona: c.id, email: para, docs: docs.map(x => ({ titulo: x.titulo, archivo: x.archivo, pdf: corpDocB64(x.bytes) })) } }); d = r && r.data; er = r && r.error; } catch (x) { er = x; }
+  try { const r = await sb.rpc('corporativo_firma_crear', { p: { persona: c.id, email: para, docs: docs.map(x => Object.assign({ titulo: x.titulo, archivo: x.archivo, pdf: corpDocB64(x.bytes) }, x.campos ? { campos: x.campos } : {})) } }); d = r && r.data; er = r && r.error; } catch (x) { er = x; }
   if (!d || d.ok !== true || !d.token) {
     corpDocEnviando = false; corpDocPrevia();
     toast(d && d.error ? d.error + '.' : corpDocFalta(er) ? 'Falta correr corporativo-documentos.sql en Supabase.' : 'No se pudo subir. Probá de nuevo.');
     return;
+  }
+  if (conLugares && d.campos !== true) {
+    try { await sb.rpc('corporativo_firma_anular', { p_firma: d.id }); } catch (_) {}
+    corpDocEnviando = false; corpCampListo = null; corpDocPrevia();
+    toast('No se mandó: falta correr corporativo-firma-campos.sql en Supabase (sin él, no se guardan los lugares de la firma).');
+    await corpDocsCargar(c); return;
   }
   corpDocLinks[d.id] = d.token;
   b.textContent = 'Mandando el mail…';
@@ -29831,7 +29959,7 @@ let corpDocVistaEsc = null;
 function corpDocVista() {
   const c = corpDe(corpDocPara); if (!c || !corpDocSel.length) return;
   const mail = String((document.getElementById('cdMail') || {}).value || '').trim().toLowerCase();
-  const datos = { tipo: 'documento-vista', nombre: c.nombre, email: corpDocMailOk(mail) ? mail : '', docs: corpDocSel.map(x => ({ titulo: x.titulo.replace(/\s+/g, ' ').trim() || '(sin título)', bytes: x.bytes.slice() })) };
+  const datos = { tipo: 'documento-vista', nombre: c.nombre, email: corpDocMailOk(mail) ? mail : '', docs: corpDocSel.map(x => ({ titulo: x.titulo.replace(/\s+/g, ' ').trim() || '(sin título)', bytes: x.bytes.slice(), campos: x.campos && x.campos.length ? x.campos : null })) };
   const w = window.open('/documento.html?vista=1', '_blank');
   if (!w) { toast('El navegador no dejó abrir la pestaña: permití las ventanas emergentes de este sitio.'); return; }
   if (corpDocVistaEsc) window.removeEventListener('message', corpDocVistaEsc);
