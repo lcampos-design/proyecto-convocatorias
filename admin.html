@@ -739,6 +739,7 @@ textarea.fi{height:64px;resize:vertical}
 .dp-plan tr.pl-grupo td.dp-td{border-right-color:transparent;border-top:1px solid #d4d4d8}.dp-plan tr.pl-grupo td.dp-td.pl-g-n{border-right-color:var(--r-line2)}
 .dp-plan tr.pl-grupo td.pl-g-t{font-size:13px;font-weight:700}.dp-plan tr.pl-grupo .pl-g-c{display:inline-block;font-size:11px;font-weight:600;color:#52525b;background:#e4e4e7;border-radius:999px;padding:0 8px;margin-left:8px;line-height:1.6}
 .fa-reg{background:#fafafa;border:1px solid var(--r-line);border-radius:10px;padding:8px 12px;margin:0 0 10px}.fa-reg .btn{margin-left:auto}
+.dp-dots{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}.dp-dot{display:flex;flex-direction:column;gap:2px;min-width:150px;max-width:250px;padding:7px 11px;border:1px solid var(--r-line);border-radius:10px;background:#fff;font-size:12.5px}.dp-dot-t{font-weight:600;color:var(--r-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dp-dot-d{color:#52525b}.dp-dot-no{background:#fafafa}.dp-dot-no .dp-dot-t,.dp-dot-no .dp-dot-d{color:#9ca3af}.dp-dot .ds-link{align-self:flex-start;font-size:12px}.dp-plan .pl-g-cupo{color:#71717a}.dp-plan .pl-g-cupo.ok{color:#166534}
 .fr-nota{font-size:12px;color:#6b7280;font-weight:400;margin-left:6px;text-transform:none;letter-spacing:0}
 .pl-ley{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid rgba(0,0,0,.1)}
 .disps-area{color:#18181b!important;font-size:13px!important;border-top:1px solid #e5e7eb;padding-top:14px;margin-top:18px}
@@ -4733,12 +4734,12 @@ body.vidrio #ctContent .pp-tabla th:nth-child(5){width:184px}
 </div>
 <div class="modal-bg" id="mPedido" style="display:none" onclick="bgClose('mPedido',event)">
   <div class="modal" style="max-width:760px">
-    <div class="modal-title"><span>Importar el pedido del Arena</span><button class="mclose" onclick="closeM('mPedido')">✕</button></div>
-    <div style="font-size:13px;color:#4b5563;margin-bottom:10px;line-height:1.5">Elegí el PDF del pedido: se leen los recursos y las cantidades, y con eso se arman las posiciones del show con su cupo. Antes de crear nada se puede corregir cada fila y poner los back-ups. Los valores del pedido no se copian.</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><input type="file" id="pedArchivo" accept="application/pdf,.pdf" onchange="pedElegir(this)" style="font-size:13px"><button class="btn btn-sec btn-sm" onclick="pedPegarVer()">O pegar el texto del pedido</button></div>
+    <div class="modal-title"><span id="pedTitulo">Importar el pedido del Arena</span><button class="mclose" onclick="closeM('mPedido')">✕</button></div>
+    <div id="pedIntro" style="font-size:13px;color:#4b5563;margin-bottom:10px;line-height:1.5">Elegí el PDF del pedido: se leen los recursos y las cantidades, y con eso se arman las posiciones del show con su cupo. Antes de crear nada se puede corregir cada fila y poner los back-ups. Los valores del pedido no se copian.</div>
+    <div id="pedFuente" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><input type="file" id="pedArchivo" accept="application/pdf,.pdf" onchange="pedElegir(this)" style="font-size:13px"><button class="btn btn-sec btn-sm" onclick="pedPegarVer()">O pegar el texto del pedido</button><button class="btn btn-sec btn-sm" onclick="pedDotacion()" title="Las cantidades de cada sector que se usan casi siempre">Usar la dotación de siempre</button></div>
     <div id="pedPegar" style="display:none;margin-bottom:10px"><textarea id="pedTexto" rows="6" placeholder="Pegá acá la tabla del pedido (recurso y cantidad en cada renglón)" style="width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13px"></textarea><div style="margin-top:6px"><button class="btn btn-sec btn-sm" onclick="pedDeTexto()">Leer el texto</button></div></div>
     <div id="pedCuerpo"></div><datalist id="pedNombres"></datalist>
-    <div class="ma"><button class="btn btn-sec" onclick="closeM('mPedido')">Cancelar</button><button class="btn btn-primary" id="pedBtn" onclick="pedCrear()" disabled>Crear las posiciones</button></div>
+    <div class="ma"><button class="btn btn-sec" onclick="pedDotGuardar()" title="Estas cantidades pasan a ser las de siempre para los próximos shows" style="margin-right:auto">Guardar como la de siempre</button><button class="btn btn-sec" onclick="closeM('mPedido')">Cancelar</button><button class="btn btn-primary" id="pedBtn" onclick="pedCrear()" disabled>Crear las posiciones</button></div>
   </div>
 </div>
 <div class="modal-bg" id="mDiasPost" style="display:none" onclick="bgClose('mDiasPost',event)">
@@ -6505,6 +6506,9 @@ async function loadAll() {
   tgLiqPara = String(((((cfgData || []).find(c => c.key === 'liquidaciones_para') || {}).value) || {}).mail || '');
   const plCfg = (cfgData || []).find(c => c.key === 'contrato_plantilla');
   if (plCfg && plCfg.value && typeof plCfg.value === 'object') contratoPlantillas = plCfg.value;
+  // 30-dic: el tarifario del Arena (para el monto de los mails) y la dotación de siempre.
+  { const tc = (cfgData || []).find(c => c.key === 'contratos_presentes'); if (tc && tc.value && typeof tc.value === 'object') pedTar = tc.value; }
+  { const dc = (cfgData || []).find(c => c.key === 'arena_dotacion'); arDotacionCfg = dc && dc.value && typeof dc.value === 'object' ? dc.value : null; }
   const empCfg = (cfgData || []).find(c => c.key === 'contrato_empresas');
   contratoEmpresas = (empCfg && empCfg.value && typeof empCfg.value === 'object') ? empCfg.value : {};
   const mfCfg = (cfgData || []).find(c => c.key === 'montos_fijo');
@@ -14481,8 +14485,8 @@ function pasosDe(c) {
       d: gens.length ? gens.map(g => g.nombre).join(' · ') + (resp ? ' · ' + n(resp, 'respuesta', 'respuestas') : '') : 'Todavía no hay una disponibilidad del Arena que cubra estas fechas: se arma en Convocatorias › Disponibilidades.',
       bs: [b(gens.length ? 'Ver las respuestas' : 'Abrir la disponibilidad', 'openDispAdmin()', true)] },
     { t: 'Pedido del Arena', ok: ps.length > 0,
-      d: ps.length ? n(ps.length, 'posición', 'posiciones') + ' · ' + n(cupo, 'lugar', 'lugares') + (bks ? ' · ' + n(bks, 'back-up', 'back-ups') : '') : 'Las posiciones y los cupos salen del PDF que manda el Arena; también se pueden armar de cero.',
-      bs: [b('Importar pedido', 'pedAbrir()', true), b('Armar de cero', 'pedAbrir(true)')] },
+      d: ps.length ? n(ps.length, 'posición', 'posiciones') + ' · ' + n(cupo, 'lugar', 'lugares') + (bks ? ' · ' + n(bks, 'back-up', 'back-ups') : '') : 'Cuántas personas por sector: la dotación de siempre (' + arDotTxt() + '), el PDF que manda el Arena o de cero.',
+      bs: [b('Dotación de siempre', "pedAbrir('dot')", true), b('Importar pedido', 'pedAbrir()'), b('Armar de cero', 'pedAbrir(true)')] },
     { t: 'Base', ok: cupo > 0 && cub >= cupo,
       d: cupo ? cub + ' de ' + n(cupo, 'lugar cubierto', 'lugares cubiertos') : 'Quién va en cada posición: se copia de otro show o se pinta desde la disponibilidad.',
       bs: [b('Copiar de otro show', 'baseCopiarAbrir()', true), b('Proponer el armado', 'armadoAbrir()'), b('Desde la disponibilidad', 'openDispAdmin()')].concat(ps.length ? [b(baseVista ? 'Ver los puestos' : 'Ver la base', 'baseAlternar()')] : []) },
@@ -14572,7 +14576,9 @@ function pedArmar(lineas, rotulos) {
 }
 function pedAbrir(deCero) {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
-  ped = { filas: deCero ? [pedFilaVacia()] : [], info: '', aviso: '' }; pedTarCargar().then(() => { try { pedPintar(); } catch (_) {} });
+  // 30-dic: 'dot', con la dotación de siempre ya puesta.
+  const dot = deCero === 'dot'; ped = { filas: dot ? pedFilasDot() : deCero ? [pedFilaVacia()] : [], info: dot ? 'La dotación de siempre del Arena: ' + arDotTxt() + '. Corregí lo que cambie en este show y tocá «Crear las posiciones»; para cambiarla en todos los shows, «Guardar como la de siempre».' : '', aviso: '', dot };
+  { const tt = document.getElementById('pedTitulo'); if (tt) tt.textContent = dot ? 'Las posiciones del show' : deCero ? 'Armar las posiciones' : 'Importar el pedido del Arena'; } pedTarCargar().then(() => { try { pedPintar(); } catch (_) {} });
   // El desplegable de posiciones: las de los otros shows del Arena y los sectores del tarifario.
   { const ns = new Map(); convs.forEach(cv => { if (cv.id !== c.id && baseEsArena(cv)) (cv.puestos || []).forEach(p => { const k = baseNorm(p.nombre); if (k && !ns.has(k)) ns.set(k, p.nombre); }); });
     document.getElementById('pedNombres').innerHTML = [...ns.values()].sort((a, b) => a.localeCompare(b, 'es')).map(n => '<option value="' + e(n) + '">').join(''); } document.getElementById('pedArchivo').value = ''; document.getElementById('pedTexto').value = ''; document.getElementById('pedPegar').style.display = 'none';
@@ -14588,8 +14594,12 @@ const pedClave = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/
 function pedMonto(c, nombre) {
   const cfg = pedTar || {}, busca = (o, k) => { const h = Object.keys(o || {}).find(x => pedClave(x) === k); return h === undefined ? undefined : o[h]; };
   const mes = cfg.meses && cfg.meses[String(convFechasArr(c).slice().sort()[0] || '').slice(0, 7)]; if (!mes || !String(nombre || '').trim()) return null;
-  let puesto = ''; for (const x of [nombre].concat(String(nombre).split(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+/))) { const r = x && busca(cfg.roles, pedClave(x)); if (r) { puesto = String(r); break; } }
-  if (!puesto) puesto = String(busca(cfg.sectores, pedClave(nombre)) || cfg.porDefecto || '').trim();
+  const partes = [nombre].concat(String(nombre).split(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+/));
+  let puesto = ''; for (const x of partes) { const r = x && busca(cfg.roles, pedClave(x)); if (r) { puesto = String(r); break; } }
+  // 30-dic: la posición que ya es un puesto del tarifario (Recepciones premium) y el sector de una de sus palabras.
+  if (!puesto && busca(mes.puestos, pedClave(nombre)) !== undefined) puesto = String(nombre).trim();
+  if (!puesto) for (const x of partes) { const r = x && busca(cfg.sectores, pedClave(x)); if (r) { puesto = String(r); break; } }
+  if (!puesto) puesto = String(cfg.porDefecto || '').trim();
   const n = puesto ? montoANumero(busca(mes.puestos, pedClave(puesto))) : 0;
   return n > 0 ? { monto: n, puesto } : null;
 }
@@ -14609,6 +14619,7 @@ function pedDeTexto() {
 function pedYaEsta(c, f) { const k = baseNorm(f.nombre); return (c.puestos || []).find(p => baseNorm(p.nombre) === k) || null; }
 function pedPintar() {
   const c = convs.find(x => x.id === currentConvId), el = document.getElementById('pedCuerpo'), btn = document.getElementById('pedBtn'); if (!c || !el) return;
+  ['pedIntro', 'pedFuente'].forEach(id => { const x = document.getElementById(id); if (x) x.style.display = ped.dot ? 'none' : ''; });
   const act = ped.filas.filter(f => f.on && String(f.nombre || '').trim() && f.cant > 0); btn.disabled = !act.length || pedOcupado;
   if (!ped.filas.length) { el.innerHTML = (ped.aviso ? '<div style="font-size:13px;color:#b45309;line-height:1.5;padding:6px 0">' + e(ped.aviso) + '</div>' : '') + '<button class="btn btn-sec btn-sm" onclick="pedSumarFila()">O armarlas de cero: + agregar posición</button>'; return; }
   const inp = 'padding:6px 8px;border:1px solid #d4d4d8;border-radius:6px;font:inherit;font-size:13px';
@@ -14620,7 +14631,7 @@ function pedPintar() {
   el.innerHTML = (ped.info ? '<div style="font-size:13px;color:#27272a;margin-bottom:8px">' + e(ped.info) + '</div>' : '')
     + (conBackups ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:#4b5563;margin-bottom:8px">Back-ups para el staff: <input type="number" min="0" id="pedBkTodos" value="1" style="${inp};width:64px"> por posición <button class="btn btn-sec btn-sm" onclick="pedBkTodos()">Poner a todas</button><span style="font-size:12px;color:#6b7280">(los supervisores quedan sin back-up; cada fila se puede cambiar)</span></div>` : '')
     + '<div style="max-height:46vh;overflow:auto;border:1px solid #e4e4e7;border-radius:8px;padding:4px 6px"><table style="border-collapse:collapse;width:100%"><thead><tr style="font-size:12px;color:#6b7280;text-align:left"><th></th><th style="padding:6px">Posición</th><th style="padding:6px">Cupo</th><th style="padding:6px">Back-ups</th><th style="padding:6px" title="Lo que cobra la persona según el tarifario del mes del show: queda en la posición para el mail y es el mismo del contrato">Monto</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div><div style="margin-top:8px"><button class="btn btn-sec btn-sm" onclick="pedSumarFila()">+ Agregar posición</button></div>'
-    + '<div style="font-size:13px;color:#27272a;margin-top:8px">' + act.length + ' posicion' + (act.length === 1 ? '' : 'es') + ' · ' + tot + ' persona' + (tot === 1 ? '' : 's') + (tbk ? ' · ' + tbk + ' back-up' + (tbk === 1 ? '' : 's') : '') + '. Compará el total con el del pedido antes de crear.</div>';
+    + '<div style="font-size:13px;color:#27272a;margin-top:8px">' + act.length + ' posicion' + (act.length === 1 ? '' : 'es') + ' · ' + tot + ' persona' + (tot === 1 ? '' : 's') + (tbk ? ' · ' + tbk + ' back-up' + (tbk === 1 ? '' : 's') : '') + (ped.dot ? '.' : '. Compará el total con el del pedido antes de crear.') + '</div>';
 }
 function pedBkTodos() { const n = Math.max(0, parseInt(document.getElementById('pedBkTodos').value) || 0); ped.filas.forEach(f => { f.bk = /^superv/i.test(f.rec) ? 0 : n; }); pedPintar(); const i = document.getElementById('pedBkTodos'); if (i) i.value = n; }
 async function pedCrear() {
@@ -14646,7 +14657,7 @@ async function pedCrear() {
         c.puestos.push({ id: d.id, nombre: d.nombre, cupos: f.cant, backups: conBackups ? f.bk : 0, oculto: false, area: '', desc: '', remuneracion: d.remuneracion || '', horario: '', alConfirmar: false }); nuevas++;
       }
     }
-    closeM('mPedido'); toast('✓ Pedido importado: ' + nuevas + ' posicion' + (nuevas === 1 ? '' : 'es') + ' nueva' + (nuevas === 1 ? '' : 's') + (cambiadas ? ' · ' + cambiadas + ' con el cupo actualizado' : ''));
+    closeM('mPedido'); toast((ped.dot ? '✓ Posiciones del show: ' : '✓ Pedido importado: ') + nuevas + ' posicion' + (nuevas === 1 ? '' : 'es') + ' nueva' + (nuevas === 1 ? '' : 's') + (cambiadas ? ' · ' + cambiadas + ' con el cupo actualizado' : ''));
   } catch (_) { pedPintar(); }
   pedOcupado = false;
   [renderPuestos, renderDetStats].forEach(fn => { try { fn(); } catch (_) {} });
@@ -21750,8 +21761,11 @@ function remuRotulo(monto) { return /jornada|per[ií]odo/i.test(String(monto || 
 const esSinRemuTexto = m => /^sin remuneraci[oó]n\.?$/i.test(String(m || '').trim());
 function remuArreglar(body) { return String(body || '').replace(/^Remuneración[^\n:]*: *sin remuneraci[oó]n\.?[ \t]*\n(Forma de pago:[^\n]*\n)?\n?/gim, '').replace(/^Remuneración( por jornada)?: (.*)$/gm, (_, __, m) => remuRotulo(m) + ': ' + m); }
 function montoMailDe(conv, puestoId) {
-  const p = (conv?.puestos || []).find(x => x.id === puestoId), m = remuneracionDe(conv, puestoId);
+  const p = (conv?.puestos || []).find(x => x.id === puestoId);
+  let m = remuneracionDe(conv, puestoId);
   if (p && esSinRemu(p.id)) return SIN_REMU;
+  // 30-dic (Thomas: «se cargan los montos mensuales para mandar los mails de confirmación»): en el Arena, sin monto propio, el del tarifario del mes.
+  if (!m && p && baseEsArena(conv)) { const tm = pedMonto(conv, p.nombre); if (tm) m = montoTexto(tm.monto); }
   return m && p && esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? m + ' por el total del período' : m;
 }
 // ¿Esta postulación ya tiene contrato en la convocatoria? (uno anulado no cuenta)
@@ -24739,7 +24753,7 @@ async function ppGuardarMontos(nPuestos, nBloques, nRoles) {
     }
     const { error } = await sb.from('config').upsert({ key: 'contratos_presentes', value: valor, updated_at: new Date().toISOString() });
     if (error) { await avisarError('No se pudieron guardar los montos: ', error); return; }
-    ppCfg = valor; ppCfgHuella = ppHuella(JSON.parse(JSON.stringify(valor)));
+    ppCfg = valor; ppCfgHuella = ppHuella(JSON.parse(JSON.stringify(valor))); pedTar = valor;
     toast('✓ Montos guardados: los contratos que faltaban salen en la próxima vuelta (5 minutos)'); renderPorPresente();
   } finally { ppGuardandoMontos = false; }
 }
@@ -26411,12 +26425,14 @@ function dispPlanillaHTML(c, slots, visibles) {
   // 29-dic: el renglón de cada equipo (con todos los equipos a la vista): cuántos son y, en cada fecha, cuántos dijeron que sí.
   const grupoTit = k => arEsSinShows(k) ? 'Sin contratos ni historial del Arena en ' + arAnio() + '. En la plataforma, los shows del Arena están desde el ' + AR_DESDE_PLATAFORMA + '; lo de antes, sólo si se cargó en el Historial'
     : k === AR_SIN_SECTOR ? 'Trabajó en el Arena en ' + arAnio() + ', pero sin un sector (por ejemplo, lo cargado en el Historial, como las pulseras)' : 'El sector en que más trabajó en el Arena, o el grupo del Forms que contestó';
-  const grupoTr = (k, l) => `<tr class="pl-grupo"><td class="dp-td"></td><td class="dp-td pl-g-t" colspan="2" title="${e(grupoTit(k))}">${e(k)}<span class="pl-g-c">${l.length}</span></td><td class="dp-td" colspan="8"></td>${slots.map(s => { const n = l.filter(v => dijoSi(v, s)).length; return `<td class="dp-td pl-g-n">${n ? n + ' sí' : ''}</td>`; }).join('')}</tr>`;
+  const dotIdx = eqM ? dispDotIdx(slots) : null;
+  const grupoTr = (k, l) => `<tr class="pl-grupo"><td class="dp-td"></td><td class="dp-td pl-g-t" colspan="2" title="${e(grupoTit(k))}">${e(k)}<span class="pl-g-c">${l.length}</span></td><td class="dp-td" colspan="8"></td>${slots.map(s => { const n = l.filter(v => dijoSi(v, s)).length, d = dotIdx && dotIdx.get(s.fecha) && dotIdx.get(s.fecha).get(k);
+    return `<td class="dp-td pl-g-n"${d ? ' title="' + e(n + ' dijeron que sí · ' + d.conv + ' de ' + d.cupo + ' convocados en ' + k + ' ese día') + '"' : ''}>${n ? n + ' sí' : ''}${d ? (n ? ' · ' : '') + '<span class="pl-g-cupo' + (d.conv >= d.cupo ? ' ok' : '') + '">' + d.conv + '/' + d.cupo + '</span>' : ''}</td>`; }).join('')}</tr>`;
   const rows = grupos ? grupos.map(([k, l]) => grupoTr(k, l) + l.map(fila).join('')).join('') : filas.map(fila).join('');
   const pie = slots.map(s => { const si = filas.filter(v => dijoSi(v, s)).length, cv = filas.filter(v => v.fjm ? !!v.fjm.get(s.id) && v.fjm.get(s.id).k !== 'no' : v.en.some(it => it.d === s.fecha && it.k !== 'no')).length, fu = filas.filter(v => v.fue.has(s.fecha)).length; return `<td class="dp-tot" title="Dijeron que sí · ${pasadas.has(s.fecha) ? 'fueron' : 'ya convocados'}">${si} sí · ${pasadas.has(s.fecha) ? fu + ' fueron' : cv + ' conv.'}</td>`; }).join('');
   const bt = (k, txt) => `<button class="btn btn-sm ${dispResp === k ? 'btn-pri' : 'btn-sec'}" onclick="dispResp='${k}';renderDispBody()">${txt}</button>`;
   const filtro = `<div class="disp-filtros" style="margin-top:0"><select class="filt" onchange="dispDiaF=this.value;renderDispBody()" title="La fecha por la que se filtra"><option value="">Todas las fechas</option>${slots.map(s => `<option value="${e(s.id)}"${s.id === dispDiaF ? ' selected' : ''}>${e(diaLargo(s.fecha).toLowerCase())}${s.nombre ? ' · ' + e(s.nombre) : ''}</option>`).join('')}</select>${bt('', 'Todas')}${bt('si', 'SI')}${bt('no', 'NO')}${eqM ? dispEquipoSelHTML(eqM) : ''}<select class="filt" onchange="dispPlOrden=this.value;renderDispBody()" title="En qué orden"><option value="">Por nombre</option><option value="menos"${dispPlOrden === 'menos' ? ' selected' : ''}>Menos convocadas primero</option><option value="mas"${dispPlOrden === 'mas' ? ' selected' : ''}>Más convocadas primero</option></select><span style="font-size:12px;color:#6b7280">${filas.length} respuesta${filas.length === 1 ? '' : 's'}</span></div>`;
-  return filtro + (fj ? dispFijoBarraHTML(fj, fjDest) : '') + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Mail</th><th class="dp-th">Domicilio</th><th class="dp-th">Alimentación</th><th class="dp-th" title="Si no está en la plataforma, si falta aprobar su inscripción o si no tuvo shows del Arena en el año">Situación</th><th class="dp-th" title="En cuántas de estas fechas está convocada">Conv.</th><th class="dp-th" title="A cuántos shows de estas fechas fue">Fue</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot"></td><td class="dp-tot dp-tot-t" colspan="2" title="Dijeron que sí · ya convocados (o fueron, si la fecha pasó)">Sí · convocados</td><td class="dp-tot" colspan="8"></td>${pie}</tr></tfoot></table></div>
+  return filtro + (fj ? dispFijoBarraHTML(fj, fjDest) : '') + (eqM ? dispDotStripHTML(slots) : '') + `<div class="disp-scroll" id="dispScroll"><table class="dp-tabla dp-plan"><thead><tr><th class="dp-th">Marca temporal</th><th class="dp-th">Apellido</th><th class="dp-th">Nombre</th><th class="dp-th">CUIL</th><th class="dp-th">Celular</th><th class="dp-th">Mail</th><th class="dp-th">Domicilio</th><th class="dp-th">Alimentación</th><th class="dp-th" title="Si no está en la plataforma, si falta aprobar su inscripción o si no tuvo shows del Arena en el año">Situación</th><th class="dp-th" title="En cuántas de estas fechas está convocada">Conv.</th><th class="dp-th" title="A cuántos shows de estas fechas fue">Fue</th>${slots.map(s => `<th class="dp-th">${e(diaLargo(s.fecha))}${s.nombre || s.horario ? '<div class="dp-hor">' + e([s.nombre && s.nombre !== s.horario ? s.nombre : '', s.horario].filter(Boolean).join(' · ')) + '</div>' : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="dp-tot"></td><td class="dp-tot dp-tot-t" colspan="2" title="Dijeron que sí · ya convocados (o fueron, si la fecha pasó)">Sí · convocados</td><td class="dp-tot" colspan="8"></td>${pie}</tr></tfoot></table></div>
   <div class="dp-ley"><span><span class="pl-ley pl-conv"></span> convocada, sin responder</span><span><span class="pl-ley pl-conf"></span> confirmó</span><span><span class="pl-ley pl-no"></span> dijo que no</span><span><span class="pl-ley pl-fue"></span> fue (fecha pasada)</span><span>${fj ? 'Tocá una celda para ponerla en ese turno del calendario del mes, sin mail (o sacarla)' : 'Tocá una celda para convocarla ese día (o sacárselo)'} · tocá el apellido para ver la ficha</span></div>`;
 }
 // ── LOS EQUIPOS DEL ARENA (29-dic) ──
@@ -26425,7 +26441,7 @@ function dispPlanillaHTML(c, slots, visibles) {
 // contratos sin anular: Corta tickets, VIP, Platea baja…). Supervisor y Coordinador on site van por el puesto y ganan si lo fue
 // en alguno de sus últimos cinco contratos (al que ascendió ya no se lo convoca de orientador). Si contestó el Forms de un
 // grupo (el de VIP; el de supervisores y coordinadores), va en el de ese grupo. Sin nada en el Arena en el año, aparte.
-const AR_EQUIPOS = ['Supervisores', 'Coordinadores', 'Corta tickets', 'VIP', 'Recepciones premium', 'Platea baja', 'Platea alta', 'Anillo', 'Bowl', 'Calle', 'Backs'];
+const AR_EQUIPOS = ['Coordinadores', 'Supervisores', 'Corta tickets', 'VIP', 'Recepciones premium', 'Platea baja', 'Platea alta', 'Anillo', 'Bowl', 'Calle', 'Backs'];
 const AR_SUP_COORD = 'Supervisores y coordinadores', AR_SIN_SECTOR = 'Sin sector';
 // 29-dic (Thomas: «que quede bien aclarado quién no tuvo shows durante 2026, o sin historial en 2026»): quién no tuvo
 // shows del Arena en el año, con sus contratos sin anular y lo cargado en el Historial. El año es el de hoy, salvo en enero y
@@ -26865,6 +26881,88 @@ function exportarDispArena(c, slots, colLabel) {
     negritas: [filas.length + 1], celdas, anchos: [22, 17, 18, 18, 14, 14, 30, 36, 16, 34].concat(slots.map(() => 13), [12]) });
 }
 
+// ── LA DOTACIÓN DE SIEMPRE DEL ARENA (30-dic) ──
+// Thomas: «armá las cantidades de cada sector, porque casi siempre son las mismas… primero seteemos la cantidad de personal
+// que queremos por sector, que haya como un recuadrito por show; en base a eso, en la disponibilidad, que aparezcan
+// coordinador, supervisor y todos los orientadores con el detalle correspondiente, y vas tocando el SI y se va armando el
+// equipo». La de siempre sale de los contratos del Arena desde el 13/11 (38 jornadas: la cantidad más repetida de cada
+// sector); se cambia desde la ventana de las posiciones de un show («Guardar como la de siempre», en config.arena_dotacion).
+// Cada show la toma con «Dotación de siempre» (y se corrige ese show solo) o desde la disponibilidad, al tocar el primer SI
+// de un show que todavía no tiene sus posiciones. El monto de cada posición, el del tarifario del mes (pedMonto).
+const AR_DOTACION_BASE = [['Coordinador on site', 1], ['Supervisores', 7], ['Corta tickets', 27], ['VIP', 14], ['Recepciones premium', 4], ['Platea baja', 9], ['Platea alta', 8], ['Anillo', 6], ['Bowl', 3], ['Calle', 6], ['Backs', 2]];
+let arDotacionCfg = null;
+function arDotacion() {
+  const l = arDotacionCfg && Array.isArray(arDotacionCfg.sectores) ? arDotacionCfg.sectores.filter(s => s && String(s.nombre || '').trim() && Number(s.cant) > 0)
+    .map(s => ({ nombre: String(s.nombre).trim(), cant: Math.round(Number(s.cant)), bk: Math.max(0, Math.round(Number(s.bk) || 0)) })) : [];
+  return l.length ? l : AR_DOTACION_BASE.map(([nombre, cant]) => ({ nombre, cant, bk: 0 }));
+}
+const arDotTxt = () => { const l = arDotacion(), t = l.reduce((s, x) => s + x.cant, 0); return t + (t === 1 ? ' persona' : ' personas') + ' en ' + l.length + (l.length === 1 ? ' sector' : ' sectores'); };
+function pedFilasDot() { return arDotacion().map(s => ({ rec: s.nombre, nombre: s.nombre, cant: s.cant, g: 'La dotación de siempre', bk: s.bk, on: true, mano: true })); }
+function pedDotacion() { ped.filas = pedFilasDot(); ped.info = 'La dotación de siempre del Arena: ' + arDotTxt() + '. Corregí lo que cambie en este show y tocá «Crear las posiciones»; para cambiarla en todos los shows, «Guardar como la de siempre».'; ped.aviso = ''; ped.dot = true; pedPintar(); }
+async function pedDotGuardar() {
+  const act = ped.filas.filter(f => f.on && String(f.nombre || '').trim() && f.cant > 0); if (!act.length) { toast('No hay posiciones para guardar'); return; }
+  const t = act.reduce((s, f) => s + f.cant, 0);
+  if (!confirm('¿Guardar estas ' + act.length + ' posiciones (' + t + ' personas) como la dotación de siempre del Arena?\n\nLos shows que ya tienen sus posiciones no cambian.')) return;
+  const value = { sectores: act.map(f => ({ nombre: f.nombre.trim(), cant: f.cant, bk: f.bk || 0 })), por: currentUserName || null, fecha: new Date().toISOString() };
+  try { const r = await sb.from('config').upsert({ key: 'arena_dotacion', value, updated_at: new Date().toISOString() }); if (r && r.error) throw r.error; arDotacionCfg = value; toast('✓ Dotación de siempre guardada: ' + arDotTxt()); }
+  catch (err) { toast('No se pudo guardar: ' + ((err && err.message) || 'la base no contestó')); }
+}
+// Las posiciones de la dotación de siempre en un show (las que ya tiene, por el nombre, quedan como están), con el monto
+// del tarifario del mes. Devuelve cuántas creó.
+async function dotCrearEn(c) {
+  if (!c) return 0; if (!c.puestos) c.puestos = [];
+  let n = 0;
+  for (const s of arDotacion()) {
+    if (c.puestos.some(p => baseNorm(p.nombre) === baseNorm(s.nombre))) continue;
+    const tm = pedMonto(c, s.nombre), d = { id: uid(), conv_id: c.id, nombre: s.nombre, cupos: s.cant, area: null, descripcion: null, remuneracion: tm ? montoTexto(tm.monto) : null };
+    if (conBackups) d.backups = s.bk || 0;
+    if (puestosConOculto) d.oculto = false;
+    if (puestosConAlConfirmar) d.contrato_al_confirmar = false;
+    if (puestosConHorario) d.horario = null;
+    await sbUpsert('puestos', d);
+    c.puestos.push({ id: d.id, nombre: d.nombre, cupos: s.cant, backups: conBackups ? s.bk || 0 : 0, oculto: false, area: '', desc: '', remuneracion: d.remuneracion || '', horario: '', alConfirmar: false }); n++;
+  }
+  return n;
+}
+async function dotCargarShow(id) {
+  const c = convs.find(x => x.id === id); if (!c) return;
+  if (!confirm('¿Cargarle a «' + c.nombre + '» la dotación de siempre (' + arDotTxt() + ')?\n\nDespués se corrige ese show solo, desde sus posiciones.')) return;
+  try { const n = await dotCrearEn(c); toast('✓ ' + c.nombre + ': ' + n + (n === 1 ? ' posición' : ' posiciones') + ' con la dotación de siempre'); } catch (err) { toast('No se pudo terminar: ' + ((err && err.message) || 'la base no contestó')); }
+  [renderDispBody, renderPuestos, renderDetStats].forEach(fn => { try { fn(); } catch (_) {} });
+}
+// Los shows del Arena de una fecha (sin la disponibilidad general ni los servicios fijos).
+const dotShowsDe = f => convs.filter(cv => !cv.archivada && baseEsArena(cv) && convFechasArr(cv).includes(f));
+// De cada fecha y cada equipo: el cupo de sus posiciones en los shows de esa fecha y cuántos hay convocados ese día.
+function dispDotIdx(slots) {
+  const m = new Map();
+  [...new Set(slots.map(s => s.fecha).filter(Boolean))].forEach(f => {
+    const por = new Map();
+    dotShowsDe(f).forEach(cv => (cv.puestos || []).forEach(p => {
+      if (!fechasDePuesto(cv, p).includes(f)) return;
+      const k = arEquipoDeContrato({ puesto: p.nombre, sector: p.nombre }); if (!k) return;
+      const x = por.get(k) || { cupo: 0, conv: 0 }; x.cupo += Number(p.cupos) || 0;
+      x.conv += posts.filter(z => z.convId === cv.id && z.puestoId === p.id && z.estado !== 'rechazado' && !z.backup && fechasDePost(cv, z).includes(f)).length;
+      por.set(k, x);
+    }));
+    m.set(f, por);
+  });
+  return m;
+}
+// El recuadro de cada show, arriba de la planilla: cuántos convocados de cuántos, y la dotación si todavía no la tiene.
+function dispDotStripHTML(slots) {
+  const fs = [...new Set(slots.map(s => s.fecha).filter(Boolean))].sort(); if (!fs.length) return '';
+  const card = fs.map(f => {
+    const sh = dotShowsDe(f), dia = faDiaTxt(f);
+    if (!sh.length) return `<div class="dp-dot dp-dot-no"><div class="dp-dot-t">${e(dia)}</div><div class="dp-dot-d">Sin show cargado</div></div>`;
+    return sh.map(cv => {
+      const ps = (cv.puestos || []).filter(p => fechasDePuesto(cv, p).includes(f)), cupo = ps.reduce((s, p) => s + (Number(p.cupos) || 0), 0);
+      const conv = posts.filter(z => z.convId === cv.id && z.estado !== 'rechazado' && !z.backup && ps.some(p => p.id === z.puestoId) && fechasDePost(cv, z).includes(f)).length;
+      return `<div class="dp-dot"><div class="dp-dot-t" title="${e(cv.nombre)}">${e(dia)} · ${e(cv.nombre)}</div>${ps.length ? `<div class="dp-dot-d">${conv} de ${cupo} convocados</div><button class="ds-link" onclick="closeM('mDispAdmin');openDetail('${cv.id}')">Ver el show</button>` : `<div class="dp-dot-d">Sin las posiciones</div><button class="ds-link" onclick="dotCargarShow('${cv.id}')" title="${e('La dotación de siempre: ' + arDotTxt())}">Cargar la dotación de siempre</button>`}</div>`;
+    }).join('');
+  }).join('');
+  return `<div class="dp-dots">${card}</div>`;
+}
+
 // ── LA PLANILLA DE UNA DISPONIBILIDAD DE UN SERVICIO FIJO (29-dic, Thomas, en «Boletería Teatro Colón @ SBS y Factory · 2 al
 // 10/1»: tocaba una celda y decía «No hay un show cargado el Sáb 2/1»; «si yo toco, que automáticamente se cree lo necesario
 // para que ya salga la convocatoria») ──
@@ -27117,7 +27215,7 @@ async function dispFijoElegidoOk() {
   dispFijoRepintar();
 }
 // Pintar: convocarla al show de ese día; si ya está pintada, sacarle el día. En un servicio fijo, ese turno del mes (dispFijoPintar).
-function dispPintar(cn, fecha, slotId) {
+async function dispPintar(cn, fecha, slotId) {
   const c = convs.find(x => x.id === currentConvId), r = dispRows.find(z => docNucleo(z.cuit) === cn); if (!c || !r) return;
   const per = people.find(p => docNucleo(p.cuit) === cn);
   if (!per) { toast('No está en la nómina: pasá a «Ver como lista» para sumarla desde su inscripción o crearle la ficha'); return; }
@@ -27132,7 +27230,16 @@ function dispPintar(cn, fecha, slotId) {
   }
   const area = areaDeShow(c.area);
   const shows = convs.filter(cv => !cv.archivada && !esGeneral(cv) && !esFijo(cv.area) && areaDeShow(cv.area) === area && convFechasArr(cv).includes(fecha) && (cv.puestos || []).length);
-  if (!shows.length) { toast('No hay un show cargado el ' + diaCorto(fecha) + ' (o todavía no tiene sectores)'); return; }
+  if (!shows.length) {
+    // 30-dic: el show del Arena de ese día sin sus posiciones: se le carga la dotación de siempre y se sigue.
+    const sin = area === 'movistar_arena' ? convs.filter(cv => !cv.archivada && baseEsArena(cv) && convFechasArr(cv).includes(fecha) && !(cv.puestos || []).length) : [];
+    if (sin.length === 1 && confirm('«' + sin[0].nombre + '» todavía no tiene sus posiciones.\n\n¿Le cargo la dotación de siempre (' + arDotTxt() + ') y seguimos?')) {
+      try { await dotCrearEn(sin[0]); } catch (err) { toast('No se pudo terminar: ' + ((err && err.message) || 'la base no contestó')); return; }
+      try { renderDispBody(); } catch (_) {}
+      return dispPintar(cn, fecha, slotId);
+    }
+    toast('No hay un show cargado el ' + diaCorto(fecha) + ' (o todavía no tiene sectores)'); return;
+  }
   // El sector de siempre: el del último show en que estuvo.
   const ult = posts.filter(x => x.personaId === per.id && x.estado !== 'rechazado').map(x => ({ x, cv: convs.find(k => k.id === x.convId) })).filter(z => z.cv && !esGeneral(z.cv) && areaDeShow(z.cv.area) === area)
     .sort((a, b) => String(convFechasArr(b.cv).slice().sort()[0] || '').localeCompare(String(convFechasArr(a.cv).slice().sort()[0] || '')))[0];
