@@ -27137,17 +27137,20 @@ function dispPintar(cn, fecha, slotId) {
   const ult = posts.filter(x => x.personaId === per.id && x.estado !== 'rechazado').map(x => ({ x, cv: convs.find(k => k.id === x.convId) })).filter(z => z.cv && !esGeneral(z.cv) && areaDeShow(z.cv.area) === area)
     .sort((a, b) => String(convFechasArr(b.cv).slice().sort()[0] || '').localeCompare(String(convFechasArr(a.cv).slice().sort()[0] || '')))[0];
   const habitual = ult ? baseNorm(((ult.cv.puestos || []).find(p => p.id === ult.x.puestoId) || {}).nombre) : '';
-  dispPint = { perId: per.id, fecha, shows: shows.map(s => s.id), convId: (shows.find(s => s.id === c.id) || shows[0]).id, habitual, puestoId: '' };
+  // 29-dic: en el Arena, su equipo (el grupo en que se la ve en la planilla): viene propuesto el sector de ese equipo.
+  let equipo = ''; try { const f = dispConvFuente() || c; if (dispDeArena(f) && !esFijo(f.area) && !dispJuntas()) { const q = arEquipoDe(r, per); equipo = arEsSinShows(q) || q === AR_SIN_SECTOR ? '' : q; } } catch (_) {}
+  dispPint = { perId: per.id, fecha, shows: shows.map(s => s.id), convId: (shows.find(s => s.id === c.id) || shows[0]).id, habitual, equipo, puestoId: '' };
   dispPintPintar(); showM('mPintar');
 }
 function dispPintPintar() {
   const k = dispPint; if (!k) return; const per = personaPorId(k.perId), cv = convs.find(x => x.id === k.convId); if (!per || !cv) return;
   const ps = (cv.puestos || []).filter(p => fechasDePuesto(cv, p).includes(k.fecha));
-  if (!ps.some(p => p.id === k.puestoId)) k.puestoId = (ps.find(p => baseNorm(p.nombre) === k.habitual) || ps.find(p => lugaresDe(cv.id, p).total) || ps[0] || {}).id || '';
+  const delEquipo = k.equipo ? ps.find(p => arEquipoDeContrato({ puesto: p.nombre, sector: p.nombre }) === k.equipo) : null;
+  if (!ps.some(p => p.id === k.puestoId)) k.puestoId = (delEquipo || ps.find(p => baseNorm(p.nombre) === k.habitual) || ps.find(p => lugaresDe(cv.id, p).total) || ps[0] || {}).id || '';
   const sel = 'width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13.5px;margin:4px 0 12px', lbl = t => '<div style="font-size:12px;font-weight:600;color:#52525b">' + t + '</div>';
   document.getElementById('pintTitulo').textContent = 'Convocar a ' + nombrePropio(per.nombre || '') + ' · ' + diaCorto(k.fecha);
   document.getElementById('pintCuerpo').innerHTML = (k.shows.length > 1 ? lbl('Show') + `<select style="${sel}" onchange="dispPint.convId=this.value;dispPint.puestoId='';dispPintPintar()">${k.shows.map(id => { const s = convs.find(x => x.id === id); return `<option value="${id}"${id === k.convId ? ' selected' : ''}>${e(s.nombre)}</option>`; }).join('')}</select>` : '<div style="font-size:13px;color:#27272a;margin-bottom:12px">' + e(cv.nombre) + '</div>')
-    + lbl('Sector') + `<select style="${sel}" onchange="dispPint.puestoId=this.value">${ps.map(p => { const l = lugaresDe(cv.id, p); return `<option value="${p.id}"${p.id === k.puestoId ? ' selected' : ''}>${e(nombrePropio(p.nombre))} · ${l.tit ? l.tit + ' libre' + (l.tit === 1 ? '' : 's') : l.bk ? 'completo, entra como back-up' : 'completo'}${baseNorm(p.nombre) === k.habitual ? ' · su sector de siempre' : ''}</option>`; }).join('')}</select>`
+    + lbl('Sector' + (k.equipo ? ' <span style="font-weight:400;color:#6b7280">· su equipo: ' + e(k.equipo) + (delEquipo ? '' : ' (este show no tiene ese sector)') + '</span>' : '')) + `<select style="${sel}" onchange="dispPint.puestoId=this.value">${ps.map(p => { const l = lugaresDe(cv.id, p); return `<option value="${p.id}"${p.id === k.puestoId ? ' selected' : ''}>${e(nombrePropio(p.nombre))} · ${l.tit ? l.tit + ' libre' + (l.tit === 1 ? '' : 's') : l.bk ? 'completo, entra como back-up' : 'completo'}${baseNorm(p.nombre) === k.habitual ? ' · su sector de siempre' : ''}</option>`; }).join('')}</select>`
     + '<div style="font-size:12.5px;color:#6b7280;line-height:1.5">Queda en la base del show, sin mail: la confirmación se manda después desde el show.</div>';
 }
 async function dispPintOk() {
