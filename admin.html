@@ -26434,8 +26434,8 @@ function dispPlanillaHTML(c, slots, visibles) {
     const tel = dispTelDe(v.r, per, sol), dom = dispDomDe(v.r, per, sol), sit = dispSituacion(v, arEsSinShows(v.eq) || dispEquipoF === DISP_EQ_SIN);
     return `<tr><td class="dp-td pl-t"${fdForms ? ' title="' + e('Por el Google Forms' + (Array.isArray(fd.forms) && fd.forms.length ? ' (' + fd.forms.join(', ') + ')' : '')) + '"' : ''}>${e(marca(v.r.updated_at || v.r.created_at || ''))}</td><td class="dp-td pl-i">${nom}</td><td class="dp-td pl-i">${e(no)}</td><td class="dp-td pl-t" title="${e(v.r.cuit || '')}">${e(cuilVer(v.r.cuit))}</td><td class="dp-td pl-t"${tel ? ' title="' + e(tel) + '"' : ''}>${e(telVer(tel))}</td>${corta(dispMailDe(v.r, per, sol), 'pl-cm')}${corta(dom.v, 'pl-cd', dom.t)}${corta(dispAlimDe(v.r, per, sol), 'pl-ca')}<td class="dp-td pl-i pl-sit">${dispSitHTML(sit)}</td><td class="dp-td pl-n" title="${e(dConv || 'Todavía sin convocar en estas fechas')}">${v.nConv}</td><td class="dp-td pl-n" title="${e(dFue || 'Sin shows registrados en estas fechas')}">${v.fue.size}</td>${slots.map(s => celda(v, s)).join('')}</tr>`; };
   // 29-dic: el renglón de cada equipo (con todos los equipos a la vista): cuántos son y, en cada fecha, cuántos dijeron que sí.
-  const grupoTit = k => arEsSinShows(k) ? 'Sin contratos ni historial del Arena en ' + arAnio() + '. En la plataforma, los shows del Arena están desde el ' + AR_DESDE_PLATAFORMA + '; lo de antes, sólo si se cargó en el Historial'
-    : k === AR_SIN_SECTOR ? 'Trabajó en el Arena en ' + arAnio() + ', pero sin un sector (por ejemplo, lo cargado en el Historial, como las pulseras)' : 'El sector en que más trabajó en el Arena, o el grupo del Forms que contestó';
+  const grupoTit = k => k === AR_ORIENT ? 'Todos los demás: corta tickets, plateas, Anillo, Bowl, Calle y Backs, y los que no tienen un sector en el Arena (por ejemplo, sin shows en ' + arAnio() + ')'
+    : k === 'VIP' ? 'Los que más trabajaron en VIP o en las recepciones premium, o los que contestaron el Forms de VIP' : 'Por el puesto en sus últimos shows del Arena, o por el Forms de supervisores y coordinadores';
   const dotIdx = eqM ? dispDotIdx(slots) : null;
   const grupoTr = (k, l) => `<tr class="pl-grupo"><td class="dp-td"></td><td class="dp-td pl-g-t" colspan="2" title="${e(grupoTit(k))}">${e(k)}<span class="pl-g-c">${l.length}</span></td><td class="dp-td" colspan="8"></td>${slots.map(s => { const n = l.filter(v => dijoSi(v, s)).length, d = dotIdx && dotIdx.get(s.fecha) && dotIdx.get(s.fecha).get(k);
     return `<td class="dp-td pl-g-n"${d ? ' title="' + e(n + ' dijeron que sí · ' + d.conv + ' de ' + d.cupo + ' convocados en ' + k + ' ese día') + '"' : ''}>${n ? n + ' sí' : ''}${d ? (n ? ' · ' : '') + '<span class="pl-g-cupo' + (d.conv >= d.cupo ? ' ok' : '') + '">' + d.conv + '/' + d.cupo + '</span>' : ''}</td>`; }).join('')}</tr>`;
@@ -26454,6 +26454,12 @@ function dispPlanillaHTML(c, slots, visibles) {
 // grupo (el de VIP; el de supervisores y coordinadores), va en el de ese grupo. Sin nada en el Arena en el año, aparte.
 const AR_EQUIPOS = ['Coordinadores', 'Supervisores', 'Corta tickets', 'VIP', 'Recepciones premium', 'Platea baja', 'Platea alta', 'Anillo', 'Bowl', 'Calle', 'Backs'];
 const AR_SUP_COORD = 'Supervisores y coordinadores', AR_SIN_SECTOR = 'Sin sector';
+// 30-dic (Thomas: «la disponibilidad del Arena sólo separaría supervisor y coordinador, y VIP; los demás, que sean todos
+// orientadores generales»): en la planilla, el filtro y el Excel, cuatro grupos. VIP suma las recepciones premium (cuentan como
+// VIP); todo lo demás (corta tickets, plateas, Anillo, Bowl, Calle, Backs, sin sector y sin shows en el año) va en
+// Orientadores generales. Quién no tuvo shows en el año lo sigue diciendo su columna «Situación» y el filtro.
+const AR_ORIENT = 'Orientadores generales', AR_GRUPOS_DISP = ['Coordinadores', 'Supervisores', 'VIP', AR_ORIENT];
+function arGrupoDispo(eq) { return eq === 'Coordinadores' || eq === 'Supervisores' || eq === 'VIP' ? eq : eq === 'Recepciones premium' ? 'VIP' : AR_ORIENT; }
 // 29-dic (Thomas: «que quede bien aclarado quién no tuvo shows durante 2026, o sin historial en 2026»): quién no tuvo
 // shows del Arena en el año, con sus contratos sin anular y lo cargado en el Historial. El año es el de hoy, salvo en enero y
 // febrero, que todavía se mira el que terminó (la disponibilidad de enero se arma con lo del año anterior). Ojo: en la
@@ -26501,7 +26507,7 @@ function arEquipoDe(r, per) {
   if (f === AR_SUP_COORD) return h.eq === 'Coordinadores' || h.eq === 'Supervisores' ? h.eq : 'Supervisores';
   return f || h.eq || (h.act ? AR_SIN_SECTOR : arSinShows());
 }
-function arOrdenEquipos(l) { const i = k => arEsSinShows(k) ? 999 : k === AR_SIN_SECTOR ? 998 : AR_EQUIPOS.includes(k) ? AR_EQUIPOS.indexOf(k) : 500; return l.slice().sort((a, b) => i(a) - i(b) || a.localeCompare(b, 'es')); }
+function arOrdenEquipos(l) { const i = k => AR_GRUPOS_DISP.includes(k) ? AR_GRUPOS_DISP.indexOf(k) : arEsSinShows(k) ? 999 : k === AR_SIN_SECTOR ? 998 : AR_EQUIPOS.includes(k) ? 10 + AR_EQUIPOS.indexOf(k) : 500; return l.slice().sort((a, b) => i(a) - i(b) || a.localeCompare(b, 'es')); }
 // En la disponibilidad del Arena (la del mes o la de un show; no en un servicio fijo ni con varias juntas): a cada respuesta,
 // su equipo (x.eq) y si no tuvo shows en el año (x.sinAnio); cuántos hay de cada equipo y cuántos sin shows (m.sinAnio).
 // El filtro DISP_EQ_SIN: los que no tuvieron shows en el año, de todos los equipos (agrupados por equipo).
@@ -26510,13 +26516,13 @@ const DISP_EQ_SIN = '__sin';
 function dispEquiposDe(c, f, l) {
   if (!f || !dispDeArena(f) || esFijo(f.area) || dispJuntas() || (c && esFijo(c.area))) return null;
   const m = new Map(); m.sinAnio = 0;
-  l.forEach(x => { x.eq = arEquipoDe(x.r, x.per); x.sinAnio = !arHistDe(x.per, x.r && x.r.cuit).act; if (x.sinAnio) m.sinAnio++; m.set(x.eq, (m.get(x.eq) || 0) + 1); });
+  l.forEach(x => { x.eq = arGrupoDispo(arEquipoDe(x.r, x.per)); x.sinAnio = !arHistDe(x.per, x.r && x.r.cuit).act; if (x.sinAnio) m.sinAnio++; m.set(x.eq, (m.get(x.eq) || 0) + 1); });
   return m;
 }
 const dispPasaEquipo = x => !dispEquipoF || (dispEquipoF === DISP_EQ_SIN ? !!x.sinAnio : x.eq === dispEquipoF);
 function dispEquipoSelHTML(m) {
   const ks = arOrdenEquipos([...new Set([...m.keys()].concat(dispEquipoF && dispEquipoF !== DISP_EQ_SIN ? [dispEquipoF] : []))]), sin = m.sinAnio || 0;
-  return `<select class="filt" onchange="dispEquipoF=this.value;renderDispBody()" aria-label="Equipo" title="El equipo: el sector en que más trabajó en el Arena, o el grupo del Forms que contestó"><option value="">Todos los equipos</option>${ks.map(k => `<option value="${e(k)}"${k === dispEquipoF ? ' selected' : ''}>${e(k)} · ${m.get(k) || 0}</option>`).join('')}${sin || dispEquipoF === DISP_EQ_SIN ? `<option value="${DISP_EQ_SIN}"${dispEquipoF === DISP_EQ_SIN ? ' selected' : ''}>Todos los que no tuvieron shows en ${arAnio()} · ${sin}</option>` : ''}</select>`;
+  return `<select class="filt" onchange="dispEquipoF=this.value;renderDispBody()" aria-label="Equipo" title="El equipo: coordinadores, supervisores, VIP y los orientadores generales (todos los demás)"><option value="">Todos los equipos</option>${ks.map(k => `<option value="${e(k)}"${k === dispEquipoF ? ' selected' : ''}>${e(k)} · ${m.get(k) || 0}</option>`).join('')}${sin || dispEquipoF === DISP_EQ_SIN ? `<option value="${DISP_EQ_SIN}"${dispEquipoF === DISP_EQ_SIN ? ' selected' : ''}>Todos los que no tuvieron shows en ${arAnio()} · ${sin}</option>` : ''}</select>`;
 }
 // ── LOS DATOS DE CADA RESPUESTA, EN LA PLANILLA Y EN EL EXCEL (29-dic, Thomas: «mejorar la visual de la planilla, se ve medio
 // feo, y estaría bueno tener la data completa») ──
@@ -26573,7 +26579,7 @@ function dispFueraListaHTML(r) {
 // que cambió; si después contestó por el link de la plataforma, queda eso. Los archivos se leen en el navegador y van
 // directo a la base.
 let faLeidos = [], faOcupado = false, faDatosCol = null;
-const FA_EQUIPOS = [['', 'Según su historial en el Arena'], [AR_SUP_COORD, AR_SUP_COORD]].concat(AR_EQUIPOS.map(k => [k, k]));
+const FA_EQUIPOS = [['', 'Según su historial en el Arena'], [AR_SUP_COORD, AR_SUP_COORD]].concat(AR_GRUPOS_DISP.map(k => [k, k]));
 function openFormsArena() {
   faLeidos = [];
   const f = document.getElementById('faFile'); if (f) f.value = '';
@@ -26950,8 +26956,8 @@ function dispDotIdx(slots) {
     const por = new Map();
     dotShowsDe(f).forEach(cv => (cv.puestos || []).forEach(p => {
       if (!fechasDePuesto(cv, p).includes(f)) return;
-      const k = arEquipoDeContrato({ puesto: p.nombre, sector: p.nombre }); if (!k) return;
-      const x = por.get(k) || { cupo: 0, conv: 0 }; x.cupo += Number(p.cupos) || 0;
+      const k0 = arEquipoDeContrato({ puesto: p.nombre, sector: p.nombre }); if (!k0) return;
+      const k = arGrupoDispo(k0), x = por.get(k) || { cupo: 0, conv: 0 }; x.cupo += Number(p.cupos) || 0;
       x.conv += posts.filter(z => z.convId === cv.id && z.puestoId === p.id && z.estado !== 'rechazado' && !z.backup && fechasDePost(cv, z).includes(f)).length;
       por.set(k, x);
     }));
@@ -27256,19 +27262,20 @@ async function dispPintar(cn, fecha, slotId) {
     .sort((a, b) => String(convFechasArr(b.cv).slice().sort()[0] || '').localeCompare(String(convFechasArr(a.cv).slice().sort()[0] || '')))[0];
   const habitual = ult ? baseNorm(((ult.cv.puestos || []).find(p => p.id === ult.x.puestoId) || {}).nombre) : '';
   // 29-dic: en el Arena, su equipo (el grupo en que se la ve en la planilla): viene propuesto el sector de ese equipo.
-  let equipo = ''; try { const f = dispConvFuente() || c; if (dispDeArena(f) && !esFijo(f.area) && !dispJuntas()) { const q = arEquipoDe(r, per); equipo = arEsSinShows(q) || q === AR_SIN_SECTOR ? '' : q; } } catch (_) {}
+  let equipo = ''; try { const f = dispConvFuente() || c; if (dispDeArena(f) && !esFijo(f.area) && !dispJuntas()) { equipo = arGrupoDispo(arEquipoDe(r, per)); } } catch (_) {}
   dispPint = { perId: per.id, fecha, shows: shows.map(s => s.id), convId: (shows.find(s => s.id === c.id) || shows[0]).id, habitual, equipo, puestoId: '' };
   dispPintPintar(); showM('mPintar');
 }
 function dispPintPintar() {
   const k = dispPint; if (!k) return; const per = personaPorId(k.perId), cv = convs.find(x => x.id === k.convId); if (!per || !cv) return;
   const ps = (cv.puestos || []).filter(p => fechasDePuesto(cv, p).includes(k.fecha));
-  const delEquipo = k.equipo ? ps.find(p => arEquipoDeContrato({ puesto: p.nombre, sector: p.nombre }) === k.equipo) : null;
+  const delG = k.equipo ? ps.filter(p => arGrupoDispo(arEquipoDeContrato({ puesto: p.nombre, sector: p.nombre })) === k.equipo) : [], conLugar = p => lugaresDe(cv.id, p).tit > 0;
+  const delEquipo = delG.find(p => baseNorm(p.nombre) === k.habitual && conLugar(p)) || delG.find(conLugar) || delG.find(p => baseNorm(p.nombre) === k.habitual) || delG[0] || null;
   if (!ps.some(p => p.id === k.puestoId)) k.puestoId = (delEquipo || ps.find(p => baseNorm(p.nombre) === k.habitual) || ps.find(p => lugaresDe(cv.id, p).total) || ps[0] || {}).id || '';
   const sel = 'width:100%;padding:9px 10px;border:1px solid #d4d4d8;border-radius:8px;font:inherit;font-size:13.5px;margin:4px 0 12px', lbl = t => '<div style="font-size:12px;font-weight:600;color:#52525b">' + t + '</div>';
   document.getElementById('pintTitulo').textContent = 'Convocar a ' + nombrePropio(per.nombre || '') + ' · ' + diaCorto(k.fecha);
   document.getElementById('pintCuerpo').innerHTML = (k.shows.length > 1 ? lbl('Show') + `<select style="${sel}" onchange="dispPint.convId=this.value;dispPint.puestoId='';dispPintPintar()">${k.shows.map(id => { const s = convs.find(x => x.id === id); return `<option value="${id}"${id === k.convId ? ' selected' : ''}>${e(s.nombre)}</option>`; }).join('')}</select>` : '<div style="font-size:13px;color:#27272a;margin-bottom:12px">' + e(cv.nombre) + '</div>')
-    + lbl('Sector' + (k.equipo ? ' <span style="font-weight:400;color:#6b7280">· su equipo: ' + e(k.equipo) + (delEquipo ? '' : ' (este show no tiene ese sector)') + '</span>' : '')) + `<select style="${sel}" onchange="dispPint.puestoId=this.value">${ps.map(p => { const l = lugaresDe(cv.id, p); return `<option value="${p.id}"${p.id === k.puestoId ? ' selected' : ''}>${e(nombrePropio(p.nombre))} · ${l.tit ? l.tit + ' libre' + (l.tit === 1 ? '' : 's') : l.bk ? 'completo, entra como back-up' : 'completo'}${baseNorm(p.nombre) === k.habitual ? ' · su sector de siempre' : ''}</option>`; }).join('')}</select>`
+    + lbl('Sector' + (k.equipo ? ' <span style="font-weight:400;color:#6b7280">· su equipo: ' + e(k.equipo) + (delEquipo ? '' : ' (este show no tiene posiciones de ese equipo)') + '</span>' : '')) + `<select style="${sel}" onchange="dispPint.puestoId=this.value">${ps.map(p => { const l = lugaresDe(cv.id, p); return `<option value="${p.id}"${p.id === k.puestoId ? ' selected' : ''}>${e(nombrePropio(p.nombre))} · ${l.tit ? l.tit + ' libre' + (l.tit === 1 ? '' : 's') : l.bk ? 'completo, entra como back-up' : 'completo'}${baseNorm(p.nombre) === k.habitual ? ' · su sector de siempre' : ''}</option>`; }).join('')}</select>`
     + '<div style="font-size:12.5px;color:#6b7280;line-height:1.5">Queda en la base del show, sin mail: la confirmación se manda después desde el show.</div>';
 }
 async function dispPintOk() {
