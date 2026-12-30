@@ -3135,6 +3135,7 @@ body.vidrio .cc-tiles .cc-tile.fjf-campo_polo{background-image:linear-gradient(9
 body.vidrio .cc-tiles .cc-tile.fjf-colon_fabrica{background-image:linear-gradient(90deg,rgba(18,18,18,.88) 0%,rgba(18,18,18,.6) 50%,rgba(18,18,18,.15) 100%),url('fijo-colon-fabrica.jpg')!important}
 body.vidrio .cc-tiles .cc-tile.fjf-mafalda_inmersivo{background-image:linear-gradient(90deg,rgba(18,18,18,.88) 0%,rgba(18,18,18,.6) 50%,rgba(18,18,18,.15) 100%),url('fijo-mafalda.jpg')!important}
 body.vidrio .cc-tiles .cc-tile.fjf-fijo_teatro_colon{background-image:linear-gradient(90deg,rgba(18,18,18,.88) 0%,rgba(18,18,18,.6) 50%,rgba(18,18,18,.15) 100%),url('fijo-teatro-colon.jpg')!important}
+body.vidrio .cc-tiles .cc-tile.fjf-arena{background-image:linear-gradient(90deg,rgba(18,18,18,.88) 0%,rgba(18,18,18,.6) 50%,rgba(18,18,18,.15) 100%),url('area-arena.jpg')!important}
 body.vidrio .cc-tiles .cc-tile.fjf-otro{background-image:linear-gradient(90deg,rgba(18,18,18,.88) 0%,rgba(18,18,18,.6) 50%,rgba(18,18,18,.15) 100%),url('area-externos.jpg')!important}
 body.vidrio .cc-tiles .cc-tile.fj-foto.fj-foto .d-tile-n{color:#fff!important;text-shadow:0 2px 14px rgba(0,0,0,.45)}
 body.vidrio .cc-tiles .cc-tile.fj-foto .cc-tile-t{color:#fff!important;font-weight:600;text-shadow:0 1px 10px rgba(0,0,0,.5)}
@@ -5785,7 +5786,7 @@ function areaCorto(a) { const x = normArea(a); return x === 'movistar_arena' ? '
 // 9-dic (Thomas: «agregar en Servicios fijos Teatro Colón, y un botón por si queremos agregar más teatros, porque van
 // surgiendo fijos nuevos»): los que se suman desde el panel quedan en config.servicios_fijos [{k, nombre}] y su área
 // empieza con «fijo_»: así el panel y el servidor (api/_lib/areas.js) los reconocen sin tenerlos escritos.
-const FIJOS_BASE = [['campo_polo', 'Campo de Polo'], ['colon_fabrica', 'Colón Fábrica'], ['mafalda_inmersivo', 'Mafalda Inmersivo'], ['fijo_teatro_colon', 'Teatro Colón']];
+const FIJOS_BASE = [['campo_polo', 'Campo de Polo'], ['colon_fabrica', 'Colón Fábrica'], ['mafalda_inmersivo', 'Mafalda Inmersivo'], ['fijo_teatro_colon', 'Teatro Colón'], ['fijo_mesa_entrada', 'Mesa de Entrada']];
 let SERVICIOS_FIJOS = FIJOS_BASE.slice();
 function fijosAplicar(extra) {
   const l = FIJOS_BASE.slice(), ya = new Set(l.map(([k]) => k));
@@ -5793,6 +5794,21 @@ function fijosAplicar(extra) {
   SERVICIOS_FIJOS = l;
 }
 function esFijo(a) { const x = normArea(a); return x.startsWith('fijo_') || SERVICIOS_FIJOS.some(([k]) => k === x); }
+// 30-dic (Thomas: «¿podríamos agregar Mesa de Entrada al Arena, que es un servicio fijo mensual?»): un servicio fijo del Arena.
+// Es un fijo como los otros (los meses, el calendario, Turnos, el mail de confirmación, el presente y el contrato con la P), pero
+// va en Convocatorias › Movistar Arena, sus mails salen de la casilla del Arena y su puesto se paga por mes: un contrato por mes,
+// con el primer presente, que se liquida por los días trabajados. El presente lo marca RR. HH. desde el panel (Turnos ›
+// Presentismo); no va a la app de Externos. Igual que en el servidor (api/_lib/areas.js, FIJOS_ARENA).
+const FIJOS_ARENA = ['fijo_mesa_entrada'];
+function esFijoArena(a) { return FIJOS_ARENA.includes(normArea(a)); }
+const FROM_ARENA = 'convocatorias.arena@show-bs.com';
+// Cada mes de Mesa de Entrada, al armarlo: de lunes a viernes (sin los feriados nacionales de fecha fija; los que se mueven se
+// sacan a mano en Turnos), de 8 a 17, en el Arena, con su puesto por mes. Las tareas, las de la propuesta que mandaba RR. HH.
+const MESA_ENTRADA = { fila: 'Mesa de Entrada', puesto: 'Auxiliar de Mesa de Entrada', cupo: 1, monto: '$1.400.000', horario: '08.00 a 17.00', venue: 'Movistar Arena (Humboldt 450)',
+  tareas: '- Recepción de paquetes y documentos.\n- Acreditación de personal y control de seguros y documentos de proveedores externos.\n- Administración de la base de datos de acreditados y control de archivos.\n- Conexión con empresas tercerizadas para la actualización de información.\n- Planificación de la agenda de ingresos con áreas internas de la empresa.' };
+const FERIADOS_FIJOS = ['01-01', '03-24', '04-02', '05-01', '05-25', '06-20', '07-09', '12-08', '12-25'];
+const PAGO_MENSUAL = 'La liquidación se realiza a fin de mes, por los días trabajados.';
+const ASUNTO_MESA = 'Propuesta laboral · {evento}';
 function areaLargo(a) { const x = normArea(a), f = SERVICIOS_FIJOS.find(([k]) => k === x); return f ? f[1] : x.startsWith('fijo_') ? nombrePropio(x.slice(5).split('_').join(' ')) : x === 'movistar_arena' ? 'Movistar Arena' : x === 'espana' ? 'España' : x === 'ambas' ? 'Ambas áreas' : 'Externos'; }
 function areaMini(a) { const x = normArea(a); return x === 'movistar_arena' ? 'M. Arena' : x === 'espana' ? 'Esp.' : x === 'ambas' ? 'Ambas' : 'Ext.'; }
 function etiquetaDoc(a) { return normArea(a) === 'espana' ? 'DNI/NIE' : 'CUIT'; }
@@ -9688,23 +9704,25 @@ async function downloadCvFileById(id) { await bajarCvArchivo(id); }
 // pasaron (del más nuevo al más viejo). Las de "Ambas áreas" salen en las dos.
 const CV_AREAS = [['movistar_arena', 'Movistar Arena', 'show', 'shows'], ['externos', 'Externos', 'evento', 'eventos'], ['fijos', 'Servicios fijos', 'convocatoria', 'convocatorias'], ['espana', 'España', 'evento', 'eventos'], ['', 'Todas', 'convocatoria', 'convocatorias']];
 let cvArea = (() => { try { const a = localStorage.getItem('convArea'); return a !== null && CV_AREAS.some(x => x[0] === a) ? a : 'movistar_arena'; } catch (_) { return 'movistar_arena'; } })();
-function elegirAreaConv(a) { cvMes = null; cvArea = a; if (a === 'fijos') cvFijo = ''; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
+function elegirAreaConv(a) { cvMes = null; cvArea = a; cvFijo = ''; try { localStorage.setItem('convArea', a); } catch (_) {} renderCvList(); }
 // Adentro de Servicios fijos: todos o uno (Campo de Polo, Colón Fábrica, Mafalda Inmersivo).
 let cvFijo = '';
-function elegirFijoConv(f) { cvFijo = f; renderCvList(); }
+function elegirFijoConv(f) { cvFijo = f; cvMes = null; renderCvList(); }
 // Los meses de un servicio fijo (como servicios-fijos-2027.sql): del mes actual a diciembre de 2027 (o del año en curso,
 // más adelante). Los que ya tiene una convocatoria de ese servicio, no.
-function fijoMesesRango() {
-  const hoy = hoyLocalISO(), y = +hoy.slice(0, 4), desde = y * 12 + (+hoy.slice(5, 7) - 1), hasta = Math.max(2027, y) * 12 + 11, out = [];
+// 30-dic: el del Arena (Mesa de Entrada), pasado el 20, desde el mes que viene.
+function fijoMesesRango(k) {
+  const hoy = hoyLocalISO(), y = +hoy.slice(0, 4), desde = y * 12 + (+hoy.slice(5, 7) - 1) + (k && esFijoArena(k) && +hoy.slice(8, 10) > 20 ? 1 : 0), hasta = Math.max(2027, y) * 12 + 11, out = [];
   for (let t = desde; t <= hasta; t++) out.push(Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'));
   return out;
 }
-function fijoMesesFaltan(k) { const ya = new Set(convs.filter(c => normArea(c.area) === k).map(mesDeConv)); return fijoMesesRango().filter(m => !ya.has(m)); }
+function fijoMesesFaltan(k) { const ya = new Set(convs.filter(c => normArea(c.area) === k).map(mesDeConv)); return fijoMesesRango(k).filter(m => !ya.has(m)); }
 const fijoMesTxt = m => MESES_LARGOS[+m.slice(5) - 1].toLowerCase() + ' de ' + m.slice(0, 4);
 const fijoRangoTxt = l => l.length === 1 ? fijoMesTxt(l[0]) : fijoMesTxt(l[0]) + ' a ' + fijoMesTxt(l[l.length - 1]);
 // Una convocatoria por mes que falta: todos los días, un turno por día, sin publicar, sin dispo y sin puestos.
 async function fijoArmarMeses(k, soloMeses) {
   const nom = areaLargo(k), faltan = soloMeses || fijoMesesFaltan(k); if (!faltan.length) return 0;
+  if (esFijoArena(k)) return mesaArmarMeses(k, nom, faltan);
   const nuevas = faltan.map(m => {
     const [y, mm] = m.split('-').map(Number), n = new Date(y, mm, 0).getDate(), dias = Array.from({ length: n }, (_, i) => m + '-' + String(i + 1).padStart(2, '0'));
     const d = { id: uid(), nombre: nom + ' · ' + MESES_LARGOS[mm - 1] + ' ' + y, fecha: dias.join(','), area: k, venue: nom, descripcion: 'Servicio fijo: el mes completo.', horario: null,
@@ -9722,6 +9740,46 @@ async function fijoArmarMesesBtn(k) {
   if (!confirm('Se arman ' + faltan.length + ' convocatoria' + (faltan.length === 1 ? '' : 's') + ' de ' + areaLargo(k) + ', de ' + fijoRangoTxt(faltan) + ': una por mes, con todos los días y sin publicar. ¿Seguir?')) return;
   const n = await fijoArmarMeses(k);
   if (n > 0) { toast('✓ ' + n + (n === 1 ? ' mes de ' : ' meses de ') + areaLargo(k)); renderCvList(); }
+}
+// 30-dic: los meses de un servicio fijo del Arena (Mesa de Entrada), con lo de cada mes ya cargado: los días de lunes a viernes,
+// la fila de Turnos «Mesa de Entrada» de 8 a 17 y su puesto, que se paga por mes (por el total del período, con la Tercera
+// mensual en el contrato). Devuelve cuántos meses armó (-1 si la base no contestó).
+async function mesaArmarMeses(k, nom, faltan) {
+  const M = MESA_ENTRADA, nuevas = [];
+  faltan.forEach(m => {
+    const [y, mm] = m.split('-').map(Number), n = new Date(y, mm, 0).getDate();
+    const dias = Array.from({ length: n }, (_, i) => m + '-' + String(i + 1).padStart(2, '0')).filter(f => { const d = new Date(f + 'T12:00:00').getDay(); return d >= 1 && d <= 5 && !FERIADOS_FIJOS.includes(f.slice(5)); });
+    if (!dias.length) return;
+    const pid = uid(), d = { id: uid(), nombre: nom + ' · ' + MESES_LARGOS[mm - 1] + ' ' + y, fecha: dias.join(','), area: k, venue: M.venue, descripcion: 'Servicio fijo del Arena: de lunes a viernes, de 8 a 17.', horario: M.horario,
+      turnos: dias.map(f => ({ id: uid(), fecha: f, nombre: M.fila, horario: M.horario, cupo: M.cupo, puestoId: pid, franja: '', monto: '', pago: '' })), remuneracion: null, fecha_limite: null, link_whatsapp: null, contratos_habilitados: true, publicada: false, disp_abierta: false, centro_control: false };
+    if (convs.some(x => 'disp_general' in x)) d.disp_general = false;
+    nuevas.push({ d, pid });
+  });
+  if (!nuevas.length) return 0;
+  const { error } = await sb.from('convocatorias').insert(nuevas.map(z => z.d));
+  if (error) { toast('No se pudieron armar los meses: ' + (error.message || 'error')); return -1; }
+  nuevas.forEach(z => convs.push(Object.assign({}, z.d, { puestos: [] })));
+  try {
+    for (const z of nuevas) {
+      const p = { id: z.pid, conv_id: z.d.id, nombre: M.puesto, cupos: M.cupo, area: null, descripcion: null, remuneracion: M.monto };
+      if (conBackups) p.backups = 0;
+      if (puestosConOculto) p.oculto = false;
+      if (puestosConAlConfirmar) p.contrato_al_confirmar = false;
+      if (puestosConHorario) p.horario = M.horario;
+      await sbUpsert('puestos', p);
+      const c = convs.find(x => x.id === z.d.id);
+      if (c) c.puestos.push({ id: p.id, nombre: p.nombre, cupos: p.cupos, backups: 0, oculto: false, area: '', desc: '', remuneracion: p.remuneracion, horario: puestosConHorario ? M.horario : '', alConfirmar: false });
+    }
+    await guardarPagoPeriodoVarios(nuevas.map(z => z.pid));
+  } catch (err) { toast('Los meses quedaron armados, pero falta el puesto en alguno: ' + ((err && err.message) || 'la base no contestó')); }
+  return nuevas.length;
+}
+// El servicio fijo del Arena, abajo de los meses de Movistar Arena: su carpeta, con cuántos meses tiene.
+function arFijosHTML(todas) {
+  return '<div class="cv-paso-t cv-paso-2">Servicio fijo</div><div class="cc-tiles cv-meses">' + FIJOS_ARENA.map(k => {
+    const n = todas.filter(c => !esGeneral(c) && normArea(c.area) === k).length;
+    return fijoCarpetaHTML(k, areaLargo(k), n, n === 1 ? 'mes' : 'meses', "elegirFijoConv('" + k + "')");
+  }).join('') + '</div>';
 }
 // Agregar un servicio fijo (9-dic).
 function fnAbrir() {
@@ -9760,7 +9818,7 @@ function elegirOcultarFin(v) { ocultarFin = !!v; try { localStorage.setItem('ocu
 let cvMes = null;
 function elegirMesConv(m) { cvMes = m; renderCvList(); window.scrollTo(0, 0); }
 function elegirVistaConv(v) { cvMes = null; cvVista = v === 'disps' ? 'disps' : 'eventos'; try { localStorage.setItem('convVista', cvVista); } catch (_) {} renderCvList(); }
-function enAreaConv(c, a) { const x = normArea(c.area); if (a === 'fijos') return esFijo(x); if (esFijo(a)) return x === a; return !a || x === a || (x === 'ambas' && a !== 'espana'); }
+function enAreaConv(c, a) { const x = normArea(c.area); if (a === 'fijos') return esFijo(x) && !esFijoArena(x); if (esFijo(a)) return x === a; return !a || x === a || (x === 'ambas' && a !== 'espana'); }
 function mesDeConv(c) { const s = slotsDe(c)[0]; return s && s.fecha ? String(s.fecha).slice(0, 7) : ''; }
 const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 function nombreDeMes(m) { const [y, mm] = String(m).split('-'); return (MESES_LARGOS[+mm - 1] || m) + ' ' + y; }
@@ -9796,17 +9854,20 @@ function renderCvList() {
     .map(([k, nombre]) => `<button type="button" class="cv-area${k === cvArea ? ' on' : ''}" data-area="${k}" role="tab" aria-selected="${k === cvArea}" onclick="elegirAreaConv('${k}')">${nombre} <span>${base.filter(c => enAreaConv(c, k)).length}</span></button>`).join('');
   // Servicios fijos: abajo, los tres (y Todos).
   const fijoNom = (SERVICIOS_FIJOS.find(([k]) => k === cvFijo) || [])[1];
-  document.getElementById('btnFichasArena').style.display = cvArea === 'movistar_arena' ? '' : 'none';
-  { const bf = document.getElementById('btnFormsArena'); if (bf) bf.style.display = cvArea === 'movistar_arena' && cvVista === 'disps' ? '' : 'none'; }
-  document.getElementById('cvRuta').innerHTML = cvArea !== 'fijos' ? (cvArea ? '<span>Convocatorias</span><span class="cc-sep">›</span><span>' + e((CV_AREAS.find(x => x[0] === cvArea) || [])[1] || '') + '</span>' : 'Convocatorias')
+  // 30-dic: adentro de Movistar Arena, su servicio fijo (Mesa de Entrada) se ve como los de Servicios fijos.
+  const fjA = cvArea === 'movistar_arena' && esFijoArena(cvFijo) ? cvFijo : '', enFijo = cvArea === 'fijos' || !!fjA;
+  document.getElementById('btnFichasArena').style.display = cvArea === 'movistar_arena' && !fjA ? '' : 'none';
+  { const bf = document.getElementById('btnFormsArena'); if (bf) bf.style.display = cvArea === 'movistar_arena' && !fjA && cvVista === 'disps' ? '' : 'none'; }
+  document.getElementById('cvRuta').innerHTML = fjA ? '<span>Convocatorias</span><span class="cc-sep">›</span><button type="button" class="cc-miga" onclick="elegirFijoConv(\'\')">Movistar Arena</button><span class="cc-sep">›</span><span>' + e(fijoNom || '') + '</span>'
+    : cvArea !== 'fijos' ? (cvArea ? '<span>Convocatorias</span><span class="cc-sep">›</span><span>' + e((CV_AREAS.find(x => x[0] === cvArea) || [])[1] || '') + '</span>' : 'Convocatorias')
     : '<span>Convocatorias</span><span class="cc-sep">›</span>' + (fijoNom ? '<button type="button" class="cc-miga" onclick="elegirFijoConv(\'\')">Servicios fijos</button><span class="cc-sep">›</span><span>' + e(fijoNom) + '</span>' : '<span>Servicios fijos</span>');
   // En Disponibilidades de un servicio fijo, también las que tiene vinculadas (9-dic), aunque sean de otra área.
-  const filtered = base.filter(c => enAreaConv(c, cvArea === 'fijos' && cvFijo ? cvFijo : cvArea) || (cvArea === 'fijos' && cvFijo && cvVista === 'disps' && (dispoFijos[cvFijo] || []).includes(c.id)));
-  const fdBar = document.getElementById('cvFijoDisp'); if (fdBar) fdBar.innerHTML = cvArea === 'fijos' && cvFijo && !q ? fijoDispBarHTML(cvFijo) : '';
+  const filtered = base.filter(c => enAreaConv(c, enFijo && cvFijo ? cvFijo : cvArea) || (enFijo && cvFijo && cvVista === 'disps' && (dispoFijos[cvFijo] || []).includes(c.id)));
+  const fdBar = document.getElementById('cvFijoDisp'); if (fdBar) fdBar.innerHTML = enFijo && cvFijo && !q ? fijoDispBarHTML(cvFijo) : '';
   const cont = document.getElementById('cvCards');
   // Servicios fijos sin uno elegido (y sin búsqueda): las tres carpetas, con cuántas tiene cada una.
   if (cvArea === 'fijos' && !cvFijo && !q) {
-    cont.innerHTML = '<div class="cc-portada cv-pasos" style="padding:0"><div class="cv-paso-t">Elegí el servicio</div><div class="cc-tiles fn-tiles cv-meses">' + SERVICIOS_FIJOS.map(([k, nombre]) => {
+    cont.innerHTML = '<div class="cc-portada cv-pasos" style="padding:0"><div class="cv-paso-t">Elegí el servicio</div><div class="cc-tiles fn-tiles cv-meses">' + SERVICIOS_FIJOS.filter(([k]) => !esFijoArena(k)).map(([k, nombre]) => {
       const n = base.filter(c => enAreaConv(c, k) || (cvVista === 'disps' && (dispoFijos[k] || []).includes(c.id))).length;
       return fijoCarpetaHTML(k, nombre, n, cvVista === 'disps' ? (n === 1 ? 'disponibilidad' : 'disponibilidades') : (n === 1 ? 'convocatoria' : 'convocatorias'), "elegirFijoConv('" + k + "')");
     }).join('') + '<button type="button" class="cc-tile fn-nuevo" onclick="fnAbrir()" title="Un teatro o lugar nuevo, con su carpeta y sus meses"><span class="fn-mas">+</span><span class="fn-nuevo-t">Agregar servicio fijo</span><span class="cc-tile-x">Un teatro o un lugar nuevo</span></button></div></div>';
@@ -9815,15 +9876,15 @@ function renderCvList() {
   if (cvVista === 'disps') { cont.innerHTML = '<div class="cv-list cvd">' + cvDispsHTML(filtered, todas) + '</div>'; if (!cvDispsContados) { cvDispsContados = true; cargarTodosLosConteos().then(ok => { if (ok && cvVista === 'disps') renderCvList(); }); } return; }
   const otroLado = q ? cvEnOtroLado(q, filtered) : '';
   // Un servicio fijo sin convocatorias (uno nuevo, como Teatro Colón): armar los meses de una.
-  if (!filtered.length && cvArea === 'fijos' && cvFijo && !q && cvVista !== 'disps') {
+  if (!filtered.length && enFijo && cvFijo && !q && cvVista !== 'disps') {
     const faltan = fijoMesesFaltan(cvFijo), nom = areaLargo(cvFijo);
-    cont.innerHTML = '<div class="no-convs fn-vacio"><div class="no-convs-title">' + e(nom) + ' todavía no tiene convocatorias</div><div class="no-convs-sub">Se arma una por mes, con todos los días y sin publicar, como en los otros servicios fijos. Los puestos se cargan después, en cada mes.</div><div class="fn-vacio-b">'
+    cont.innerHTML = '<div class="no-convs fn-vacio"><div class="no-convs-title">' + e(nom) + ' todavía no tiene convocatorias</div><div class="no-convs-sub">' + (fjA ? 'Se arma una por mes, de lunes a viernes de 8 a 17 y sin publicar, con el puesto ' + e(MESA_ENTRADA.puesto) + ' (' + e(MESA_ENTRADA.monto) + ' por mes: un contrato por mes, que se liquida por los días trabajados). Los feriados que se mueven se sacan en Turnos.' : 'Se arma una por mes, con todos los días y sin publicar, como en los otros servicios fijos. Los puestos se cargan después, en cada mes.') + '</div><div class="fn-vacio-b">'
       + (faltan.length ? '<button class="btn btn-primary" onclick="fijoArmarMesesBtn(\'' + e(cvFijo) + '\')">Armar los meses (' + e(fijoRangoTxt(faltan)) + ')</button>' : '')
       + '<button class="btn btn-sec" onclick="openAddConv()">+ Una convocatoria a mano</button></div></div>';
     return;
   }
   if (!filtered.length) { cont.innerHTML = `<div class="no-convs"><div class="no-convs-title">${convs.length === 0 ? 'Todavía no hay convocatorias' : otroLado ? 'Acá no está' : 'Sin resultados'}</div><div class="no-convs-sub">${convs.length === 0 ? 'Creá una para cargar puestos y cupos.' : otroLado || 'No hay ninguna convocatoria con ese nombre.'}</div>${convs.length === 0 ? `<button class="btn btn-primary" onclick="openAddConv()">+ Crear primera convocatoria</button>` : ''}</div>`; return; }
-  const [, , uno, varios] = CV_AREAS.find(x => x[0] === cvArea) || CV_AREAS.find(x => x[0] === 'fijos');
+  const [, , uno, varios] = CV_AREAS.find(x => x[0] === (fjA ? 'fijos' : cvArea)) || CV_AREAS.find(x => x[0] === 'fijos');
   const hoyMes = hoyLocalISO().slice(0, 7), archivadas = arch === 'archivadas';
   const porMes = {}; filtered.forEach(c => { const m = mesDeConv(c); (porMes[m] = porMes[m] || []).push(c); });
   const meses = Object.keys(porMes).filter(Boolean);
@@ -9831,7 +9892,7 @@ function renderCvList() {
   const primera = c => (slotsDe(c)[0] || {}).fecha || '';
   const bloque = (m, alReves) => {
     const lista = porMes[m].slice().sort((a, b) => alReves ? primera(b).localeCompare(primera(a)) : primera(a).localeCompare(primera(b)));
-    const disp = m && m >= hoyMes && !archivadas && cvArea !== 'fijos' ? `<button class="btn btn-sec btn-xs" onclick="openDispMes('${m}')" title="Un solo link de disponibilidad con todos los de ${e(nombreDeMes(m))}"><i class="ic ic-calendario"></i> Disponibilidad de ${e(MESES_LARGOS[+m.slice(5) - 1].toLowerCase())}</button>` : '';
+    const disp = m && m >= hoyMes && !archivadas && !enFijo ? `<button class="btn btn-sec btn-xs" onclick="openDispMes('${m}')" title="Un solo link de disponibilidad con todos los de ${e(nombreDeMes(m))}"><i class="ic ic-calendario"></i> Disponibilidad de ${e(MESES_LARGOS[+m.slice(5) - 1].toLowerCase())}</button>` : '';
     return `<div class="cv-mes"><span class="cv-mes-t">${m ? nombreDeMes(m) : 'Sin fecha'}</span><span class="cv-mes-n">${lista.length} ${lista.length === 1 ? uno : varios}</span>${disp}</div>` + lista.map(c => cvRowHTML(c)).join('');
   };
   if (!q) {
@@ -9847,7 +9908,7 @@ function renderCvList() {
         const ys = []; lista.forEach(m => { if (!ys.includes(anioDe(m))) ys.push(anioDe(m)); });
         return ys.map(y => '<div class="cv-anio"><div class="cv-anio-t">' + (y || 'Sin fecha') + '</div><div class="cc-tiles cv-meses">' + lista.filter(m => anioDe(m) === y).map(carp).join('') + '</div></div>').join('');
       };
-      cont.innerHTML = '<div class="cv-pasos"><div class="cv-paso-t">Elegí el mes</div>' + grupo(vienen)
+      cont.innerHTML = '<div class="cv-pasos"><div class="cv-paso-t">Elegí el mes</div>' + grupo(vienen) + (cvArea === 'movistar_arena' && !fjA ? arFijosHTML(todas) : '')
         + (pasaron.length || porMes[''] ? '<div class="cv-paso-t cv-paso-2">' + (archivadas ? 'Archivadas' : 'Ya pasaron') + '</div>' + grupo(pasaron.concat(porMes[''] ? [''] : [])) : '') + '</div>';
       return;
     }
@@ -13339,7 +13400,7 @@ function fijosElegirHTML(cuenta, ir) {
 }
 // La carpeta de un servicio fijo, con su foto; los que se agreguen llevan la de un show hasta tener la suya.
 const FIJO_FOTO = { campo_polo: 'Beatrice Murch, CC BY 2.0', colon_fabrica: 'Sergio Moises Panei Pitrau, CC BY 4.0', mafalda_inmersivo: 'Andre Deak, CC0', fijo_teatro_colon: 'Roger Schultz, CC BY 2.0' };
-function fijoCarpetaHTML(k, nombre, n, sub, ir) { return carpetaHTML(n, nombre, sub, areaClase(k) + ' fj-foto fjf-' + (k in FIJO_FOTO ? k : 'otro'), ir, k in FIJO_FOTO ? 'Foto: ' + FIJO_FOTO[k] + ' (Wikimedia Commons)' : ''); }
+function fijoCarpetaHTML(k, nombre, n, sub, ir) { return carpetaHTML(n, nombre, sub, areaClase(k) + ' fj-foto fjf-' + (k in FIJO_FOTO ? k : esFijoArena(k) ? 'arena' : 'otro'), ir, k in FIJO_FOTO ? 'Foto: ' + FIJO_FOTO[k] + ' (Wikimedia Commons)' : ''); }
 function carpetaHTML(n, titulo, sub, clase, ir, tit) {
   return '<div class="d-tile cc-tile' + (clase ? ' ' + clase : '') + '"' + (tit ? ' title="' + e(tit) + '"' : '') + ' role="button" tabindex="0" onclick="' + ir + '" onkeydown="if(event.key===\'Enter\'){' + ir + '}">' + carpetaIc(titulo, sub, clase)
     + '<div class="d-tile-n">' + (typeof n === 'number' ? n.toLocaleString('es-AR') : e(String(n))) + '</div><div class="cc-tile-t">' + e(titulo) + '</div>' + (sub ? '<div class="cc-tile-x">' + e(sub) + '</div>' : '') + '</div>';
@@ -15445,7 +15506,7 @@ function cvModo(nueva) {
 }
 // Una nueva disponibilidad (18-dic) es la misma ventana, con «Disponibilidad general» ya tildada.
 function cvModoDispo() { const d = document.getElementById('cDispGeneral').checked, t = document.getElementById('mConvTitle'); if (!editConvId) { t.textContent = d ? 'Nueva disponibilidad' : 'Nueva convocatoria'; cvModo(true); } else if (/^Editar /.test(t.textContent)) t.textContent = d ? 'Editar disponibilidad' : 'Editar convocatoria'; renderFechasList(); }
-function openAddConv(dispo) { editConvId = null; cvMontoFijoK = null; convTurnos = []; cvdFrs = []; calMes = null; document.getElementById('mConvTitle').textContent = dispo ? 'Nueva disponibilidad' : 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : cvArea === 'fijos' ? (cvFijo || 'campo_polo') : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = !!dispo; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); cvRotulos(false); showM('mConv'); }
+function openAddConv(dispo) { editConvId = null; cvMontoFijoK = null; convTurnos = []; cvdFrs = []; calMes = null; document.getElementById('mConvTitle').textContent = dispo ? 'Nueva disponibilidad' : 'Nueva convocatoria'; ['cNombre', 'cRangoDesde', 'cRangoHasta', 'cDesc', 'cHorario', 'cVenue', 'cRemuneracion', 'cFechaLimite', 'cWhatsapp'].forEach(i => document.getElementById(i).value = ''); cvTurnosDesde([]); document.getElementById('cArea').value = cvArea === 'externos' || cvArea === 'espana' ? cvArea : cvArea === 'fijos' ? (cvFijo || 'campo_polo') : cvArea === 'movistar_arena' && esFijoArena(cvFijo) ? cvFijo : 'movistar_arena'; /* el área que está filtrada en la lista */ document.getElementById('cContratosHab').checked = true; /* desde el 6-nov los contratos van siempre (ya no es piloto) */ document.getElementById('cDispGeneral').checked = !!dispo; document.getElementById('cEmpresa').value = 'sbs'; renderFechasList(); cvModo(true); cvRotulos(false); showM('mConv'); }
 function openEditConv(id) { const c = convs.find(x => x.id === id); if (!c) return; editConvId = id; cvMontoFijoK = null; convTurnos = migrarTurnos(c); cvdFrs = []; convTurnosAntes = convTurnos.map(t => Object.assign({}, t)); convTurnosAntesReales = Array.isArray(c.turnos) && c.turnos.length > 0; document.getElementById('mConvTitle').textContent = esGeneral(c) ? 'Editar disponibilidad' : 'Editar convocatoria'; document.getElementById('cNombre').value = c.nombre; document.getElementById('cRangoDesde').value = ''; document.getElementById('cRangoHasta').value = ''; { const f = [...convTurnos].map(t => t.fecha).filter(Boolean).sort()[0]; calMes = f ? new Date(f.slice(0, 4), Number(f.slice(5, 7)) - 1, 1) : null; } cvAreaPoner(c.area); document.getElementById('cDesc').value = c.descripcion || ''; document.getElementById('cHorario').value = c.horario || ''; document.getElementById('cVenue').value = c.venue || ''; document.getElementById('cRemuneracion').value = c.remuneracion || ''; document.getElementById('cFechaLimite').value = c.fecha_limite || ''; document.getElementById('cWhatsapp').value = c.link_whatsapp || ''; document.getElementById('cContratosHab').checked = !!c.contratos_habilitados; document.getElementById('cDispGeneral').checked = esGeneral(c); document.getElementById('cEmpresa').value = empresaContrato(c); cvNormalizarTurnos(); cvTurnosDesde(convTurnos); renderFechasList(); cvModo(false); cvRotulos(false); showM('mConv'); }
 function editCurrentConv(parte, titulo) {
   if (!currentConvId) return; openEditConv(currentConvId);
@@ -15497,15 +15558,15 @@ function openMontos() {
   const fila = (tipo, id, nombre, sub, valor, extra) => '<div class="mt-fila" data-tipo="' + tipo + '" data-id="' + e(id) + '"' + (extra || '') + '><div><b>' + e(nombre) + '</b><small>' + e(sub) + '</small></div>'
     + '<input type="text" class="fi mt-in" value="' + e(valor) + '" data-antes="' + e(valor) + '" oninput="mtAvisos()" onchange="this.value = montoTexto(this.value); mtAvisos()"><div class="mt-aviso"></div></div>';
   let h = '';
-  if (esFijo(c.area)) { const mf = montosFijoDeArea(c) || {};
+  if (esFijo(c.area) && !esFijoArena(c.area)) { const mf = montosFijoDeArea(c) || {};
     h += '<div class="mt-sec">Por horas · ' + e(areaLargo(c.area)) + ' (todos los meses)</div>'
       + fila('f', 'h6', '6 hs.', 'Lunes a sábado', montoTexto(mf.h6 || '')) + fila('f', 'h8', '8 hs.', 'Domingos', montoTexto(mf.h8 || ''))
       + '<div class="cv-ayuda">¿Un turno de otras horas (por ejemplo, 9)? Cargá sus horas y su monto en «Turnos», tocando su nombre: ése vale más que estos dos.</div>'; }
   // En un servicio fijo quedan sólo los dos de arriba (11-dic, Thomas: «habría que sacar estos entonces»).
-  const soloHoras = esFijo(c.area);
+  const soloHoras = esFijo(c.area) && !esFijoArena(c.area);
   if (ps.length && !soloHoras) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
     const n = gente(p.id), tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id), cubierto = tp.length && tp.every(x => tgMonto(x.monto) > 0);
-    return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : '') + (esSinRemu(p.id) ? ' · sin remuneración' : esPagoPeriodo(p.id) ? ' · por el total del período' : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
+    return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : '') + (esSinRemu(p.id) ? ' · sin remuneración' : esPagoPeriodo(p.id) ? (esFijoArena(c.area) ? ' · mensual' : ' · por el total del período') : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
   }).join('');
   if (ts.length && !soloHoras) h += '<div class="mt-sec">Turnos de la grilla</div>' + ts.map(r => fila('t', r.clave, r.nombre, r.turnos.length + (r.turnos.length === 1 ? ' día' : ' días') + (r.horario ? ' · ' + r.horario : '') + (r.turnos.some(x => x.pago === 'periodo') ? ' · por el total del período' : ''), r.monto,
     ' data-puesto="' + e(r.puestoId || '') + '"' + (r.distinto ? ' data-distinto="1"' : ''))).join('');
@@ -15786,7 +15847,7 @@ function puElegirPago(k) { puPagoSel = k === 'periodo' || k === 'sin' ? k : 'jor
 function puPintarPago() {
   const c = convs.find(x => x.id === currentConvId), per = puConPago(c) && puPagoSel === 'periodo', sin = puConPago(c) && puPagoSel === 'sin';
   document.querySelectorAll('#puPagoFg .pu-parte').forEach(b => b.classList.toggle('on', b.dataset.g === puPagoSel));
-  document.getElementById('puRemuLbl').textContent = sin ? 'Remuneración' : per ? 'Remuneración por el total del período' : 'Remuneración por jornada';
+  document.getElementById('puRemuLbl').textContent = sin ? 'Remuneración' : per ? (esFijoArena(c && c.area) ? 'Remuneración mensual' : 'Remuneración por el total del período') : 'Remuneración por jornada';
   document.getElementById('puRemu').placeholder = sin ? 'Sin remuneración' : per ? 'Ej: $618.980,53 por todos los días' : 'Ej: $47.682';
   document.getElementById('puRemu').title = sin ? '' : per ? 'Lo que cobra por todos los días' : 'Si queda vacío, vale la de la convocatoria';
   document.getElementById('puRemu').disabled = sin;
@@ -15812,7 +15873,7 @@ function puBoceto() {
   const el = document.getElementById('puBoceto'), c = convs.find(x => x.id === currentConvId); if (!el || !c) return;
   const v = id => (document.getElementById(id) || {}).value || '';
   const porPeriodo = puConPago(c) && puPagoSel === 'periodo' && montoTexto(v('puRemu'));
-  const nombre = v('puNombre').trim() || 'el puesto', monto = puConPago(c) && puPagoSel === 'sin' ? SIN_REMU : porPeriodo ? montoTexto(v('puRemu')) + ' por el total del período' : montoTexto(v('puRemu')) || montoTexto(c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', horario = v('puHorario').trim() || c.horario || '[COMPLETAR HORARIO]';
+  const nombre = v('puNombre').trim() || 'el puesto', monto = puConPago(c) && puPagoSel === 'sin' ? SIN_REMU : porPeriodo ? montoTexto(v('puRemu')) + (esFijoArena(c.area) ? ' mensuales' : ' por el total del período') : montoTexto(v('puRemu')) || montoTexto(c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', horario = v('puHorario').trim() || c.horario || '[COMPLETAR HORARIO]';
   const ext = conPartes(c), dias = ext ? [...puDiasSel].sort() : convFechasArr(c);
   const arena = c.area === 'movistar_arena';
   const fechas = dias.length ? (arena ? dias.map(f => fmtFecha(f)).join(' y ') : fechasTexto(dias) || dias.map(f => fmtFecha(f)).join(' y ')) : '[FECHA]';
@@ -15846,7 +15907,7 @@ function puBoceto() {
   const box = document.getElementById('puBocetoBox'); if (!vp || !box || !box.open) return;
   clearTimeout(puVpT); const n = ++puVpN, cuit = ej ? cuitDePost(ej) : '00000000000';
   puVpT = setTimeout(async () => {
-    const html = renderEmailHtml(texto, FROM_EXTERNOS, 'externos', { cuit, convId: c.id, firma: ej && cuit ? await confFirma(cuit, c.id) : '' });
+    const html = renderEmailHtml(texto, fijoDesde(c), fijoEstilo(c), { cuit, convId: c.id, firma: ej && cuit ? await confFirma(cuit, c.id) : '' });
     if (n === puVpN) vpMarco(vp, html);
   }, 250);
 }
@@ -17041,7 +17102,7 @@ async function bmGuardarPreparados(subject, bodyTpl, que) {
     if (h.size) { toast('No se guardó: ' + (h.size > 1 ? 'faltan ' : 'falta ') + huecosTexto([...h]) + (h.size > 1 ? '. Completalos en el mail o cargalos con Editar.' : '. Completalo en el mail o cargalo con Editar.')); return; }
   }
   if (!confirm('¿Dejar guardado este mail para ' + n + ' back-up' + (n === 1 ? '' : 's') + '?\n\nNo sale ahora: le llega a cada uno en el momento en que le toque subir al cupo.')) return;
-  const from = bmFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
+  const from = bmDesde();
   const btn = document.getElementById('bmSendBtn'), prog = document.getElementById('bmProgress'); btn.disabled = true; prog.style.display = 'block';
   const conv = convs.find(c => c.id === currentConvId), ccBm = ccLista(v('bmCc'), bmFromArea === 'movistar'), imgBm = imgAdjunta('bm'), ahora = new Date().toISOString(), filas = [];
   try {
@@ -17050,7 +17111,7 @@ async function bmGuardarPreparados(subject, bodyTpl, que) {
       if (!r.postulacionId || !r.puestoId) continue;
       const body = bmCuerpoDe(r, bodyTpl, conv);
       filas.push({ postulacion_id: r.postulacionId, conv_id: currentConvId, puesto_id: r.puestoId, email: r.email, de: from, asunto: subject,
-        html: renderEmailHtml(body, from, bmFromArea, { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }) + (preavisoDe(conv) ? '<!--preaviso-->' : '') + bkDiasMarca(conv, r, bodyTpl), texto: body,
+        html: renderEmailHtml(body, from, bmEstilo(), { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }) + (preavisoDe(conv) ? '<!--preaviso-->' : '') + bkDiasMarca(conv, r, bodyTpl), texto: body,
         cc: ccBm.filter(x => x !== String(r.email || '').toLowerCase()), adjuntos: imgBm, preparado_por: currentUserName || null, preparado_at: ahora, enviado_at: null, error: null });
     }
     for (let i = 0; i < filas.length; i += 25) { const r = await sb.from('backups_cola').upsert(filas.slice(i, i + 25)); if (r && r.error) throw r.error; }
@@ -18358,7 +18419,7 @@ async function tgContrato(x, slotId, callado) {
   if (msj) tgErrores[k] = msj; else delete tgErrores[k];
   await tgRefrescarContratos(x.id);
   if (callado) return d;
-  if (d.enviado) toast((d.periodo ? 'Contrato del período (por el total) enviado a ' : 'Contrato de la jornada enviado a ') + quien);
+  if (d.enviado) toast((d.periodo ? (esFijoArena(c.area) ? 'Contrato del mes enviado a ' : 'Contrato del período (por el total) enviado a ') : 'Contrato de la jornada enviado a ') + quien);
   else if (d.porGoogle) toast('Contrato ' + (d.periodo ? 'del período ' : '') + 'de ' + quien + ': sale por Google (Hotmail/Outlook) en unos minutos');
   else if (d.anulados) toast('Se anuló el contrato sin firmar de ' + quien + (d.periodo ? ' (no le queda ningún presente en el período)' : ''));
   else if (msj) toast(quien + ': ' + msj);
@@ -18811,6 +18872,13 @@ async function liqExcel() {
   const archivo = 'liquidacion-' + (c ? limpio(c.nombre || 'evento') : limpio(area) + '-' + liqQ) + '.xlsx';
   await descargarLibro(archivo, [{ nombre: 'Liquidaciones', filas: hoja, sinArriba: true, negritas, formatos: { 6: '"$"#,##0.00', 10: '"$"#,##0.00' }, anchos: [14, 28, 26, 16, 26, 16, 14, 14, 24, 20, 18] }]);
 }
+// 30-dic: el mes de un servicio fijo del Arena (Mesa de Entrada) se liquida por los días trabajados: el mensual por los días con
+// presente de la fila sobre los días de la fila (redondeado al peso). Los demás por el total del período, el total.
+function mesaProrrata(c, x, t, monto) {
+  if (!c || !esFijoArena(c.area) || !t) return monto;
+  const k = tgClave(t), fila = tgTurnos(c).filter(z => tgClave(z) === k), pr = presentesDe(x), con = fila.filter(z => pr[z.id] === 'presente').length;
+  return fila.length ? Math.round(monto * con / fila.length) : monto;
+}
 function tgLiqFilas(c) {
   const ts = tgTurnos(c).slice().sort((a, b) => a.fecha.localeCompare(b.fecha) || tgRango(a) - tgRango(b)), porPersona = new Map();
   posts.filter(x => x.convId === c.id).forEach(x => ts.forEach(t => {
@@ -18823,7 +18891,7 @@ function tgLiqFilas(c) {
     if (pr === 'presente') {
       r.presentes++;
       // Por el total del período (7-dic): el total una sola vez por fila, en su primer presente; los otros días, $0.
-      if (pg.periodo) { const kp = tgClave(t); if (!r.periodos.has(kp)) { r.periodos.add(kp); monto = pg.monto; r.total += monto; } }
+      if (pg.periodo) { const kp = tgClave(t); if (!r.periodos.has(kp)) { r.periodos.add(kp); monto = mesaProrrata(c, x, t, pg.monto); r.total += monto; } }
       else { monto = pg.monto; r.total += monto; if (!monto) r.sinMonto = true; }   // el suyo o, en un servicio fijo, el de 6 u 8 hs. de ese día
     }
     r.detalle.push({ x, t, est, pr, monto, periodo: pg.periodo });
@@ -18857,7 +18925,7 @@ async function tgHojasLiq(c) {
   const resumen = [['cuil', 'apellido y nombre', 'cbu', 'jornadas', 'presentes', 'total']].concat(filas.map(r => [tgCuil(r.cuil), r.apNom, cbuDe(r), r.jornadas, r.presentes, r.total]));
   resumen.push(['', 'Total', '', filas.reduce((s, r) => s + r.jornadas, 0), filas.reduce((s, r) => s + r.presentes, 0), filas.reduce((s, r) => s + r.total, 0)]);
   const detalle = [['cuil', 'apellido y nombre', 'cbu', 'lugar', 'fecha', 'turno', 'horario', 'puesto', 'turno asignado', 'asistencia', 'monto']];
-  filas.forEach(r => r.detalle.forEach(({ x, t, est, pr, monto, periodo }) => detalle.push([tgCuil(r.cuil), r.apNom, cbuDe(r), c.venue || '', t.fecha, (t.nombre || '') + (periodo ? ' (por el total del período)' : ''), t.horario || '',
+  filas.forEach(r => r.detalle.forEach(({ x, t, est, pr, monto, periodo }) => detalle.push([tgCuil(r.cuil), r.apNom, cbuDe(r), c.venue || '', t.fecha, (t.nombre || '') + (periodo ? (esFijoArena(c.area) ? ' (mensual, por los días trabajados)' : ' (por el total del período)') : ''), t.horario || '',
     ((c.puestos || []).find(p => p.id === (t.puestoId || x.puestoId)) || {}).nombre || '', TG_ESTADOS[est] || '—', rotulo[pr] || 'Sin marcar', pr === 'presente' ? (monto || (periodo ? 0 : '')) : ''])));
   return { archivo: 'liquidacion-' + String(c.nombre || 'evento').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.xlsx', hojas: [{ nombre: 'Resumen', filas: resumen }, { nombre: 'Detalle por turno', filas: detalle }], filas };
 }
@@ -19230,7 +19298,7 @@ async function exportPresentes() {
     if (en.m === 'P' && !u.pres[f + '|' + (en.t ? en.t.id : '')]) {
       u.pres[f + '|' + (en.t ? en.t.id : '')] = 1;
       const grillaT = !!(en.t && en.t.nombre), pg = grillaT ? tgPagoDe(c, en.t) : null;
-      if (pg && pg.periodo) { const kp = 't:' + tgClave(en.t); if (!u.periodos.has(kp)) { u.periodos.add(kp); u.liq += pg.monto; } }
+      if (pg && pg.periodo) { const kp = 't:' + tgClave(en.t); if (!u.periodos.has(kp)) { u.periodos.add(kp); u.liq += mesaProrrata(c, x, en.t, pg.monto); } }
       else if (pg && pg.monto) u.liq += pg.monto;
       else {
         const propio = tgMonto(en.t && en.t.monto), mf = tgMonto(montoFijoDe(c, f)), delPuesto = tgMonto(pu.remuneracion);
@@ -21187,6 +21255,7 @@ function preavisoDe(c) { return !!c && normArea(c.area) !== 'movistar_arena' && 
 const diaODias = f => (/,| y | al /.test(String(f || '')) ? 'de los días ' : 'del día ') + f;
 // Cuerpo del mail de Externos, armado desde sus campos editables.
 function externosBodyFromFields(saludo, fecha, horario, venue, monto, sector, whatsapp, extra) {
+  if (extra && extra.mensual === true) return mesaBodyFromFields(saludo, fecha, horario, venue, monto, sector, extra);   // 30-dic: Mesa de Entrada
   const ex = Object.assign({}, MAIL_DEF, Object.fromEntries(Object.entries(extra || {}).filter(([, v]) => typeof v === 'boolean' ? v : String(v || '').trim())));
   const t = k => String(ex[k] || '').trim();
   // 13-dic (PPS): sin remuneración (o con el monto borrado a mano), no va ni la remuneración ni la forma de pago.
@@ -21216,6 +21285,29 @@ function externosBodyFromFields(saludo, fecha, horario, venue, monto, sector, wh
       : 'IMPORTANTE:\nPor favor, esperamos tu confirmación uniéndote al grupo a través del siguiente link y también confirmando por este medio (mail).',
     ex.preaviso === true ? '' : `Link de WhatsApp: ${whatsapp}`,
     t('noPuede') || 'En caso de que no puedas asistir, te pedimos que nos lo informes a la brevedad.',
+    links.join('\n'),
+    'Saludos cordiales,\n' + (String(pie.firma || '').trim() || 'Show Business Solutions')
+  ].filter(Boolean).join('\n\n');
+}
+// 30-dic: el mail de Mesa de Entrada (un servicio fijo del Arena), como la propuesta que mandaba RR. HH. desde la casilla del
+// Arena: la posición, los días, el horario y el lugar, la remuneración mensual y las responsabilidades. Se confirma con los
+// botones del mail; no lleva vianda ni el grupo de WhatsApp, y la vestimenta sólo si la cargaron en la plantilla.
+function mesaBodyFromFields(saludo, fecha, horario, venue, monto, sector, extra) {
+  const ex = extra || {}, t = k => String(ex[k] || '').trim();
+  const pie = pieMail(), links = [pie.perfil && 'Si todavía no lo hiciste, completá tu perfil en ' + pie.perfil, pie.bbva && 'Si no tenés cuenta bancaria, completá el formulario para abrirla en el BBVA: ' + pie.bbva].filter(Boolean);
+  const sinR = !String(monto || '').trim() || esSinRemuTexto(monto), vest = !ex.sinVestimenta && t('vestimenta') && t('vestimenta') !== MAIL_DEF.vestimenta;
+  return [
+    `Hola ${saludo},`,
+    `Te escribimos desde SHOW BUSINESS SOLUTIONS para enviarte la propuesta laboral para la posición de ${sector || '[COMPLETAR PUESTO]'}.`,
+    t('nuevo'),
+    t('desc') && 'Descripción del puesto:\n' + t('desc'),
+    `Días: ${fecha}\nHorario: de lunes a viernes, ${horario}\nLugar: ${venue}`,
+    !sinR && `${remuRotulo(monto)}: ${monto}\nForma de pago: ${t('pago') || PAGO_MENSUAL}`,
+    !sinR && t('aclaraciones') && 'Sobre el pago:\n' + t('aclaraciones'),
+    t('tareas') && 'Responsabilidades del puesto:\n' + t('tareas'),
+    t('capacitacion') && 'Capacitación:\n' + t('capacitacion'),
+    vest ? 'Vestimenta:\n' + vestimentaPuntos(t('vestimenta')) : '',
+    t('noPuede') || 'Si te interesa sumarte al equipo y aceptás esta propuesta, confirmá con el botón de este mail. Si tenés alguna consulta o necesitás más información sobre el rol, respondé este mail.',
     links.join('\n'),
     'Saludos cordiales,\n' + (String(pie.firma || '').trim() || 'Show Business Solutions')
   ].filter(Boolean).join('\n\n');
@@ -21358,7 +21450,7 @@ function prepMailTemplate(area) {
     document.getElementById('mailFMonto').value = (puestoDeMail && montoMailDe(conv, puestoDeMail.id)) || montoMail || '[COMPLETAR REMUNERACIÓN]';
     document.getElementById('mailFVenue').value = conv?.venue || '[COMPLETAR VENUE]';
     document.getElementById('mailFWhatsapp').value = conv?.link_whatsapp || '[COMPLETAR LINK WHATSAPP]';
-    mailExtraCtx = { pago: def.pago, vianda: def.vianda, vestimenta: def.vestimenta, aclaraciones: def.aclaraciones, tareas: def.tareas, capacitacion: def.capacitacion, imagen: !!def.imagen };
+    mailExtraCtx = { pago: def.pago, vianda: def.vianda, vestimenta: def.vestimenta, aclaraciones: def.aclaraciones, tareas: def.tareas, capacitacion: def.capacitacion, imagen: !!def.imagen, mensual: !!def.mensual };
     let cc = def.cc, img = def.imagen;
     if (puestoDeMail && conv) {   // 4-dic: los días y los datos del mail del puesto
       const md = mailDatosPuesto(conv, puestoDeMail.id, String(mailSolId || '').startsWith('__post__') ? posts.find(x => x.id === mailSolId.slice(8)) : null);
@@ -21635,7 +21727,7 @@ async function sendConfirmationMail() {
     if (mailFijoCtx.yaBk && !mailFijoCtx.ya && !mailFijoCtx.yaCal && !confirm('Es back-up y tiene el mail guardado: le llega solo cuando le toque subir.\n\n¿Mandárselo ahora igual?')) return;
   }
 
-  const from = mailFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
+  const from = mailDesde();
   const btn = document.getElementById('btnSendMail');
   btn.disabled = true; btn.textContent = 'Enviando...';
 
@@ -21691,7 +21783,7 @@ async function sendConfirmationMail() {
     const res = await fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-      body: JSON.stringify({ from, to: [to], ...(cc.length ? { cc } : {}), subject, html: renderEmailHtml(body, from, mailFromArea, soloContrato ? null : { cuit: mailConfirmCuit, convId: mailConfirmConv, firma: await confFirma(mailConfirmCuit, mailConfirmConv), soloSi: !!(mailFijoCtx && mailFijoCtx.soloSi) }), text: body, ...(adjuntos.length ? { attachments: adjuntos } : {}) })
+      body: JSON.stringify({ from, to: [to], ...(cc.length ? { cc } : {}), subject, html: renderEmailHtml(body, from, mailEstilo(), soloContrato ? null : { cuit: mailConfirmCuit, convId: mailConfirmConv, firma: await confFirma(mailConfirmCuit, mailConfirmConv), soloSi: !!(mailFijoCtx && mailFijoCtx.soloSi) }), text: body, ...(adjuntos.length ? { attachments: adjuntos } : {}) })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || data.error || 'Error al enviar');
@@ -21767,7 +21859,7 @@ function remuneracionDe(conv, puestoId) {
 // Para el mail de confirmación (7-dic): si el puesto se paga por el total del período, lo dice al lado del monto.
 // El rótulo del monto en los mails (9-dic, Thomas: «que diga Remuneración por jornada, no Remuneración sola, si no
 // confunde»). Si el monto ya dice que es por jornada o por el total del período, queda «Remuneración».
-function remuRotulo(monto) { return /jornada|per[ií]odo/i.test(String(monto || '')) ? 'Remuneración' : 'Remuneración por jornada'; }
+function remuRotulo(monto) { return /jornada|per[ií]odo|mensual/i.test(String(monto || '')) ? 'Remuneración' : 'Remuneración por jornada'; }
 // Después de poner el monto de cada uno en el texto (el {monto} del envío a varios puestos).
 const esSinRemuTexto = m => /^sin remuneraci[oó]n\.?$/i.test(String(m || '').trim());
 function remuArreglar(body) { return String(body || '').replace(/^Remuneración[^\n:]*: *sin remuneraci[oó]n\.?[ \t]*\n(Forma de pago:[^\n]*\n)?\n?/gim, '').replace(/^Remuneración( por jornada)?: (.*)$/gm, (_, __, m) => remuRotulo(m) + ': ' + m); }
@@ -21777,7 +21869,7 @@ function montoMailDe(conv, puestoId) {
   if (p && esSinRemu(p.id)) return SIN_REMU;
   // 30-dic (Thomas: «se cargan los montos mensuales para mandar los mails de confirmación»): en el Arena, sin monto propio, el del tarifario del mes.
   if (!m && p && baseEsArena(conv)) { const tm = pedMonto(conv, p.nombre); if (tm) m = montoTexto(tm.monto); }
-  return m && p && esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? m + ' por el total del período' : m;
+  return m && p && esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? m + (esFijoArena(conv && conv.area) ? ' mensuales' : ' por el total del período') : m;
 }
 // ¿Esta postulación ya tiene contrato en la convocatoria? (uno anulado no cuenta)
 function tieneContrato(post) {
@@ -21948,7 +22040,7 @@ function prepBulkTemplate(area) {
       document.getElementById('bmFFecha').value = uno('fecha'); document.getElementById('bmFVenue').value = uno('venue'); document.getElementById('bmFWhatsapp').value = uno('whatsapp');
       if (bmModoConv) document.getElementById('bmFHorario').value = uno('horario');
       const img = mds.length && new Set(mds.map(m => (m.imagen && m.imagen.url) || '')).size === 1 ? mds[0].imagen : null;
-      bmExtraCtx = { pago: uno('pago'), vianda: uno('vianda'), vestimenta: uno('vestimenta'), desc: igual('desc'), aclaraciones: igual('aclaraciones'), tareas: igual('tareas'), capacitacion: igual('capacitacion'), imagen: !!img };
+      bmExtraCtx = { pago: uno('pago'), vianda: uno('vianda'), vestimenta: uno('vestimenta'), desc: igual('desc'), aclaraciones: igual('aclaraciones'), tareas: igual('tareas'), capacitacion: igual('capacitacion'), imagen: !!img, mensual: !!(conv && esFijoArena(conv.area)) };
       // El asunto y la copia de la plantilla (9-dic).
       if (mds.length === 1) document.getElementById('bmSubject').value = mds[0].asunto;
       document.getElementById('bmCc').value = ccLista([...new Set(mds.map(m => m.cc || ''))].join(',')).join(', ');
@@ -22023,7 +22115,7 @@ async function sendBulkMail() {
       closeM('mBulkMail'); toast('La confirmación de un servicio fijo sale desde esta ventana, con los días de cada uno'); cfEnvioAbrir({ ids, rec: bmRecordatorio, otro: true }); return;
     } }
   if (!confirm(`¿Enviar ${queTxt} a ${bulkMailRecipients.length} persona(s)?`)) return;
-  const from = bmFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
+  const from = bmDesde();
   const btn = document.getElementById('bmSendBtn'); btn.disabled = true;
   const prog = document.getElementById('bmProgress'); prog.style.display = 'block';
   const adjContrato = document.getElementById('bmAdjContrato')?.checked;
@@ -22087,7 +22179,7 @@ async function sendBulkMail() {
       const ccR = ccBm.filter(x => x !== String(r.email || '').toLowerCase()), adjR = (attachments || []).concat(que === 'conf' ? imgBm : []);
       const res = await fetch('/api/send-email', {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-        body: JSON.stringify({ from, to: [r.email], ...(ccR.length ? { cc: ccR } : {}), subject, html: renderEmailHtml(body, from, bmFromArea, (que === 'contrato' || soloDoc) ? null : { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }), text: body, ...(adjR.length ? { attachments: adjR } : {}) })
+        body: JSON.stringify({ from, to: [r.email], ...(ccR.length ? { cc: ccR } : {}), subject, html: renderEmailHtml(body, from, bmEstilo(), (que === 'contrato' || soloDoc) ? null : { cuit: r.cuit, convId: currentConvId, firma: await confFirma(r.cuit, currentConvId) }), text: body, ...(adjR.length ? { attachments: adjR } : {}) })
       });
       if (res.ok) { ok++; if (contratoRow && !diferido) await marcarContratoEnviado(contratoRow.id); if (que === 'conf' || que === 'ambos') await gmRegistrar(r, currentConvId, bmRecordatorio ? 'recordatorio' : 'confirmacion', await res.json().catch(() => null)); }
       else {
@@ -22122,7 +22214,7 @@ async function sendBulkMailCco(subject, bodyTpl) {
     if (cF && esFijo(cF.area) && bodyTpl.includes('{monto}') && new Set(bulkMailRecipients.map(r => bmMontoDe(cF, r))).size > 1) { toast('No se envió: no todos tienen la misma remuneración. Mandalo de a uno'); return; } }
   const n = bulkMailRecipients.length, tandas = Math.ceil(n / BM_CCO_TANDA);
   if (!confirm(`¿Enviar ${tandas > 1 ? tandas + ' mails (de a ' + BM_CCO_TANDA + ')' : 'un solo mail'} con ${n} persona(s) en copia oculta?\n\nVa sin los botones: confirman respondiendo el mail.`)) return;
-  const from = bmFromArea === 'movistar' ? 'convocatorias.arena@show-bs.com' : 'convocatorias.externos@show-bs.com';
+  const from = bmDesde();
   const conv = convs.find(c => c.id === currentConvId), r0 = bulkMailRecipients[0] || {};
   const puestoR = (conv?.puestos || []).find(x => x.id === r0.puestoId);
   // Los datos de su puesto, como en el de a uno (son todos del mismo puesto); sin el nombre de nadie.
@@ -22133,7 +22225,7 @@ async function sendBulkMailCco(subject, bodyTpl) {
     body = body.replace(/del día \{fecha\}/g, () => diaODias(md.fecha)).replace(/\{fecha\}/g, md.fecha).replace(/\{horario\}/g, md.horario).replace(/\{venue\}/g, md.venue).replace(/\{whatsapp\}/g, md.whatsapp)
       .replace(/\{pago\}/g, md.pago).replace(/\{vianda\}/g, md.vianda).replace(/• \{vestimenta\}/g, vestimentaPuntos(md.vestimenta)).replace(/\{vestimenta\}/g, md.vestimenta);
   }
-  const cc = ccLista(v('bmCc'), bmFromArea === 'movistar'), adj = imgAdjunta('bm'), html = renderEmailHtml(body, from, bmFromArea, null);
+  const cc = ccLista(v('bmCc'), bmFromArea === 'movistar'), adj = imgAdjunta('bm'), html = renderEmailHtml(body, from, bmEstilo(), null);
   const btn = document.getElementById('bmSendBtn'); btn.disabled = true;
   const prog = document.getElementById('bmProgress'); prog.style.display = 'block';
   let ok = 0, fail = 0, tope = null, cortadoEn = -1;
@@ -22392,7 +22484,7 @@ const pagoModoDe = pid => esSinRemu(pid) ? 'sin' : esPagoPeriodo(pid) ? 'periodo
 // viernes corresponden 6 hs., los domingos 8 hs.»): config.montos_fijo { área: { h6, h8 } }, para todos los meses del
 // servicio. El domingo vale el de 8 hs.; los demás días, el de 6 hs. Lo aplica api/contrato-al-confirmar.js (montoFijoDe).
 let montosFijo = {};
-const montosFijoDeArea = c => (c && esFijo(c.area) && montosFijo[normArea(c.area)]) || null;
+const montosFijoDeArea = c => (c && esFijo(c.area) && !esFijoArena(c.area) && montosFijo[normArea(c.area)]) || null;
 function montoFijoDe(c, fecha) {
   const m = montosFijoDeArea(c); if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || ''))) return '';
   const v = new Date(fecha + 'T12:00:00Z').getUTCDay() === 0 ? m.h8 : m.h6;
@@ -22409,6 +22501,15 @@ async function guardarPagoPeriodo(pid, modo) {
   if (modo === 'sin') sin[pid] = true; else delete sin[pid];
   const r = await sb.from('config').upsert({ key: 'pago_periodo', value: Object.assign(v, { puestos, sin }), updated_at: new Date().toISOString() });
   if (r.error) throw r.error;
+  pagoPeriodo = { puestos, sin };
+}
+// 30-dic: varios puestos por el total del período de una vez (los meses de Mesa de Entrada).
+async function guardarPagoPeriodoVarios(pids) {
+  const { data, error } = await sb.from('config').select('value').eq('key', 'pago_periodo').maybeSingle(); if (error) throw error;
+  const v = (data && data.value && typeof data.value === 'object') ? Object.assign({}, data.value) : {};
+  const puestos = Object.assign({}, (v.puestos && typeof v.puestos === 'object') ? v.puestos : {}), sin = Object.assign({}, (v.sin && typeof v.sin === 'object') ? v.sin : {});
+  pids.forEach(pid => { puestos[pid] = true; delete sin[pid]; });
+  const r = await sb.from('config').upsert({ key: 'pago_periodo', value: Object.assign(v, { puestos, sin }), updated_at: new Date().toISOString() }); if (r.error) throw r.error;
   pagoPeriodo = { puestos, sin };
 }
 // El monto de un turno de la grilla y si es por el total del período: el suyo (con su selector) o, sin monto propio, el
@@ -25638,12 +25739,12 @@ function asuntoDe(tpl, c, puesto, dias) {
     .replace(/(\s*[·|-]\s*){2,}/g, m => m.trim().charAt(0) === '|' ? ' | ' : ' · ').replace(/^\s*[·-]\s*|\s*[·-]\s*$/g, '').trim();
 }
 function mailDefEvento(c) {
-  const pl = plantillaDe(c), t = k => String(pl[k] || '').trim(), fijo = !!c && esFijo(c.area);
+  const pl = plantillaDe(c), t = k => String(pl[k] || '').trim(), fijo = !!c && esFijo(c.area), mesa = fijo && esFijoArena(c.area);
   // 27-dic (Mercedes): en un servicio fijo la forma de pago de siempre es la de fin de mes y la vestimenta puede no ir
   // (la plantilla del servicio la guarda vacía: sin_vestimenta).
-  const sinVest = fijo && pl.sin_vestimenta === true && !t('vestimenta');
-  return { venue: (c && c.venue) || '', whatsapp: (c && c.link_whatsapp) || '', pago: t('pago') || (fijo ? PAGO_FIJO : MAIL_DEF.pago), vianda: t('vianda') || MAIL_DEF.vianda, vestimenta: sinVest ? '' : t('vestimenta') || MAIL_DEF.vestimenta, sinVestimenta: sinVest,
-    encuentro: t('encuentro'), asunto: t('asunto') || ASUNTO_DEF, cc: t('cc'), aclaraciones: t('aclaraciones'), tareas: t('tareas'), capacitacion: t('capacitacion'), imagen: pl.imagen && pl.imagen.url ? pl.imagen : null };
+  const sinVest = fijo && (pl.sin_vestimenta === true || mesa) && !t('vestimenta');
+  return { venue: (c && c.venue) || '', whatsapp: (c && c.link_whatsapp) || '', pago: t('pago') || (fijo ? (mesa ? PAGO_MENSUAL : PAGO_FIJO) : MAIL_DEF.pago), vianda: t('vianda') || MAIL_DEF.vianda, vestimenta: sinVest ? '' : t('vestimenta') || MAIL_DEF.vestimenta, sinVestimenta: sinVest,
+    encuentro: t('encuentro'), asunto: t('asunto') || (mesa ? ASUNTO_MESA : ASUNTO_DEF), cc: t('cc'), aclaraciones: t('aclaraciones'), tareas: t('tareas') || (mesa ? MESA_ENTRADA.tareas : ''), capacitacion: t('capacitacion'), imagen: pl.imagen && pl.imagen.url ? pl.imagen : null, mensual: mesa };
 }
 // La imagen de un puesto: la suya, «ninguna» (la sacó aunque el evento tenga) o la del evento.
 function imagenDe(dm, def) { return dm.imagen === 'ninguna' ? null : dm.imagen && dm.imagen.url ? dm.imagen : def.imagen; }
@@ -25661,12 +25762,12 @@ function mailDatosPuesto(c, pid, post, nv) {
     venue: dm.venue || def.venue || '[COMPLETAR VENUE]', monto: (fijo ? montoMailFijo(c, pid, fs, post ? fijoTurnosDe(c, post, nv) : null) : montoMailDe(c, pid)) || montoTexto(c && c.remuneracion) || '[COMPLETAR REMUNERACIÓN]', whatsapp: dm.whatsapp || def.whatsapp || '[COMPLETAR LINK WHATSAPP]',
     pago: dm.pago || def.pago, vianda: dm.vianda || def.vianda, vestimenta: sinVest ? '' : dm.vestimenta || def.vestimenta, sinVestimenta: sinVest, encuentro: String(dm.encuentro || '').trim() || def.encuentro || '', puesto: p ? p.nombre : '',
     // 9-dic: la descripción del puesto, el asunto, la copia, las aclaraciones del pago, las tareas, la capacitación y la imagen.
-    desc: String((p && p.desc) || '').trim(), asunto: asuntoDe(k('asunto'), c, p ? p.nombre : '', fs), cc: k('cc'), aclaraciones: k('aclaraciones'), tareas: k('tareas'), capacitacion: k('capacitacion'), imagen: imagenDe(dm, def) };
+    desc: String((p && p.desc) || '').trim(), asunto: asuntoDe(k('asunto'), c, p ? p.nombre : '', fs), cc: k('cc'), aclaraciones: k('aclaraciones'), tareas: k('tareas'), capacitacion: k('capacitacion'), imagen: imagenDe(dm, def), mensual: !!def.mensual };
 }
 // La ventana de la plantilla: lo del evento (o lo de siempre) y el pie.
 // 27-dic: lo de siempre depende del evento (en un servicio fijo, la forma de pago de fin de mes).
-const PL_CAMPOS = [['plAsunto', 'asunto', () => ASUNTO_DEF], ['plCc', 'cc', () => ''], ['plPago', 'pago', c => c && esFijo(c.area) ? PAGO_FIJO : MAIL_DEF.pago], ['plAclaraciones', 'aclaraciones', () => ''],
-  ['plTareas', 'tareas', () => ''], ['plCapacitacion', 'capacitacion', () => ''], ['plVianda', 'vianda', () => MAIL_DEF.vianda], ['plVestimenta', 'vestimenta', () => MAIL_DEF.vestimenta], ['plEncuentro', 'encuentro', () => '']];
+const PL_CAMPOS = [['plAsunto', 'asunto', c => c && esFijoArena(c.area) ? ASUNTO_MESA : ASUNTO_DEF], ['plCc', 'cc', () => ''], ['plPago', 'pago', c => c && esFijoArena(c.area) ? PAGO_MENSUAL : c && esFijo(c.area) ? PAGO_FIJO : MAIL_DEF.pago], ['plAclaraciones', 'aclaraciones', () => ''],
+  ['plTareas', 'tareas', c => c && esFijoArena(c.area) ? MESA_ENTRADA.tareas : ''], ['plCapacitacion', 'capacitacion', () => ''], ['plVianda', 'vianda', () => MAIL_DEF.vianda], ['plVestimenta', 'vestimenta', () => MAIL_DEF.vestimenta], ['plEncuentro', 'encuentro', () => '']];
 function openPlantillaMail() {
   const c = convs.find(x => x.id === currentConvId); if (!c) return;
   const pl = plantillaDe(c), pie = pieMail(), fijo = esFijo(c.area);
@@ -25675,7 +25776,7 @@ function openPlantillaMail() {
   document.getElementById('plBajada').textContent = fijo ? 'Es la del servicio: se carga una vez y vale para todos los meses de ' + areaLargo(c.area) + '.'
     : 'Se carga una vez y cada puesto del evento la toma para su mail de confirmación. En el lápiz de cada puesto se cambia sólo lo que es distinto.';
   PL_CAMPOS.forEach(([id, k, def]) => { document.getElementById(id).value = String(pl[k] || '').trim() || def(c); });
-  if (fijo && pl.sin_vestimenta === true && !String(pl.vestimenta || '').trim()) document.getElementById('plVestimenta').value = '';
+  if (fijo && (pl.sin_vestimenta === true || esFijoArena(c.area)) && !String(pl.vestimenta || '').trim()) document.getElementById('plVestimenta').value = '';
   document.getElementById('plVestAyuda').style.display = fijo ? '' : 'none';
   document.getElementById('plPerfil').value = pie.perfil || ''; document.getElementById('plBbva').value = pie.bbva || ''; document.getElementById('plFirma').value = pie.firma || '';
   imgHeredada.pl = null; imgSel.pl = pl.imagen && pl.imagen.url ? pl.imagen : null; pintarImgSel('pl');
@@ -25722,7 +25823,7 @@ async function guardarPlantillaMail() {
   finally { btn.disabled = false; }
 }
 // Lo que va en el cuerpo además de los datos de siempre (externosBodyFromFields).
-function extraDe(md) { return { pago: md.pago, vianda: md.vianda, vestimenta: md.vestimenta, desc: md.desc, aclaraciones: md.aclaraciones, tareas: md.tareas, capacitacion: md.capacitacion, imagen: !!md.imagen, sinVestimenta: !!md.sinVestimenta }; }
+function extraDe(md) { return { pago: md.pago, vianda: md.vianda, vestimenta: md.vestimenta, desc: md.desc, aclaraciones: md.aclaraciones, tareas: md.tareas, capacitacion: md.capacitacion, imagen: !!md.imagen, sinVestimenta: !!md.sinVestimenta, mensual: !!md.mensual }; }
 
 // ── SERVICIOS FIJOS: EL MAIL DE CONFIRMACIÓN (27-dic, Mercedes, al mandar la de «Colón Fábrica · Enero 2027») ──
 // Un solo mail para confirmar: el del puesto, con los botones Confirmo / No confirmo, salga de donde salga (el sobre de la
@@ -25732,6 +25833,15 @@ function extraDe(md) { return { pago: md.pago, vianda: md.vianda, vestimenta: md
 // calendario y queda en la columna Mail del puesto: los dos ven lo mismo y no se manda dos veces sin saberlo.
 const PAGO_FIJO = 'La liquidación se realiza a fin de mes.';
 const FROM_EXTERNOS = 'convocatorias.externos@show-bs.com';
+// 30-dic: de qué casilla sale el mail de un servicio fijo y con qué marco: Mesa de Entrada (un fijo del Arena), de la del Arena.
+const fijoDesde = c => c && esFijoArena(c.area) ? FROM_ARENA : FROM_EXTERNOS;
+const fijoEstilo = c => c && esFijoArena(c.area) ? 'movistar' : 'externos';
+// Lo mismo en el sobre (un mail) y en el envío a varios: la casilla elegida o, en un fijo del Arena, la del Arena.
+function mailConvDe() { return convs.find(z => z.id === (mailConfirmConv || currentConvId)) || null; }
+const mailDesde = () => mailFromArea === 'movistar' || esFijoArena((mailConvDe() || {}).area) ? FROM_ARENA : FROM_EXTERNOS;
+const mailEstilo = () => esFijoArena((mailConvDe() || {}).area) ? 'movistar' : mailFromArea;
+const bmDesde = () => bmFromArea === 'movistar' || esFijoArena((convs.find(z => z.id === currentConvId) || {}).area) ? FROM_ARENA : FROM_EXTERNOS;
+const bmEstilo = () => esFijoArena((convs.find(z => z.id === currentConvId) || {}).area) ? 'movistar' : bmFromArea;
 const RECORDATORIO_TXT = 'RECORDATORIO: todavía no recibimos tu respuesta. Por favor, confirmá o avisanos si no podés con los botones de este mail.\n\n';
 // Los días en texto: «2, 4 al 7, 9 al 14 y 30 de enero de 2027»; de dos meses, «28 al 31 de enero y 1 al 3 de febrero de
 // 2027». Tres días seguidos o más van «… al …»; uno o dos, sueltos. El año, al final (o al final de cada año).
@@ -25834,7 +25944,7 @@ function fijoMailDe(c, x, rec) {
   return { f, soloSi: !!f.nv, ids: f.nv ? f.nv.ids : null, asunto: (rec ? 'Recordatorio · ' : fijoAsuntoPre(f.nv)) + md.asunto, texto: (rec ? RECORDATORIO_TXT : '') + externosBodyFromFields(f.saludo, md.fecha, md.horario, md.venue, md.monto, f.sector, md.whatsapp, f.extra) };
 }
 async function fijoHtmlDe(c, texto, cuit, soloSi) {
-  return renderEmailHtml(texto, FROM_EXTERNOS, 'externos', cuit ? { cuit, convId: c.id, firma: await confFirma(cuit, c.id), soloSi: !!soloSi } : null);
+  return renderEmailHtml(texto, fijoDesde(c), fijoEstilo(c), cuit ? { cuit, convId: c.id, firma: await confFirma(cuit, c.id), soloSi: !!soloSi } : null);
 }
 // Sus días sin mail pasan a «Mail enviado» (los que ya confirmó o dijo que no puede quedan como están). 27-dic (revisión): con
 // «Marcar como confirmado» (ya respondió Confirmo a ese mail), a «Confirmó».
@@ -25901,7 +26011,7 @@ async function mailVpPintar() {
   box.style.display = ver ? '' : 'none'; if (!ver || !box.open) return;
   const n = ++mailVpN, to = v('mailTo').trim(), body = document.getElementById('mailBody').value.trim(), cc = ccLista(v('mailCc')).filter(x => x !== to.toLowerCase());
   document.getElementById('mailVpMeta').innerHTML = 'Para: ' + e(to) + (cc.length ? '<br>Copia: ' + e(cc.join(', ')) : '') + '<br>Asunto: ' + e(v('mailSubject').trim());
-  const html = renderEmailHtml(body, FROM_EXTERNOS, mailFromArea, { cuit: mailConfirmCuit, convId: mailConfirmConv, firma: await confFirma(mailConfirmCuit, mailConfirmConv), soloSi: !!(mailFijoCtx && mailFijoCtx.soloSi) });
+  const html = renderEmailHtml(body, mailDesde(), mailEstilo(), { cuit: mailConfirmCuit, convId: mailConfirmConv, firma: await confFirma(mailConfirmCuit, mailConfirmConv), soloSi: !!(mailFijoCtx && mailFijoCtx.soloSi) });
   if (n === mailVpN) vpMarco(document.getElementById('mailVp'), html);
 }
 document.addEventListener('input', ev => {
@@ -32063,7 +32173,7 @@ async function cfeMandar(retomar) {
       try {
         const html = await fijoHtmlDe(c, m.texto, m.f.cuit, m.soloSi);
         const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-          body: JSON.stringify({ from: FROM_EXTERNOS, to: [to], ...(ccR.length ? { cc: ccR } : {}), subject: m.asunto, html, text: m.texto, ...(adj.length ? { attachments: adj } : {}) }), ...(ctl ? { signal: ctl.signal } : {}) });
+          body: JSON.stringify({ from: fijoDesde(c), to: [to], ...(ccR.length ? { cc: ccR } : {}), subject: m.asunto, html, text: m.texto, ...(adj.length ? { attachments: adj } : {}) }), ...(ctl ? { signal: ctl.signal } : {}) });
         const data = await res.json().catch(() => null);
         clearTimeout(reloj);
         if (res.ok) { ok++; ses.sel.delete(f.x.id); await gmRegistrar(r, c.id, tipo, data, null, false, dias); await fijoMarcarAvisado(f.x); }
@@ -32978,7 +33088,7 @@ const extDesde = () => isoDe(new Date(Date.now() - 30 * 864e5));
 // Los eventos de Externos que tocan: de los últimos 30 días en adelante (los más viejos quedan como estaban).
 // Con los servicios fijos (11-dic, Thomas, por los Abonos del Colón: «sumemos en Externos, así pueden pasar el presente,
 // estado de contratos, etc., como los demás»): en la app se ve el mes que tiene gente.
-function extEventos() { const desde = extDesde(); return convs.filter(c => ((esEventoExt(c) && normArea(c.area) === 'externos') || (esFijo(c.area) && !esGeneral(c))) && !c.archivada && convFechasArr(c).some(f => f >= desde)).sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '')); }
+function extEventos() { const desde = extDesde(); return convs.filter(c => ((esEventoExt(c) && normArea(c.area) === 'externos') || (esFijo(c.area) && !esFijoArena(c.area) && !esGeneral(c))) && !c.archivada && convFechasArr(c).some(f => f >= desde)).sort((a, b) => ((slotsDe(a)[0] || {}).fecha || '').localeCompare((slotsDe(b)[0] || {}).fecha || '')); }
 // Todas las cuentas de Externos: todos los eventos de Externos.
 function extEventosDe() { return extEventos(); }
 const EXT_CON_CORPORATIVO = () => SUP_EXT;

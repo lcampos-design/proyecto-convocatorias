@@ -29,7 +29,7 @@
 // Variables de entorno en Vercel: SUPABASE_SERVICE_ROLE_KEY y RESEND_API_KEY (las de siempre); CRON_SECRET si está.
 
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
-import { FIJOS, esExterno, esFijo, esPuestoFijo } from './_lib/areas.js';
+import { FIJOS, esExterno, esFijo, esFijoArena, esPuestoFijo } from './_lib/areas.js';
 import { pasadaDatos } from './_lib/datos-al-confirmar.js';
 import { armarMail, armarMailPeriodo, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
 
@@ -186,6 +186,9 @@ async function mailDeInscripcion(servicio, cuil) {
 // Va en contratos como los de turno (origen 'turno') con turno_id 'periodo:<fila o puesto>': uno por persona y período
 // (el índice contratos_turno_unico). Si le sacan todas las P del período, el que no firmó se anula.
 export const TERCERA_PERIODO = 'Tercera: El trabajador percibirá por la totalidad de dicho período una remuneración neta TOTAL de {{monto_letras}} (${{monto_numero}}) por todo concepto.';
+// 30-dic: la del mes de un servicio fijo del Arena (Mesa de Entrada): el monto es mensual y se liquida por los días trabajados.
+// Se cambia en contrato_plantilla.tercera_mensual (si la cargan); si no, ésta. La tienen que revisar Mercedes o el abogado.
+export const TERCERA_MENSUAL = 'Tercera: El trabajador percibirá una remuneración mensual neta de {{monto_letras}} (${{monto_numero}}) por todo concepto, que se liquidará en proporción a los días efectivamente trabajados en el período.';
 // La plantilla con la Tercera del período en lugar de la de la jornada. null si la plantilla no tiene "Tercera:".
 export function conTerceraPeriodo(plantilla, propia) {
   const re = /^[ \t]*tercera\s*:.*$/im, p = String(plantilla || '');
@@ -239,7 +242,7 @@ export function periodoDe(conv, post, turno, puesto, pagoPuestos) {
 // Montos (config.montos_fijo { área: { h6, h8 } }) y valen para todos los meses del servicio: el domingo, el de 8 hs.; los
 // demás días, el de 6 hs. Un turno con su monto propio lo conserva. Sin efectos: '' si no es un fijo o no está cargado.
 export function montoFijoDe(cfg, conv, fecha) {
-  if (!conv || !esFijo(conv.area) || !FECHA.test(String(fecha || ''))) return '';
+  if (!conv || !esFijo(conv.area) || esFijoArena(conv.area) || !FECHA.test(String(fecha || ''))) return '';   // 30-dic: Mesa de Entrada es mensual
   const m = (cfg && typeof cfg === 'object' && cfg[String(conv.area || '').trim().toLowerCase()]) || null;
   if (!m) return '';
   const v = new Date(fecha + 'T12:00:00Z').getUTCDay() === 0 ? m.h8 : m.h6;
@@ -392,7 +395,10 @@ async function armarYMandar(servicio, resend, { post, conv, turno, turnoId, c, d
     let plantilla = String(((cfgs.contrato_plantilla || {})[leg ? 'leg' : 'ar']) || '').trim();
     if (!plantilla) return R({ ok: false, error: leg ? 'sin_plantilla_leg' : 'sin_plantilla' });
     // Por el total del período: la Tercera dice el total (la de "Modelo de contrato › Pago por período" o la de siempre).
-    if (periodo) { plantilla = conTerceraPeriodo(plantilla, (cfgs.contrato_plantilla || {}).tercera_periodo); if (!plantilla) return R({ ok: false, error: 'sin_tercera' }); }
+    if (periodo) {
+      const cp = cfgs.contrato_plantilla || {}, mensual = esFijoArena(conv.area);
+      plantilla = conTerceraPeriodo(plantilla, mensual ? (String(cp.tercera_mensual || '').trim() || TERCERA_MENSUAL) : cp.tercera_periodo); if (!plantilla) return R({ ok: false, error: 'sin_tercera' });
+    }
     let email = String(persona.email || '').trim();
     if (!email.includes('@')) email = await mailDeInscripcion(servicio, persona.cuit || post.cuit);
     if (!email.includes('@')) return R({ ok: false, error: 'sin_mail' });
@@ -475,7 +481,7 @@ async function revisar(servicio, resend, convId, marco) {
   const filtro = convId ? `id=eq.${convId}` : `or=(area.ilike.ext*,area.ilike.fijo_*,area.in.(${FIJOS.join(',')}))`;
   const rc = await sbJson(servicio, `convocatorias?select=id,nombre,area,venue,turnos,fecha,remuneracion&${filtro}&limit=3000`);
   if (!rc.ok) return R500('No se pudieron leer los eventos');
-  const convs = (rc.data || []).filter(c => areaDe(c) === 'externos' && fechasDeConv(c).some(f => f >= desde && f <= hasta));
+  const convs = (rc.data || []).filter(c => (areaDe(c) === 'externos' || esFijoArena(c.area)) && fechasDeConv(c).some(f => f >= desde && f <= hasta));
   const salida = { ok: true, at: new Date().toISOString(), desde, hasta, eventos: convs.length, revisados: 0, enviados: 0, porGoogle: 0, ya: 0, quedan: 0, problemas: [] };
   if (!convs.length) return { status: 200, body: salida };
   const posts = [], cts = [];
