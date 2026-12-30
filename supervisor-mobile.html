@@ -2586,6 +2586,7 @@ function svDiasHasta(desde, hasta) {
   return out;
 }
 function svCtDeFila(x, sl) {
+  if (svPuestoFijo(convs.find(z => z.id === currentConvId), x)) return '';   // 30-dic: el personal fijo no lleva contrato
   const err = svListaCtErr[listaSlotId + '|' + x.post_id];
   if (err) return '<div class="pl-ct mal">Contrato: ' + esc(err) + '</div>';
   const p = sl && svListaCt[(sl.fecha || '') + '|' + svCtClave(x.nombre)];
@@ -2724,6 +2725,10 @@ function svSecPintarSinCerrar() { const p = document.getElementById('listaSector
 document.addEventListener('click', ev => { const p = document.getElementById('listaSectorP'); if (p && !p.hidden && !(ev.target && ev.target.closest && ev.target.closest('#listaSectorM'))) { svSecMostrar(false); ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
 // Los servicios fijos (Teatro Colón y los demás): su área empieza con «fijo_» (o es una de las tres primeras).
 function svEsFijo(c) { const a = String((c && c.area) || '').trim().toLowerCase(); return /^fijo_/.test(a) || /^(campo_polo|colon_fabrica|mafalda_inmersivo)$/.test(a); }
+// 30-dic (Thomas: «los fijos en Fábrica, separados de los eventuales; que no aparezca lo de mail, sin mail, etc.: sólo es
+// saber qué días van y para dar el presentismo»): en un servicio fijo, el puesto que dice «fijo» o «fija» es personal
+// fijo, con sueldo. Con el día asignado está en la lista (no hace falta que confirme) y con la P no sale contrato.
+function svPuestoFijo(c, x) { return svEsFijo(c) && /(^|[^a-z])fij[oa]s?([^a-z]|$)/.test(String((x && x.puesto) || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')); }
 function elegirParte(k) {
   const c = convs.find(x => x.id === currentConvId); if (!c || !SV_PARTES[k]) return;
   svParte = k; listaSlotId = null; listaTodos = true; svFijarDia(c); svLlenarSectores(c); renderLista();
@@ -2785,7 +2790,7 @@ function svEnLista(c, deSlot) {
   // Servicios: cada uno en los días de su puesto.
   if (svParte === 'servicios') return deP.filter(x => svFechasDePost(c, x).includes(sl ? sl.fecha : listaDia) && (!SV_APP_EXT || svConfirmado(x) || marcado(x)));
   if (!sl || !sl.nombre) return SV_APP_EXT ? deP.filter(x => svConfirmado(x) || marcado(x)) : deP;
-  return deP.filter(x => { const a = (x.asignaciones || {})[sl.id]; return SV_APP_EXT ? (a === 'confirmado' || (a && a !== 'rechazado' && marcado(x))) : (a && a !== 'rechazado'); });
+  return deP.filter(x => { const a = (x.asignaciones || {})[sl.id]; return SV_APP_EXT ? (a === 'confirmado' || (a && a !== 'rechazado' && (marcado(x) || svPuestoFijo(c, x)))) : (a && a !== 'rechazado'); });
 }
 const svDiaCorto = f => { const d = new Date(f + 'T12:00:00'); if (isNaN(d)) return f; const s = d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
 // ── 6-dic, pedidos de Mercedes para la app de Externos ──
@@ -3471,7 +3476,7 @@ function renderLista() {
   // todavía no confirmaron, con el color del panel: «Sin mail» (todavía no se les mandó) o «Falta confirmar» (el mail ya
   // salió). No cuentan en los totales; si se les marca el presente o el ausente, pasan arriba como siempre.
   const pendL = SV_APP_EXT && svEsFijo(c) && !svMarcaFiltro && !svSoloTarde
-    ? (todos ? turnosDia : sl && sl.nombre && !sl.sinTurno ? [sl] : []).flatMap(s => svDeParte(c).filter(x => { const a = (x.asignaciones || {})[s.id]; return (a === 'propuesto' || a === 'avisado') && !(x.presentes || {})[s.id]; })
+    ? (todos ? turnosDia : sl && sl.nombre && !sl.sinTurno ? [sl] : []).flatMap(s => svDeParte(c).filter(x => { const a = (x.asignaciones || {})[s.id]; return (a === 'propuesto' || a === 'avisado') && !(x.presentes || {})[s.id] && !svPuestoFijo(c, x); })
         .map(x => Object.assign(Object.create(x), todos ? { _sl: s } : {}, { _pend: (x.asignaciones || {})[s.id] })))
       .filter(x => svSecPasa(x) && (!q.length || q.every(w => incSinTildes(x.nombre).includes(w))))
       .sort((a, b) => (a._pend === b._pend ? 0 : a._pend === 'avisado' ? -1 : 1) || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'))

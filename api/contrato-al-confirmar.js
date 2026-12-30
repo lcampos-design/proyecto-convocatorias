@@ -29,7 +29,7 @@
 // Variables de entorno en Vercel: SUPABASE_SERVICE_ROLE_KEY y RESEND_API_KEY (las de siempre); CRON_SECRET si está.
 
 import { TIPO_GOOGLE, esMicrosoft } from './_lib/correo-google.js';
-import { FIJOS, esExterno, esFijo } from './_lib/areas.js';
+import { FIJOS, esExterno, esFijo, esPuestoFijo } from './_lib/areas.js';
 import { pasadaDatos } from './_lib/datos-al-confirmar.js';
 import { armarMail, armarMailPeriodo, armarTexto, numeroALetras, montoFormateado, montoANumero, fechaLarga } from './presentes-planilla.js';
 
@@ -261,6 +261,12 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
   const pagoPuestos = cfgDe('pago_periodo').puestos || {}, cfgFijo = cfgDe('montos_fijo');
   let turno = conv && (Array.isArray(conv.turnos) ? conv.turnos : []).find(t => t && String(t.id) === turnoId);
   let periodo = null;
+  // 30-dic: el personal fijo de un servicio fijo (su puesto dice «fijo» o «fija») va con sueldo: con la P no sale contrato.
+  if (conv && esFijo(conv.area)) {
+    const pid = UUID.test(String(post.puesto_id || '')) ? post.puesto_id : (turno && UUID.test(String(turno.puestoId || '')) ? turno.puestoId : '');
+    const rpf = pid ? await sbJson(servicio, `puestos?select=nombre&id=eq.${pid}`) : null;
+    if (rpf && rpf.ok && Array.isArray(rpf.data) && rpf.data[0] && esPuestoFijo(rpf.data[0].nombre)) return R({ ok: true, personal_fijo: true });
+  }
   // Sin remuneración (13-dic, las PPS): config.pago_periodo.sin { id del puesto: true }. Con la P no sale contrato,
   // salvo que el turno de la grilla tenga su monto propio.
   const sinRemu = cfgDe('pago_periodo').sin || {};
@@ -492,6 +498,7 @@ async function revisar(servicio, resend, convId, marco) {
     if (b.enviado) { salida.enviados++; await new Promise(z => setTimeout(z, 600)); }
     else if (b.porGoogle) salida.porGoogle++;
     else if (b.ok && b.ya) salida.ya++;
+    else if (b.ok && b.personal_fijo) salida.fijos = (salida.fijos || 0) + 1;   // 30-dic: no lleva contrato
     else salida.problemas.push({ conv: x.conv.id, evento: String(x.conv.nombre || '').split(' — ')[0], post: x.post.id, nombre: x.post.nombre || '', fecha: x.fecha, turno: x.turnoId, error: b.error || 'error', detalle: b.detalle || '' });
   }
   return { status: 200, body: salida };

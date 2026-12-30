@@ -1000,6 +1000,13 @@ tbody .cf-per{padding-right:34px!important}
 .cf-c.falta{background:var(--cf-durazno);color:var(--cf-durazno-t)}
 .cf-c.conf{background:var(--cf-azul);color:#fff}
 .cf-c.no{background:#FEE2E2;color:#991B1B}
+.cf-c.fj{background:#52525B;color:#fff}.cf-ley i.fj{background:#52525B}
+.cf-grupo td{background:#F4F4F5;height:auto;cursor:default}
+.cf-grupo td.cf-per{background:#F4F4F5;padding:8px 12px!important;font-size:12px;font-weight:600;color:var(--r-ink)}
+.cf-grupo-n{font-weight:500;color:var(--r-muted);margin-left:2px}
+.cf-grupo td.cf-per small{font-weight:400;color:var(--r-muted)}
+.cf-m-d.fj,.cf-m-d.fj.fin{background:#52525B;border-color:#52525B;color:#fff}.cf-m-d.fj span,.cf-m-d.fj.fin span{color:#fff}
+#mGestionar table.sin-mail th:nth-child(4),#mGestionar table.sin-mail tr:not(.g-bk-sep)>td:nth-child(4){display:none}
 .cf-c.ini.prop{box-shadow:inset 1px 0 0 #E5E7EB,inset 0 0 0 2px #fff,inset 0 0 0 3.5px #9CA3AF}
 .cf-tot{min-width:52px;font-size:13px!important;color:var(--r-ink)}
 .cf-pie{background:#FAFAFA;font-weight:700;color:var(--r-ink);height:34px;position:sticky;bottom:0}
@@ -14445,7 +14452,7 @@ function puestoCardHTML(p, c) {
   const puDetalle = [conPartes(c) ? diasTexto(fechasDePuesto(c, p)) : '', p.horario || '', p.desc || ''].filter(Boolean).join(' · ');
   return `<div class="puesto-card">
     <div class="puesto-info">
-      <div class="puesto-name" title="${e(puDetalle)}">${puIc(p.nombre)}${eN(p.nombre)}${p.oculto ? ' <span class="a-badge" style="background:#f4f4f5;color:#52525b" title="No aparece en la página para anotarse, aunque el evento esté publicado. Se cambia con Editar.">No se publica</span>' : ''}${p.area && normArea(p.area) !== normArea(c.area) ? ` <span class="a-badge ${areaClase(p.area)}">${areaLargo(p.area)}</span>` : ''}${alConfirmarDe(c, p.id) ? ' <span class="a-badge" style="background:#eef2ff;color:#3730a3" title="Un solo contrato por todo el período: sale solo cuando la persona toca ✓ CONFIRMO">Contrato al confirmar</span>' : ''}${esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? ` <span class="a-badge" style="background:#f4f4f5;color:#3f3f46" title="Un solo contrato por el total, con el primer presente">${e(montoTexto(p.remuneracion))} por el período</span>` : ''}</div>
+      <div class="puesto-name" title="${e(puDetalle)}">${puIc(p.nombre)}${eN(p.nombre)}${esPuestoFijo(c, p.id) ? ' <span class="a-badge" style="background:#f4f4f5;color:#3f3f46" title="Personal fijo: sin mail de confirmación ni contrato con el presente. Sus días se cargan en el calendario del mes.">Personal fijo</span>' : ''}${p.oculto ? ' <span class="a-badge" style="background:#f4f4f5;color:#52525b" title="No aparece en la página para anotarse, aunque el evento esté publicado. Se cambia con Editar.">No se publica</span>' : ''}${p.area && normArea(p.area) !== normArea(c.area) ? ` <span class="a-badge ${areaClase(p.area)}">${areaLargo(p.area)}</span>` : ''}${alConfirmarDe(c, p.id) ? ' <span class="a-badge" style="background:#eef2ff;color:#3730a3" title="Un solo contrato por todo el período: sale solo cuando la persona toca ✓ CONFIRMO">Contrato al confirmar</span>' : ''}${esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? ` <span class="a-badge" style="background:#f4f4f5;color:#3f3f46" title="Un solo contrato por el total, con el primer presente">${e(montoTexto(p.remuneracion))} por el período</span>` : ''}</div>
       ${conPartes(c) ? '<div class="puesto-dias" title="' + e(diasTexto(fechasDePuesto(c, p)) + (p.horario ? ' · ' + p.horario : '')) + '">' + e(diasTexto(fechasDePuesto(c, p))) + (p.horario ? ' · ' + e(p.horario) : '') + '</div>' : ''}
       ${p.desc ? `<div class="puesto-desc" title="${e(p.desc)}">${e(p.desc)}</div>` : ''}
     </div>
@@ -16272,6 +16279,7 @@ function renderGestList() {
   const c = convs.find(x => x.id === currentConvId); const p = (c?.puestos || []).find(x => x.id === currentPuestoId); if (!p) return;
   const q = document.getElementById('gSrch').value.toLowerCase().trim(); const sf = document.getElementById('gStFilter').value; const outF = document.getElementById('gOutFilter').value, mailF = document.getElementById('gMailFilter').value;
   const myPosts = posts.filter(x => x.convId === currentConvId && x.puestoId === currentPuestoId);
+  { const mf = document.getElementById('gMailFilter'), lb = mf && mf.closest('label'); if (lb) lb.style.display = esPuestoFijo(c, p.id) ? 'none' : ''; }
   if (gDiaSel && !fechasDePuesto(c, p).includes(gDiaSel)) { gDiaSel = ''; gCat = ''; }
   // Con una fecha elegida: sólo los que trabajan (o dijeron que no) ese día.
   const delDia = gDiaSel ? myPosts.filter(x => gCatDia(c, x, gDiaSel)) : myPosts;
@@ -16284,12 +16292,12 @@ function renderGestList() {
   const shown = delDia.filter(x => { if (gDiaSel && gCat && gCatDia(c, x, gDiaSel) !== gCat) return false; if (sf && x.estado !== sf) return false; if (outF) { const pr = people.find(pp => pp.id === x.personaId); if (outF === 'out' && !pr?.out_flag) return false; if (outF === 'no_out' && pr?.out_flag) return false; } if (q && !x.nombre.toLowerCase().includes(q)) return false; if (!gmPasaFiltro(x, mailF)) return false; return true; });
   // El aviso (3-dic y 9-dic): quién no tiene el mail, quién no respondió, a quién no le llegó.
   const av = document.getElementById('gFaltan');
-  if (av) { const h = gmAvisoHTML(gDiaSel ? delDia.filter(x => gCatDia(c, x, gDiaSel) !== 'no') : myPosts); av.style.display = h ? '' : 'none'; av.innerHTML = h; }
+  if (av) { const h = esPuestoFijo(c, p.id) ? '' : gmAvisoHTML(gDiaSel ? delDia.filter(x => gCatDia(c, x, gDiaSel) !== 'no') : myPosts); av.style.display = h ? '' : 'none'; av.innerHTML = h; }
   const tbody = document.getElementById('gTbody');
   if (!shown.length) { tbody.innerHTML = `<tr><td colspan="9"><div class="empty">Sin postulaciones todavía.</div></td></tr>`; document.getElementById('gBulkBar').style.display = 'none'; return; }
   const diasPu = fechasDePuesto(c, p);
   // 19-dic: las columnas que en este puesto no dicen nada (un solo día, todos de la nómina, sin presentismo, sin notas) no se muestran.
-  { const t = document.querySelector('#mGestionar .post-table-wrap table'); if (t) { t.classList.toggle('sin-dias', diasPu.length < 2); t.classList.toggle('sin-origen', shown.every(x => x.personaId)); t.classList.toggle('sin-asist', !shown.some(x => Object.values(presentesDe(x)).length)); t.classList.toggle('sin-notas', !shown.some(x => x.notas)); } }
+  { const t = document.querySelector('#mGestionar .post-table-wrap table'); if (t) { t.classList.toggle('sin-dias', diasPu.length < 2); t.classList.toggle('sin-origen', shown.every(x => x.personaId)); t.classList.toggle('sin-asist', !shown.some(x => Object.values(presentesDe(x)).length)); t.classList.toggle('sin-notas', !shown.some(x => x.notas)); t.classList.toggle('sin-mail', esPuestoFijo(c, p.id)); } }
   // Los back-ups, al final, en su sección: cuántos hay y, si se liberó un lugar del cupo, el botón para subirlos.
   shown.sort((a, b) => (a.backup ? 1 : 0) - (b.backup ? 1 : 0));
   const primerBk = shown.find(x => x.backup), libTit = lugaresDe(currentConvId, p).tit, nBkAct = backupsDe(currentConvId, currentPuestoId);
@@ -18148,11 +18156,11 @@ async function tgAsignar(personaId, yaPregunto) {
   let post = suyas.find(x => !puestoId || x.puestoId === puestoId) || (conPartes(c) ? suyas.find(x => acrIds.includes(x.puestoId)) : suyas[0]);
   try {
     if (!post) {
-      post = { id: uid(), convId: c.id, puestoId, personaId, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: { [t.id]: 'propuesto' }, cuit: per.cuit || null, confirmacion: null };
+      post = { id: uid(), convId: c.id, puestoId, personaId, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: { [t.id]: asigInicial(c, puestoId) }, cuit: per.cuit || null, confirmacion: null };
       await sbInsert('postulaciones', [{ id: post.id, conv_id: c.id, puesto_id: puestoId, persona_id: personaId, nombre: per.nombre, estado: 'aprobado', notas: null, asignaciones: post.asignaciones }]);
       posts.push(post);
     } else {
-      const a = asigFusion(await asigDeBase(post), asignacionesDe(post), Object.assign({}, asignacionesDe(post), { [t.id]: 'propuesto' })), cambios = { asignaciones: a };   // 27-dic (revisión)
+      const a = asigFusion(await asigDeBase(post), asignacionesDe(post), Object.assign({}, asignacionesDe(post), { [t.id]: asigInicial(c, post.puestoId) })), cambios = { asignaciones: a };   // 27-dic (revisión)
       if (!esAprobado(post)) cambios.estado = 'aprobado';
       await sbUpdate('postulaciones', post.id, cambios); Object.assign(post, cambios);
     }
@@ -18183,15 +18191,15 @@ function tgMenu(ev, postId, slotId) {
   ev.stopPropagation();
   const c = convs.find(z => z.id === tgConvId), x = posts.find(p => p.id === postId), t = tgSlot(c, slotId); if (!x || !t) return;
   tgSlotElegido = null; tgFilaEdit = null;
-  const s = asignacionesDe(x)[slotId], per = personaPorId(x.personaId), conMail = String((per && per.email) || '').includes('@');
+  const s = asignacionesDe(x)[slotId], per = personaPorId(x.personaId), conMail = String((per && per.email) || '').includes('@'), fj = esPostFijo(x, c);
   const pop = document.getElementById('tgPop');
   pop.className = 'tg-pop';
   pop.innerHTML = `<div class="tg-pop-t">${e(tgNombreCorto(x))}</div>
     <div class="tg-pop-s">${e(t.nombre || 'Turno')} · ${e(tgDia(t.fecha))}${t.horario ? ' · ' + e(t.horario) : ''}</div>
-    <div class="tg-pop-s"><b>${s === 'confirmado' ? 'Confirmado' : s === 'rechazado' ? 'No puede este turno' : s === 'avisado' ? 'Mail enviado, falta confirmar' : 'Sin mail todavía'}</b>${s === 'confirmado' || s === 'rechazado' || conMail ? '' : ' · no tiene mail: avisale por WhatsApp'}</div>
-    ${tgMailLineaPop(x)}
-    ${s !== 'confirmado' ? `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','confirmado')">✓ Confirmó por WhatsApp o en persona</button>` : `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','avisado')">Volver a «Falta confirmar»</button>`}
-    ${conMail ? `<button type="button" class="tg-pop-b" onclick="tgAvisarUno('${postId}','${e(slotId)}')">✉ ${s === 'propuesto' ? 'Mandarle el aviso' : 'Reenviarle el aviso'}</button>` : ''}
+    <div class="tg-pop-s">${fj ? '<b>Personal fijo</b> · va ese día, sin mail ni confirmación' : '<b>' + (s === 'confirmado' ? 'Confirmado' : s === 'rechazado' ? 'No puede este turno' : s === 'avisado' ? 'Mail enviado, falta confirmar' : 'Sin mail todavía') + '</b>' + (s === 'confirmado' || s === 'rechazado' || conMail ? '' : ' · no tiene mail: avisale por WhatsApp')}</div>
+    ${fj ? '' : tgMailLineaPop(x)}
+    ${fj ? '' : s !== 'confirmado' ? `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','confirmado')">✓ Confirmó por WhatsApp o en persona</button>` : `<button type="button" class="tg-pop-b" onclick="tgEstado('${postId}','${e(slotId)}','avisado')">Volver a «Falta confirmar»</button>`}
+    ${conMail && !fj ? `<button type="button" class="tg-pop-b" onclick="tgAvisarUno('${postId}','${e(slotId)}')">✉ ${s === 'propuesto' ? 'Mandarle el aviso' : 'Reenviarle el aviso'}</button>` : ''}
     ${s === 'confirmado' && tgConGrupo(c) && tgGrupoWa(c).link ? `<button type="button" class="tg-pop-b" onclick="tgGrupoMandar('${postId}')" title="Por WhatsApp Web, con el mensaje y el link ya escritos (si no tiene teléfono, se copia)">Mandarle el grupo de WhatsApp</button>` : ''}
     <button type="button" class="tg-pop-b" onclick="tgCambiar('${postId}','${e(slotId)}')" title="Queda como «no puede» en este turno (no vuelve a salir como disponible) y elegís quién la reemplaza">Cambiar por otra persona</button>
     <button type="button" class="tg-pop-b" onclick="tgHorario('${e(slotId)}')">Cambiar el horario de ese día</button>
@@ -18218,6 +18226,7 @@ async function tgGuardarAsig(x, a) {
   // Revisión 2 (28-dic): lo de antes se toma antes de leer la base; si no, un refresco en el medio (con un Confirmo) se revertía.
   const antes = Object.assign({}, asignacionesDe(x));
   const m = asigFusion(await asigDeBase(x), antes, a);
+  if (esPostFijo(x)) Object.keys(m).forEach(k => { if (m[k] === 'propuesto' || m[k] === 'avisado') m[k] = 'confirmado'; });   // 30-dic: los fijos van
   try { await sbUpdate('postulaciones', x.id, { asignaciones: m }); x.asignaciones = m; return true; } catch (_) { return false; }
 }
 async function tgEstado(postId, slotId, est) {
@@ -18240,7 +18249,7 @@ async function tgQuitar(x, slotId) {
 // 11-dic (Mercedes: «cuando saco a alguien del turno… si se le mandó un email le queda y a veces se suman después igual;
 // sería bueno que dé la opción de enviar un aviso de cancelación»): si ya tenía el mail de ese turno, se ofrece mandarlo.
 async function tgOfrecerCancelacion(x, c, t, antes) {
-  if (!x || !c || !t || !TG_YA_AVISADO.includes(antes)) return;
+  if (!x || !c || !t || !TG_YA_AVISADO.includes(antes) || esPostFijo(x, c)) return;
   const per = personaPorId(x.personaId);
   if (!String((per && per.email) || '').includes('@')) { toast(tgNombreCorto(x) + ' ya tenía el mail de ese turno y no tiene mail en su ficha: avisale por teléfono'); return; }
   if (!confirm(tgNombreDe(x) + ' ya tenía el mail de ' + (t.nombre ? 'ese turno' : 'ese día') + (antes === 'confirmado' ? ' y lo había confirmado' : '') + '.\n\n¿Le mandamos un mail avisando que se canceló?')) return;
@@ -18285,6 +18294,7 @@ function tgPresentismoHTML(c) {
   const filas = [];
   delDia.forEach(t => tgActivos(c.id, t.id).sort((a, b) => tgApNom(tgNombreDe(a)).localeCompare(tgApNom(tgNombreDe(b)), 'es')).forEach(x => filas.push({ x, t })));
   const pill = (x, t) => {
+    if (esPostFijo(x, c)) return '';   // 30-dic: el personal fijo no lleva contrato
     const k = tgContratoDe(x, t), err = tgErrores[x.id + '|' + t.id];
     // El del total del período (7-dic) es uno solo para todos sus días: se ve en cada día de la fila.
     if (k && esContratoPeriodo(k)) return { firmado: '<span class="tg-pill os">Contrato del período firmado</span>', visto: '<span class="tg-pill">Contrato del período abierto, sin firmar</span>', enviado: '<span class="tg-pill">Contrato del período enviado</span>' }[k.estado] || '<span class="tg-pill">Contrato del período saliendo (Hotmail, por Google)</span>';
@@ -18336,6 +18346,7 @@ async function tgContrato(x, slotId, callado) {
   // Los turnos de la grilla y, en Externos (2-dic: "si tocamos Presente, que directamente salga el contrato"), cualquier
   // jornada: sin grilla, con la Remuneración por jornada del puesto (o la del evento).
   if (!c || (!grilla && normArea(c.area) !== 'externos' && !esFijo(c.area))) return null;
+  if (esPostFijo(x, c)) return null;   // 30-dic: el personal fijo no lleva contrato
   let d = {};
   try {
     const r = await fetch('/api/contrato-al-confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ accion: 'turno', post: x.id, turno: slotId, por: currentUserName || '' }) });
@@ -18995,9 +19006,9 @@ async function tgMandarNoticia(x, c, op) {
   return 'ok';
 }
 // Los que tienen algún turno sin mail (propuesto) y los que lo recibieron y no respondieron (avisado, sin ninguno propuesto).
-function tgFaltanConfirmar(c) { return posts.filter(x => x.convId === c.id && Object.values(asignacionesDe(x)).some(v => v === 'propuesto' || v === 'avisado')); }
-function tgSinMail(c) { return posts.filter(x => x.convId === c.id && Object.values(asignacionesDe(x)).some(v => v === 'propuesto')); }
-function tgSinRespuesta(c) { return posts.filter(x => x.convId === c.id && Object.values(asignacionesDe(x)).some(v => v === 'avisado') && !Object.values(asignacionesDe(x)).some(v => v === 'propuesto')); }
+function tgFaltanConfirmar(c) { return posts.filter(x => x.convId === c.id && !esPostFijo(x, c) && Object.values(asignacionesDe(x)).some(v => v === 'propuesto' || v === 'avisado')); }
+function tgSinMail(c) { return posts.filter(x => x.convId === c.id && !esPostFijo(x, c) && Object.values(asignacionesDe(x)).some(v => v === 'propuesto')); }
+function tgSinRespuesta(c) { return posts.filter(x => x.convId === c.id && !esPostFijo(x, c) && Object.values(asignacionesDe(x)).some(v => v === 'avisado') && !Object.values(asignacionesDe(x)).some(v => v === 'propuesto')); }
 // La leyenda, con cuántas tarjetas hay de cada estado; tocando una se marcan esas (otra vez, se destildan).
 let tgFiltroEstado = '';
 function tgLeyendaHTML(c) {
@@ -27183,7 +27194,7 @@ async function dispFijoConvocar(per, cv, t, fj, hechos) {
   if (ch.length && !confirm(nom + ' ya está en ' + choqueTxt(ch) + '.\n\n¿Ponerla igual en ' + cual + '?')) return;
   try {
     if (!x) {
-      x = { id: uid(), convId: cv.id, puestoId, personaId: per.id, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: { [t.id]: 'propuesto' }, cuit: per.cuit || null, confirmacion: null };
+      x = { id: uid(), convId: cv.id, puestoId, personaId: per.id, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: { [t.id]: asigInicial(cv, puestoId) }, cuit: per.cuit || null, confirmacion: null };
       await sbInsert('postulaciones', [{ id: x.id, conv_id: cv.id, puesto_id: puestoId, persona_id: per.id, nombre: per.nombre, estado: 'aprobado', notas: null, asignaciones: x.asignaciones }]);
       posts.push(x);
       // Que el cupo del puesto alcance para todos los del mes (como «Agregar» del calendario).
@@ -31561,7 +31572,7 @@ function cfCuentaDia(c, d, puestoId) {
   const r = { cupo: 0, conf: 0, pend: 0, no: 0, faltan: 0 }, del = posts.filter(x => x.convId === c.id);
   cfTurnosDia(c, d).filter(z => z.nombre && (!puestoId || tgPuestoDef(c, z.puestoId) === puestoId)).forEach(z => {
     r.cupo += Math.max(1, Number(z.cupo) || 1);
-    del.forEach(x => { const s = asignacionesDe(x)[z.id]; if (!s) return; if (s === 'rechazado' || x.estado === 'rechazado') r.no++; else if (s === 'confirmado') r.conf++; else r.pend++; });
+    del.forEach(x => { const s = asignacionesDe(x)[z.id]; if (!s) return; if (s === 'rechazado' || x.estado === 'rechazado') r.no++; else if (s === 'confirmado' || esPostFijo(x, c)) r.conf++; else r.pend++; });
   });
   r.faltan = Math.max(0, r.cupo - r.conf);
   return r;
@@ -31597,6 +31608,30 @@ async function cfPonerTurno(slotId) {
 }
 function cfVa(x, c, dia) { const s = cfEstado(x, c, dia); return !!s && s !== 'rechazado'; }
 function cfDiasDe(x, c) { return cfDias(c).filter(d => cfVa(x, c, d)).length; }
+// 30-dic (Thomas: «los fijos en Fábrica, que queden separados de los eventuales porque es confuso, y que no aparezca lo de
+// mail, sin mail, etc.: sólo es saber qué días van y para dar el presentismo»). En un servicio fijo, el puesto que dice
+// «fijo» o «fija» en el nombre («Boletero fijo» en Colón Fábrica, «Boletera fija» en Mafalda) es personal fijo, con
+// sueldo: sus días quedan como que van (sin mail ni confirmación), en el calendario van en un bloque aparte, arriba de los
+// eventuales, y con la P no sale contrato (api/contrato-al-confirmar.js con esPuestoFijo de api/_lib/areas.js; la app de
+// Externos, igual).
+function esPuestoFijoNombre(n) { return /(^|[^a-z])fij[oa]s?([^a-z]|$)/.test(String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')); }
+function esPuestoFijo(c, pid) { if (!c || !pid || !esFijo(c.area)) return false; const p = (c.puestos || []).find(q => q.id === pid); return !!p && esPuestoFijoNombre(p.nombre); }
+function esPostFijo(x, c) { if (!x) return false; const cv = c || convs.find(z => z.id === x.convId); return esPuestoFijo(cv, x.puestoId); }
+// El estado con el que entra un día nuevo: los fijos, que va; los demás, sin mail.
+function asigInicial(c, pid) { return esPuestoFijo(c, pid) ? 'confirmado' : 'propuesto'; }
+// Los días de los fijos que quedaron de antes como «Sin mail» o «Mail enviado» pasan a que van (una vez por sesión y por
+// persona; lo guarda tgGuardarAsig, sobre lo que hay en la base).
+const cfFijosHechos = new Set();
+async function cfFijosNormalizar(c) {
+  if (!c || !asignacionesEnBase) return;
+  const l = posts.filter(x => x.convId === c.id && !cfFijosHechos.has(x.id) && esPostFijo(x, c) && Object.values(asignacionesDe(x)).some(v => v === 'propuesto' || v === 'avisado'));
+  if (!l.length) return;
+  l.forEach(x => cfFijosHechos.add(x.id));
+  let n = 0;
+  for (const x of l) { try { if (await tgGuardarAsig(x, Object.assign({}, asignacionesDe(x)))) n++; } catch (_) {} }
+  if (n && currentConvId === c.id) { try { renderCalFijo(); renderPuestos(); renderDetStats(); } catch (_) {} }
+}
+const cfPuestosTxt = (c, l) => [...new Set(l.map(x => ((c.puestos || []).find(p => p.id === x.puestoId) || {}).nombre).filter(Boolean))].join(' · ');
 // ── LA DISPONIBILIDAD DE UN SERVICIO FIJO (9-dic, Thomas: «en Servicios fijos, ej. Colón, Mercedes ya creó la
 // disponibilidad de abonos: habría que poder vincularla») ──
 // Se vincula al servicio (config.dispo_fijos {área: [ids]}) y cada mes usa las que tienen días en común con él: en el
@@ -31686,6 +31721,8 @@ function renderCalFijo() {
   sec.style.display = '';
   if (!cfDisp || cfDisp.clave !== cfDispClave(c)) cfDispCargar(c);
   const dias = cfDias(c), gente = cfGente(c);
+  const fjs = gente.filter(x => esPostFijo(x, c)), evs = fjs.length ? gente.filter(x => !esPostFijo(x, c)) : gente;
+  cfFijosNormalizar(c).catch(() => {});
   if (!dias.length) { sec.innerHTML = '<div class="cf-cab"><div><b>Calendario del mes</b></div></div><div class="cc-vacio">Esta convocatoria no tiene días: cargalos con Editar.</div>'; return; }
   // Las semanas, de lunes a domingo.
   const semanas = []; dias.forEach(d => { if (!semanas.length || cfDow(d) === 1) semanas.push([]); semanas[semanas.length - 1].push(d); });
@@ -31695,9 +31732,9 @@ function renderCalFijo() {
   // Revisión 2: los mismos que trae la ventana (cfPendientes), con el estado de ahora.
   const sinMail = cfPendientes(c, 'sin').length, sinResp = cfPendientes(c, 'reenviar').length;
   const n = { prop: 0, falta: 0, conf: 0, no: 0 };
-  gente.forEach(x => dias.forEach(d => { const k = TG_CLASE[cfEstado(x, c, d)]; if (k) n[k]++; }));
+  evs.forEach(x => dias.forEach(d => { const k = TG_CLASE[cfEstado(x, c, d)]; if (k) n[k]++; }));
   let h = '<div class="cf-cab"><div class="cf-cab-t"><b>Calendario del mes</b><span>' + gente.length + (gente.length === 1 ? ' persona' : ' personas') + ' · ' + dias.length + ' días</span></div>'
-    + '<div class="cf-ley"><span><i class="prop"></i>Sin mail <b>' + n.prop + '</b></span><span><i class="falta"></i>Mail enviado <b>' + n.falta + '</b></span><span><i class="conf"></i>Confirmó <b>' + n.conf + '</b></span><span><i class="no"></i>No puede <b>' + n.no + '</b></span></div>'
+    + '<div class="cf-ley">' + (fjs.length ? '<span title="Los días de los fijos: van, sin mail ni confirmación"><i class="fj"></i>Fijos <b>' + fjs.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</b></span>' : '') + '<span><i class="prop"></i>Sin mail <b>' + n.prop + '</b></span><span><i class="falta"></i>Mail enviado <b>' + n.falta + '</b></span><span><i class="conf"></i>Confirmó <b>' + n.conf + '</b></span><span><i class="no"></i>No puede <b>' + n.no + '</b></span></div>'
     + '<div class="cf-acc"><button class="btn btn-sec btn-sm" onclick="cfToggleAgregar()">+ Agregar persona</button>'
     + (sinMail ? '<button class="btn btn-primary btn-sm" onclick="cfMandar(\'sin\')" title="El mail de confirmación del puesto, con los días de cada uno: lo ves antes de mandarlo">✉ Mandar la confirmación (' + sinMail + ')</button>' : '')
     + (sinResp ? '<button class="btn btn-sec btn-sm" onclick="cfMandar(\'reenviar\')" title="Volver a mandarlo a los que lo recibieron y no respondieron">Reenviar a ' + sinResp + '</button>' : '') + '</div></div>';
@@ -31708,14 +31745,16 @@ function renderCalFijo() {
   const cls = (d, j) => (fin(d) ? ' fin' : '') + (j === 0 ? ' ini' : '');
   const cab1 = '<tr><th class="cf-per" rowspan="2">Persona</th>' + semanas.map((s, i) => '<th class="cf-sem ini" colspan="' + s.length + '">Semana ' + (i + 1) + '<small>' + dm(s[0]) + ' a ' + dm(s[s.length - 1]) + '</small></th>').join('') + '<th class="cf-tot" rowspan="2">Días</th></tr>';
   const cab2 = '<tr>' + semanas.map(s => s.map((d, j) => '<th class="cf-dia' + cls(d, j) + '">' + CF_LETRA[cfDow(d)] + '<b>' + Number(d.slice(8, 10)) + '</b></th>').join('')).join('') + '</tr>';
-  const filas = gente.map(x => '<tr><td class="cf-per"><button type="button" class="cf-nom" onclick="cfAbrirPersona(\'' + x.id + '\')" title="Ver y tocar sus días en un calendario">' + e(tgNombreCorto(x)) + '</button><small>' + e(tgCuil(x.cuit || (personaPorId(x.personaId) || {}).cuit || '')) + '</small>' + (dias.some(d => cfEstado(x, c, d) === 'avisado') ? '<button type="button" class="cf-wa" onclick="waAbrir(\'' + x.id + '\')" title="Tiene días con el mail enviado y sin confirmar: escribirle por WhatsApp (se abre el mensaje para revisarlo antes)">Falta confirmar · WhatsApp</button>' : '') + '<button type="button" class="cf-x" onclick="cfSacar(\'' + x.id + '\')" title="Sacarla de este calendario (por ejemplo, si quedó repetida)" aria-label="Sacar del calendario">✕</button></td>'
-    + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = TG_CLASE[st] || '', pd = cfPuede(x, d), tx = cfTurnoDePost(x, c, d), cod = tx && tx.nombre ? cfCod(tx) : ''; return '<td class="cf-c' + (k ? ' ' + k : pd ? ' pd' : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (cod ? ' · ' + cfTurnoTxt(tx) : '') + (st ? ' · ' + CF_EST[st] : '') + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '">' + (k === 'no' ? '✕' : cod ? cod : k === 'conf' ? '✓' : k ? '•' : '') + '</td>'; }).join('')).join('')
-    + '<td class="cf-tot"><b>' + cfDiasDe(x, c) + '</b></td></tr>').join('');
+  const fila = x => { const fj = esPostFijo(x, c); return '<tr' + (fj ? ' class="cf-fijo"' : '') + '><td class="cf-per"><button type="button" class="cf-nom" onclick="cfAbrirPersona(\'' + x.id + '\')" title="Ver y tocar sus días en un calendario">' + e(tgNombreCorto(x)) + '</button><small>' + e(tgCuil(x.cuit || (personaPorId(x.personaId) || {}).cuit || '')) + '</small>' + (!fj && dias.some(d => cfEstado(x, c, d) === 'avisado') ? '<button type="button" class="cf-wa" onclick="waAbrir(\'' + x.id + '\')" title="Tiene días con el mail enviado y sin confirmar: escribirle por WhatsApp (se abre el mensaje para revisarlo antes)">Falta confirmar · WhatsApp</button>' : '') + '<button type="button" class="cf-x" onclick="cfSacar(\'' + x.id + '\')" title="Sacarla de este calendario (por ejemplo, si quedó repetida)" aria-label="Sacar del calendario">✕</button></td>'
+    + semanas.map(s => s.map((d, j) => { const st = cfEstado(x, c, d), k = fj && st && st !== 'rechazado' ? 'fj' : TG_CLASE[st] || '', pd = cfPuede(x, d), tx = cfTurnoDePost(x, c, d), cod = tx && tx.nombre ? cfCod(tx) : ''; return '<td class="cf-c' + (k ? ' ' + k : pd ? ' pd' : '') + cls(d, j) + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (cod ? ' · ' + cfTurnoTxt(tx) : '') + (st ? ' · ' + (k === 'fj' ? 'Va (personal fijo)' : CF_EST[st]) : '') + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '">' + (k === 'no' ? '✕' : cod ? cod : k === 'fj' ? '' : k === 'conf' ? '✓' : k ? '•' : '') + '</td>'; }).join('')).join('')
+    + '<td class="cf-tot"><b>' + cfDiasDe(x, c) + '</b></td></tr>'; };
+  const grupo = (t, l, sub) => '<tr class="cf-grupo"><td class="cf-per">' + t + ' <span class="cf-grupo-n">· ' + l.length + '</span>' + (sub ? '<small>' + e(sub) + '</small>' : '') + '</td><td colspan="' + (dias.length + 1) + '"></td></tr>';
+  const filas = fjs.length ? grupo('Fijos', fjs, [cfPuestosTxt(c, fjs), 'sin mail ni confirmación'].filter(Boolean).join(' · ')) + fjs.map(fila).join('') + (evs.length ? grupo('Eventuales', evs, cfPuestosTxt(c, evs)) + evs.map(fila).join('') : '') : gente.map(fila).join('');
   const pie = '<tr><td class="cf-per cf-pie" title="Cuántas personas tienen ese día asignado (confirmado o no)">Asignados</td>' + semanas.map(s => s.map((d, j) => { const k = gente.filter(x => cfVa(x, c, d)).length, det = cfTurnosDia(c, d).filter(z => z.nombre).sort((p, q) => tgRango(p) - tgRango(q)).map(z => cfCod(z) + ' ' + tgActivos(c.id, z.id).length + ' de ' + Math.max(1, Number(z.cupo) || 1)).join(' · '); return '<td class="cf-pie' + cls(d, j) + '"' + (det ? ' title="' + e(det) + '"' : '') + '>' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie">' + gente.reduce((t, x) => t + cfDiasDe(x, c), 0) + '</td></tr>'
     + cfPieCuentasHTML(c, semanas, cls)
     + (nDisp ? '<tr><td class="cf-per cf-pie cf-pie-pd" title="Los que marcaron ese día en la disponibilidad (estén o no en el calendario)">Marcaron</td>' + semanas.map(s => s.map((d, j) => { const k = [...cfDisp.porDoc.values()].filter(x => x.dias.has(d)).length; return '<td class="cf-pie cf-pie-pd' + cls(d, j) + '">' + (k || '') + '</td>'; }).join('')).join('') + '<td class="cf-tot cf-pie cf-pie-pd"></td></tr>' : '');
   sec.innerHTML = h + '<div class="cf-tabla"><table><thead>' + cab1 + cab2 + '</thead><tbody>' + filas + '</tbody><tfoot>' + pie + '</tfoot></table></div>'
-    + '<div class="cf-ayuda">Tocá un día para asignárselo (queda sin mail); otra vez, se lo sacás. El mail sale cuando toques «Mandar la confirmación». Tocando el nombre, su calendario.' + (nDisp ? ' En verde, los días que marcó en la disponibilidad.' : '') + '</div>';
+    + '<div class="cf-ayuda">Tocá un día para asignárselo (queda sin mail); otra vez, se lo sacás. El mail sale cuando toques «Mandar la confirmación». Tocando el nombre, su calendario.' + (fjs.length ? ' A los fijos, el día que tocás queda como que va: sin mail ni confirmación, y con el presente no sale contrato.' : '') + (nDisp ? ' En verde, los días que marcó en la disponibilidad.' : '') + '</div>';
   cfFijarCab();
 }
 // 19-dic (Mercedes: «cuando voy para la lista para abajo en los turnos del Colón, dejo de ver el día y la fecha»; Thomas:
@@ -31739,15 +31778,19 @@ function cfPieCuentasHTML(c, semanas, cls) {
 async function cfTocar(postId, dia) {
   const c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === postId); if (!c || !x) return;
   if (!asignacionesEnBase) { toast('Falta correr turnos-acreditaciones.sql en Supabase'); return; }
+  // 30-dic: un fijo va a la fila de su puesto (en Colón Fábrica, «Fijos»), sin elegir el turno, si ese día tiene una sola.
+  let suyo = null;
   if (tgEsGrilla(c)) {
     const conNombre = cfTurnosDia(c, dia).filter(z => z.nombre);
     if (!conNombre.length) { toast('Ese día no tiene turnos cargados: sumalos en «Ver la grilla de turnos»'); return; }
-    if (conNombre.length > 1) { cfElegirTurno(postId, dia); return; }
+    const delPuesto = esPostFijo(x, c) ? conNombre.filter(z => tgPuestoDef(c, z.puestoId) === x.puestoId) : [];
+    if (delPuesto.length === 1 && !conNombre.some(z => z.id !== delPuesto[0].id && asignacionesDe(x)[z.id])) suyo = delPuesto[0];
+    else if (conNombre.length > 1) { cfElegirTurno(postId, dia); return; }
   }
-  const t = await cfAsegurarTurno(c, dia); if (!t) { toast('No se pudo guardar'); return; }
-  const st = asignacionesDe(x)[t.id];
-  if (!st) await tgGuardarAsig(x, Object.assign({}, asignacionesDe(x), { [t.id]: 'propuesto' }));
-  else if (st === 'propuesto' || confirm('¿Sacar a ' + tgNombreDe(x) + ' del ' + tgDiaLargo(dia).toLowerCase() + '? (' + CF_EST[st] + ')')) { if (await tgQuitar(x, t.id) && TG_YA_AVISADO.includes(st)) setTimeout(() => tgOfrecerCancelacion(x, c, t, st), 60); }
+  const t = suyo || await cfAsegurarTurno(c, dia); if (!t) { toast('No se pudo guardar'); return; }
+  const st = asignacionesDe(x)[t.id], fj = esPostFijo(x, c), conP = presentesDe(x)[t.id] === 'presente';
+  if (!st) await tgGuardarAsig(x, Object.assign({}, asignacionesDe(x), { [t.id]: fj ? 'confirmado' : 'propuesto' }));
+  else if ((fj && !conP) || st === 'propuesto' || confirm('¿Sacar a ' + tgNombreDe(x) + ' del ' + tgDiaLargo(dia).toLowerCase() + '? (' + (fj ? 'tiene el presente' : CF_EST[st]) + ')')) { if (await tgQuitar(x, t.id) && TG_YA_AVISADO.includes(st)) setTimeout(() => tgOfrecerCancelacion(x, c, t, st), 60); }
   else return;
   renderCalFijo(); if (cfPersona === postId) cfPintarPersona();
   try { renderPuestos(); renderDetStats(); } catch (_) {}
@@ -31813,7 +31856,7 @@ async function cfAgregar(personaId, conDias) {
   }
   cfPuesto = puestoId;
   const asig = {}, dx = conDias ? cfDispDe(per) : null;
-  if (dx) for (const d of cfDias(c).filter(d => dx.dias.has(d))) { const t = await cfAsegurarTurno(c, d); if (t) asig[t.id] = 'propuesto'; }
+  if (dx) for (const d of cfDias(c).filter(d => dx.dias.has(d))) { const t = await cfAsegurarTurno(c, d); if (t) asig[t.id] = asigInicial(c, puestoId); }
   const post = { id: uid(), convId: c.id, puestoId, personaId, nombre: per.nombre, estado: 'aprobado', notas: '', asistencia: null, presentes: {}, asignaciones: asig, cuit: per.cuit || null, confirmacion: null };
   try { await sbInsert('postulaciones', [{ id: post.id, conv_id: c.id, puesto_id: puestoId, persona_id: personaId, nombre: per.nombre, estado: 'aprobado', notas: null, asignaciones: asig }]); } catch (_) { return; }
   posts.push(post);
@@ -31821,7 +31864,7 @@ async function cfAgregar(personaId, conDias) {
   const pu = (c.puestos || []).find(p => p.id === puestoId), enPuesto = posts.filter(x => x.convId === c.id && x.puestoId === puestoId && x.estado !== 'rechazado').length;
   if (pu && (pu.cupos || 0) < enPuesto) { pu.cupos = enPuesto; try { await sbUpdate('puestos', pu.id, { cupos: enPuesto }); } catch (_) {} }
   const nAsig = Object.keys(asig).length;
-  cfBusca = ''; toast(nombrePropio(per.nombre) + (nAsig ? ': ' + nAsig + (nAsig === 1 ? ' día' : ' días') + ', sin mail' : ': tocá los días que va'));
+  cfBusca = ''; toast(nombrePropio(per.nombre) + (nAsig ? ': ' + nAsig + (nAsig === 1 ? ' día' : ' días') + (esPuestoFijo(c, puestoId) ? '' : ', sin mail') : ': tocá los días que va'));
   renderCalFijo(); try { renderPuestos(); renderDetStats(); } catch (_) {}
 }
 // El mail con los días y el botón para confirmar (el de Turnos): a los que tienen días sin mail, o reenviar.
@@ -32056,13 +32099,13 @@ function cfPintarPersona() {
   const cont = document.getElementById('cfPersonaCuerpo'), c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === cfPersona); if (!cont || !c || !x) return;
   const dias = cfDias(c); if (!dias.length) return;
   const vacias = (cfDow(dias[0]) + 6) % 7, per = personaPorId(x.personaId), conMail = String((per && per.email) || '').includes('@');
-  const st = d => cfEstado(x, c, d), n = cfDiasDe(x, c), prop = dias.some(d => st(d) === 'propuesto'), aviso = dias.some(d => st(d) === 'avisado');
+  const st = d => cfEstado(x, c, d), n = cfDiasDe(x, c), prop = dias.some(d => st(d) === 'propuesto'), aviso = dias.some(d => st(d) === 'avisado'), fj = esPostFijo(x, c);
   cont.innerHTML = '<div class="cf-m-cab"><div><b>' + e(tgNombreCorto(x)) + '</b><small>' + e(tgCuil(x.cuit || (per || {}).cuit || '')) + (conMail ? '' : ' · sin mail en la nómina') + '</small></div><span class="cf-m-n"><b>' + n + '</b> ' + (n === 1 ? 'día' : 'días') + '</span><button class="mclose" onclick="cfCerrarPersona()">✕</button></div>'
-    + '<div class="cf-m-ayuda">Tocá un día: se lo asignás (sin mail); otra vez, se lo sacás.</div>'
+    + '<div class="cf-m-ayuda">' + (fj ? 'Personal fijo: el día que tocás queda como que va, sin mail ni confirmación; otra vez, se lo sacás.' : 'Tocá un día: se lo asignás (sin mail); otra vez, se lo sacás.') + '</div>'
     + '<div class="cf-m-grilla">' + ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l, i) => '<div class="cf-m-l' + (i > 4 ? ' fin' : '') + '">' + l + '</div>').join('')
     + '<div class="cf-m-v"></div>'.repeat(vacias)
-    + dias.map(d => { const k = TG_CLASE[st(d)] || '', pd = k ? null : cfPuede(x, d); return '<button type="button" class="cf-m-d' + (k ? ' ' + k : pd ? ' pd' : '') + (cfDow(d) % 6 === 0 ? ' fin' : '') + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '"><span>' + Number(d.slice(8, 10)) + '</span>' + (k ? '<b>' + cfRot(x, c, d, k) + '</b>' : '') + '</button>'; }).join('') + '</div>'
-    + '<div class="ma">' + (conMail && (prop || aviso) ? '<button class="btn btn-primary btn-sm" onclick="cfMandarUno(\'' + x.id + '\')">✉ ' + (prop ? 'Mandarle la confirmación' : 'Reenviarle la confirmación') + '</button>' : '') + '<button class="btn btn-sec btn-sm" onclick="cfCerrarPersona()">Listo</button></div>';
+    + dias.map(d => { const s0 = st(d), k = fj && s0 && s0 !== 'rechazado' ? 'fj' : TG_CLASE[s0] || '', pd = k ? null : cfPuede(x, d); return '<button type="button" class="cf-m-d' + (k ? ' ' + k : pd ? ' pd' : '') + (cfDow(d) % 6 === 0 ? ' fin' : '') + '" onclick="cfTocar(\'' + x.id + '\',\'' + d + '\')" title="' + e(tgDiaLargo(d) + (pd ? ' · Marcó que puede' + (pd.length ? ': ' + pd.join(', ') : '') : '')) + '"><span>' + Number(d.slice(8, 10)) + '</span>' + (k ? '<b>' + cfRot(x, c, d, k) + '</b>' : '') + '</button>'; }).join('') + '</div>'
+    + '<div class="ma">' + (conMail && !fj && (prop || aviso) ? '<button class="btn btn-primary btn-sm" onclick="cfMandarUno(\'' + x.id + '\')">✉ ' + (prop ? 'Mandarle la confirmación' : 'Reenviarle la confirmación') + '</button>' : '') + '<button class="btn btn-sec btn-sm" onclick="cfCerrarPersona()">Listo</button></div>';
 }
 function cfMandarUno(postId) {
   const c = convs.find(x => x.id === currentConvId), x = posts.find(p => p.id === postId); if (!c || !x) return;
