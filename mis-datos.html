@@ -169,6 +169,7 @@ textarea.fi{height:70px;resize:vertical}
           <div class="idioma"><label><input type="checkbox" value="Otro" onchange="syncIdioma(this)"> Otro</label><input type="text" class="fi" id="idiomaOtro" maxlength="30" placeholder="¿Cuál?" aria-label="Qué otro idioma"><select class="fi" aria-label="Nivel del otro idioma"><option value="">Nivel…</option><option>Básico</option><option>Intermedio</option><option>Avanzado</option><option>Nativo</option></select></div>
         </div>
       </div>
+      <div class="frow">
       <div class="fg">
         <label for="alimentacion">Alimentación <span class="req">*</span> <span style="font-weight:400;color:#9ca3af;font-size:11px">Para las viandas</span></label>
         <select class="fi" id="alimentacion" onchange="syncAlimentacion()">
@@ -177,6 +178,14 @@ textarea.fi{height:70px;resize:vertical}
           <option value="Otra">Otra (contanos cuál)</option>
         </select>
         <input type="text" class="fi" id="alimentacionOtra" maxlength="60" placeholder="Ej: sin lactosa, alergia al maní" aria-label="Qué otra alimentación" style="display:none;margin-top:8px">
+      </div>
+      <div class="fg oculto" id="talleCampo">
+        <label for="talle">Talle de ropa <span class="req">*</span> <span style="font-weight:400;color:#9ca3af;font-size:11px">Para el uniforme</span></label>
+        <select class="fi" id="talle">
+          <option value="">Elegí una opción…</option>
+          <option>XS</option><option>S</option><option>M</option><option>L</option><option>XL</option><option>XXL</option><option>XXXL</option>
+        </select>
+      </div>
       </div>
       <div class="fg"><label for="disp">Disponibilidad <span class="req">*</span></label><input type="text" class="fi" id="disp" placeholder="Full time, fines de semana, turno noche..."></div>
     </div>
@@ -426,6 +435,10 @@ async function cargar() {
   $('estudios').value = d.estudios || '';
   ponerIdiomas(d.idiomas);
   ponerAlimentacion(d.alimentacion);
+  // El talle (31-dic): sólo si la base ya lo trae (talle.sql); si no, no se pregunta.
+  talleSabe = 'talla' in d;
+  $('talleCampo').classList.toggle('oculto', !talleSabe);
+  $('talle').value = d.talla || '';
   $('disp').value = d.disponibilidad || '';
   if (d.tiene_cuenta === true || d.tiene_cuenta === false) elegirCuenta(d.tiene_cuenta);
   gestSabe = 'gestionar_cuenta' in d;
@@ -526,6 +539,7 @@ async function darmeDeBaja(id, btn) {
 }
 
 // ── Guardar ──
+let talleSabe = false;
 async function guardar() {
   mostrarError('');
   const idi = leerIdiomas(), ali = leerAlimentacion();
@@ -542,6 +556,7 @@ async function guardar() {
     : !valor('estudios') ? 'Elegí tu nivel de estudios.'
     : idi.error ? idi.error
     : ali.error ? ali.error
+    : talleSabe && !valor('talle') ? 'Elegí tu talle de ropa (para el uniforme).'
     : !valor('disp') ? 'Indicá tu disponibilidad.'
     : tieneCuenta === null ? 'Contanos si tenés una cuenta bancaria a tu nombre.'
     : tieneCuenta && cbuMotivo(cbu) ? cbuMotivo(cbu)
@@ -556,6 +571,7 @@ async function guardar() {
   const datos = {
     email: valor('email'), tel: valor('tel'), localidad: valor('localidad'),
     fecha_nacimiento: valor('nacimiento'), estudios: valor('estudios'), idiomas: idi.texto || '', alimentacion: ali.texto, disponibilidad: valor('disp'),
+    ...(talleSabe ? { talla: valor('talle') } : {}),
     tiene_cuenta: tieneCuenta,
     ...(gestSabe ? { gestionar_cuenta: tieneCuenta ? null : gestionar } : {}),
     cbu, numero_cuenta: valor('nroCuenta'), banco: valor('banco'),
