@@ -19253,6 +19253,21 @@ async function exportPresentes() {
   const TIPOS_VIANDA = [['REGULAR', 'Regular'], ['VEGETARIANA', 'Vegetariana'], ['VEGANA', 'Vegana'], ['SIN TACC', 'Sin TACC (celíaca)']];
   const viandas = [todos.length].concat(TIPOS_VIANDA.map(([, v]) => todos.filter(x => alimentacionDe(x) === v).length),
     [todos.filter(x => /^Otra: /.test(alimentacionDe(x))).length, todos.filter(x => !alimentacionDe(x)).length]);
+  // 31-dic: el talle de ropa, igual que las viandas. La lista liviana del panel no lo trae: se pide acá, sólo el de esta
+  // gente. Si no se pudo traer, lo dice (no es lo mismo que «Sin dato»).
+  const solTalle = x => solicitudDe(personaDe(x) || { cuit: x.cuit }), tallePorSol = new Map();
+  let tallesOk = true;
+  const idsTalle = [...new Set(todos.map(x => (solTalle(x) || {}).id).filter(Boolean))];
+  for (let i = 0; i < idsTalle.length && tallesOk; i += 100) {
+    try {
+      const { data, error } = await sb.from('solicitudes').select('id,talla').in('id', idsTalle.slice(i, i + 100));
+      if (error || !data) tallesOk = false; else data.forEach(s => tallePorSol.set(s.id, String(s.talla || '').trim()));
+    } catch (_) { tallesOk = false; }
+  }
+  if (!tallesOk) toast('No se pudieron traer los talles: el Excel sale sin ellos. Probá de nuevo en un rato');
+  const talleDe = x => tallePorSol.get((solTalle(x) || {}).id) || '';
+  const TIPOS_TALLE = ['XS'].concat(AD_TALLES);
+  const talles = tallesOk ? [todos.length].concat(TIPOS_TALLE.map(t => todos.filter(x => talleDe(x) === t).length), [todos.filter(x => !talleDe(x)).length]) : ['No se pudieron traer'];
 
   // Una hoja por día (1-dic). Con la grilla de Turnos, cada persona con su turno y horario; sin ella, como siempre.
   const dias = [...new Set(slots.map(s => s.fecha))].sort();
@@ -19277,7 +19292,7 @@ async function exportPresentes() {
     const cuposGrilla = turnos.filter(t => t.nombre).reduce((s, t) => s + (Number(t.cupo) || 1), 0);
     const pedidoDia = grilla ? (sinGrilla.length ? Math.max(pedido, cuposGrilla) : cuposGrilla) : pedido;
     const filas = [['PLANILLA DE PRESENTES', c.nombre || '', c.venue || '', fechaLinda(f) + (horarios ? ' · ' + horarios : '')], []];
-    const cabeceras = []; // las filas de encabezado: los datos del evento, los totales, las viandas y cada tabla por sector
+    const cabeceras = []; // las filas de encabezado: los datos del evento, los totales, las viandas, los talles y cada tabla por sector
     // Lo que les llegó por mail (3-dic): para que el supervisor tenga lo mismo que la gente.
     const datos = datosDelMail(c, f, horarios);
     if (datos.length) { cabeceras.push(filas.length); filas.push(['DATOS DEL EVENTO', 'Lo que les llegó en el mail de confirmación']); datos.forEach(d => filas.push(d)); filas.push([]); }
@@ -19285,6 +19300,8 @@ async function exportPresentes() {
     filas.push([pedidoDia, asistencias, Math.max(0, asistencias - pedidoDia), ausentes], []);
     cabeceras.push(filas.length); filas.push(['VIANDAS'].concat(TIPOS_VIANDA.map(([t]) => t), ['OTRA', 'SIN DATO']));
     filas.push(viandas, []);
+    cabeceras.push(filas.length); filas.push(['TALLES'].concat(TIPOS_TALLE, ['SIN DATO']));
+    filas.push(talles, []);
     // Una tabla por sector, en el orden en que están cargados los puestos; adentro, por turno y apellido.
     // Quien está aprobado sin puesto va al final, en "SIN PUESTO".
     const sectores = (c.puestos || []).map(p => ({ id: p.id, nombre: p.nombre }));
@@ -19295,7 +19312,7 @@ async function exportPresentes() {
         .sort((a, b) => ordT(a.t) - ordT(b.t) || String((a.t || {}).horario || '').localeCompare(String((b.t || {}).horario || '')) || apellidoYNombre(a.x.nombre).apellido.localeCompare(apellidoYNombre(b.x.nombre).apellido, 'es'));
       if (!gente.length) return;
       cabeceras.push(filas.length);
-      filas.push([String(sec.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELEFONO', 'LOCALIDAD', 'CONFIRMÓ', 'PRESENTES'].concat(grilla ? ['TURNO'] : [], ['HORARIO', 'OBSERVACIÓN', 'BREAK', 'ALIMENTACIÓN', 'NUEVO']));
+      filas.push([String(sec.nombre || '').toUpperCase(), 'APELLIDO', 'NOMBRE', 'CUIL', 'TELEFONO', 'LOCALIDAD', 'CONFIRMÓ', 'PRESENTES'].concat(grilla ? ['TURNO'] : [], ['HORARIO', 'OBSERVACIÓN', 'BREAK', 'ALIMENTACIÓN', 'TALLE', 'NUEVO']));
       const pu = (c.puestos || []).find(p => p.id === sec.id) || {};
       gente.forEach((en, i) => {
         const x = en.x, pers = personaDe(x);
@@ -19306,7 +19323,7 @@ async function exportPresentes() {
         // 22-nov: a los nuevos el feedback es obligatorio (su primer show, o su primer mes en el área).
         const nuevo = rotuloNuevo(trayectoriaDe(pers || { id: x.personaId || '', cuit: x.cuit || '' }, areaDeShow(c.area), f, c.id));
         filas.push([i + 1, nm.apellido, nm.nombre, cuil, dato('tel'), dato('localidad'), en.t ? (asignacionesDe(x)[en.t.id] === 'confirmado' ? 'Sí' : 'Sin responder') : confirmoDe(x),
-                    marca(en)].concat(grilla ? [en.t ? en.t.nombre : ''] : [], [(en.t && en.t.horario) || pu.horario || (grilla ? '' : horarios) || c.horario || '', x.notas || '', '', alimentacionDe(x) || 'Sin dato', nuevo]));
+                    marca(en)].concat(grilla ? [en.t ? en.t.nombre : ''] : [], [(en.t && en.t.horario) || pu.horario || (grilla ? '' : horarios) || c.horario || '', x.notas || '', '', alimentacionDe(x) || 'Sin dato', talleDe(x) || (tallesOk ? 'Sin dato' : 'No se pudo traer'), nuevo]));
       });
       filas.push([]);
     });
