@@ -5809,6 +5809,30 @@ const MESA_ENTRADA = { fila: 'Mesa de Entrada', puesto: 'Auxiliar de Mesa de Ent
 const FERIADOS_FIJOS = ['01-01', '03-24', '04-02', '05-01', '05-25', '06-20', '07-09', '12-08', '12-25'];
 const PAGO_MENSUAL = 'La liquidación se realiza a fin de mes, por los días trabajados.';
 const ASUNTO_MESA = 'Propuesta laboral · {evento}';
+// 30-dic (Thomas: «actualiza el monto igual, o sea, se actualiza en base al tarifario»): el sueldo de Mesa de Entrada sube
+// como el tarifario del Arena (config «contratos_presentes», Contratos › Por presente; cada mes todos sus puestos suben lo
+// mismo): el de enero de 2027 ($1.400.000, el de la propuesta) por lo que subió el puesto de siempre (Orientador) desde enero.
+// Un mes cuyo puesto tiene otro monto, cargado a mano, lleva ése. Sin el tarifario de ese mes (o el de enero), falta: el
+// contrato espera a que lo carguen (como los del Arena). Igual que el servidor (api/contrato-al-confirmar.js, mesaMontoMes).
+const MESA_BASE = { monto: 1400000, mes: '2027-01' };
+function mesaTarifa(tar, m) {
+  const pm = tar && tar.meses && tar.meses[m] && tar.meses[m].puestos; if (!pm || typeof pm !== 'object') return 0;
+  const cl = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const def = cl((tar && tar.porDefecto) || 'Orientador'), k = Object.keys(pm).find(x => cl(x) === def);
+  return k ? montoANumero(pm[k]) : 0;
+}
+// { monto, falta, propio }: falta = sin el tarifario de ese mes o el de enero (monto: el último que se puede calcular).
+function mesaMontoMes(tar, mes, montoPuesto) {
+  const propio = montoANumero(montoPuesto);
+  if (propio > 0 && propio !== MESA_BASE.monto) return { monto: propio, falta: false, propio: true };
+  if (!mes || mes <= MESA_BASE.mes) return { monto: MESA_BASE.monto, falta: false, propio: false };
+  const t0 = mesaTarifa(tar, MESA_BASE.mes), tm = mesaTarifa(tar, mes);
+  if (t0 > 0 && tm > 0) return { monto: Math.round(MESA_BASE.monto * tm / t0), falta: false, propio: false };
+  const antes = t0 > 0 ? Object.keys((tar && tar.meses) || {}).filter(m => m > MESA_BASE.mes && m < mes && mesaTarifa(tar, m) > 0).sort().pop() : '';
+  return { monto: antes ? Math.round(MESA_BASE.monto * mesaTarifa(tar, antes) / t0) : MESA_BASE.monto, falta: true, propio: false };
+}
+// El de una convocatoria de Mesa de Entrada (su mes) y su puesto.
+function mesaMontoDe(c, p) { return mesaMontoMes(pedTar || {}, mesDeConv(c), p && p.remuneracion); }
 function areaLargo(a) { const x = normArea(a), f = SERVICIOS_FIJOS.find(([k]) => k === x); return f ? f[1] : x.startsWith('fijo_') ? nombrePropio(x.slice(5).split('_').join(' ')) : x === 'movistar_arena' ? 'Movistar Arena' : x === 'espana' ? 'España' : x === 'ambas' ? 'Ambas áreas' : 'Externos'; }
 function areaMini(a) { const x = normArea(a); return x === 'movistar_arena' ? 'M. Arena' : x === 'espana' ? 'Esp.' : x === 'ambas' ? 'Ambas' : 'Ext.'; }
 function etiquetaDoc(a) { return normArea(a) === 'espana' ? 'DNI/NIE' : 'CUIT'; }
@@ -15576,7 +15600,7 @@ function openMontos() {
   const soloHoras = esFijo(c.area) && !esFijoArena(c.area);
   if (ps.length && !soloHoras) h += '<div class="mt-sec">Puestos</div>' + ps.map(p => {
     const n = gente(p.id), tp = tgTurnos(c).filter(x => x.nombre && x.puestoId === p.id), cubierto = tp.length && tp.every(x => tgMonto(x.monto) > 0);
-    return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : '') + (esSinRemu(p.id) ? ' · sin remuneración' : esPagoPeriodo(p.id) ? (esFijoArena(c.area) ? ' · mensual' : ' · por el total del período') : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
+    return fila('p', p.id, p.nombre, n + (n === 1 ? ' persona' : ' personas') + (p.horario ? ' · ' + p.horario : '') + (esSinRemu(p.id) ? ' · sin remuneración' : esPagoPeriodo(p.id) ? (esFijoArena(c.area) ? ' · mensual' + mesaSubMontos(c, p) : ' · por el total del período') : ''), montoTexto(p.remuneracion || ''), cubierto ? ' data-cubierto="1"' : '');
   }).join('');
   if (ts.length && !soloHoras) h += '<div class="mt-sec">Turnos de la grilla</div>' + ts.map(r => fila('t', r.clave, r.nombre, r.turnos.length + (r.turnos.length === 1 ? ' día' : ' días') + (r.horario ? ' · ' + r.horario : '') + (r.turnos.some(x => x.pago === 'periodo') ? ' · por el total del período' : ''), r.monto,
     ' data-puesto="' + e(r.puestoId || '') + '"' + (r.distinto ? ' data-distinto="1"' : ''))).join('');
@@ -18424,7 +18448,7 @@ async function tgContrato(x, slotId, callado) {
     d = await r.json().catch(() => ({})); if (!r.ok && !d.error) d.error = 'El servidor contestó ' + r.status;
   } catch (err) { d = { error: err.message }; }
   const k = x.id + '|' + slotId, quien = tgNombreCorto(x);
-  const msj = d.antes_del_dia ? 'Ese día todavía no llegó: el contrato no sale hasta entonces' : d.error === 'sin_monto' ? (grilla ? 'Sin monto: cargalo tocando el nombre del turno' : 'Sin monto: cargá la Remuneración por jornada del puesto') : d.ya === 'planilla' ? '' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)'
+  const msj = d.antes_del_dia ? 'Ese día todavía no llegó: el contrato no sale hasta entonces' : d.error === 'sin_monto' ? (grilla ? 'Sin monto: cargalo tocando el nombre del turno' : 'Sin monto: cargá la Remuneración por jornada del puesto') : d.error === 'sin_tarifario' ? 'Falta el tarifario de ' + (/^\d{4}-\d{2}$/.test(String(d.mes || '')) ? nombreDeMes(d.mes).toLowerCase() : 'ese mes') + ' (Contratos › Por presente): el sueldo de Mesa de Entrada sube con él' : d.ya === 'planilla' ? '' : d.error === 'sin_mail' ? 'No tiene mail: no salió' : d.error === 'sin_plantilla' ? 'Falta el modelo de contrato' : d.error === 'sin_plantilla_leg' ? 'Falta guardar el modelo de LEG (Modelo de contrato → LEG)'
     : d.error === 'sin_tercera' ? 'El modelo de contrato no tiene la cláusula «Tercera:» para cambiarla por la del total' : d.error === 'sin_dias' ? 'El período no tiene días: cargalos en el puesto o en la fila' : d.ya === 'periodo' ? 'Tiene el contrato de todo el período' : d.firmado ? (d.periodo ? 'Ya había firmado el del período' : 'Ya lo había firmado') : d.error ? 'No salió: ' + (d.detalle || d.error) : '';
   if (msj) tgErrores[k] = msj; else delete tgErrores[k];
   await tgRefrescarContratos(x.id);
@@ -21879,6 +21903,7 @@ function montoMailDe(conv, puestoId) {
   if (p && esSinRemu(p.id)) return SIN_REMU;
   // 30-dic (Thomas: «se cargan los montos mensuales para mandar los mails de confirmación»): en el Arena, sin monto propio, el del tarifario del mes.
   if (!m && p && baseEsArena(conv)) { const tm = pedMonto(conv, p.nombre); if (tm) m = montoTexto(tm.monto); }
+  if (p && esFijoArena(conv && conv.area) && esPagoPeriodo(p.id)) return tgPlata(mesaMontoDe(conv, p).monto) + ' mensuales';   // 30-dic: sube con el tarifario
   return m && p && esPagoPeriodo(p.id) && montoTexto(p.remuneracion) ? m + (esFijoArena(conv && conv.area) ? ' mensuales' : ' por el total del período') : m;
 }
 // ¿Esta postulación ya tiene contrato en la convocatoria? (uno anulado no cuenta)
@@ -22514,6 +22539,10 @@ async function guardarPagoPeriodo(pid, modo) {
   pagoPeriodo = { puestos, sin };
 }
 // 30-dic: varios puestos por el total del período de una vez (los meses de Mesa de Entrada).
+function mesaSubMontos(c, p) {
+  const mm = mesaMontoDe(c, p); if (mm.propio || mesDeConv(c) <= MESA_BASE.mes) return '';
+  return ' · con el tarifario, ' + tgPlata(mm.monto) + (mm.falta ? ' (falta el tarifario de ' + nombreDeMes(mesDeConv(c)).toLowerCase() + ')' : '');
+}
 async function guardarPagoPeriodoVarios(pids) {
   const { data, error } = await sb.from('config').select('value').eq('key', 'pago_periodo').maybeSingle(); if (error) throw error;
   const v = (data && data.value && typeof data.value === 'object') ? Object.assign({}, data.value) : {};
@@ -22530,7 +22559,7 @@ function tgPagoDe(c, t) {
   if (propio) return { monto: propio, periodo: t.pago === 'periodo' };
   const mf = tgMonto(montoFijoDe(c, t.fecha)); if (mf) return { monto: mf, periodo: false };
   const pu = ((c && c.puestos) || []).find(p => p.id === t.puestoId);
-  return pu && esPagoPeriodo(pu.id) && tgMonto(pu.remuneracion) ? { monto: tgMonto(pu.remuneracion), periodo: true } : { monto: 0, periodo: false };
+  return pu && esPagoPeriodo(pu.id) && tgMonto(pu.remuneracion) ? { monto: esFijoArena(c && c.area) ? mesaMontoDe(c, pu).monto : tgMonto(pu.remuneracion), periodo: true } : { monto: 0, periodo: false };
 }
 // El contrato de esa persona en ese turno: el de la jornada o el del total del período (de la fila o de su puesto).
 function tgContratoDe(x, t) {
@@ -24599,6 +24628,7 @@ async function renderPorPresente(recargar) {
     <div class="ct-caja pp-caja">
       <div class="pp-cab"><strong>Montos por jornada</strong><select class="filt pp-mes-sel" onchange="ppCambiarMes(this)">${meses.map(m => `<option value="${m}"${m === ppMes ? ' selected' : ''}>${e(ctMesTxt(m))}</option>`).join('')}</select></div>
       <div class="pp-lista">${puestos.map((p, i) => `<label class="pp-fila${montoDe(p) ? '' : ' falta'}"><span>${e(p)}${!montoDe(p) && enUso.has(ppClave(p)) ? '<span class="pp-tag">sin monto</span>' : ''}<input type="hidden" id="ppPu${i}" value="${e(p)}"></span><input class="fi" id="ppM${i}" value="${montoDe(p) ? e(montoTexto(montoDe(p))) : ''}" placeholder="$" inputmode="decimal"></label>`).join('')}</div>
+      ${ppMesaHTML()}
       ${ppFechasHTML()}
     </div>
     <div class="ct-caja pp-caja">
@@ -24880,6 +24910,13 @@ async function ppGuardarMontos(nPuestos, nBloques, nRoles) {
   } finally { ppGuardandoMontos = false; }
 }
 
+// 30-dic: Mesa de Entrada (por mes), con el tarifario guardado de ese mes.
+function ppMesaHTML() {
+  if (ctArea === 'externos' || !convs.some(c => esFijoArena(c.area))) return '';
+  const mm = mesaMontoMes(ppCfg || {}, ppMes, ''), sinEnero = !mesaTarifa(ppCfg || {}, MESA_BASE.mes);
+  const nota = ppMes <= MESA_BASE.mes ? 'el de la propuesta' : mm.falta ? 'falta guardar ' + (sinEnero && ppMes !== MESA_BASE.mes ? 'este mes y enero de 2027' : 'este mes') : 'sube con el tarifario, desde ' + tgPlata(MESA_BASE.monto) + ' en enero de 2027';
+  return '<div class="pp-mesa" style="margin-top:12px;font-size:12.5px;color:#52525b" title="Sube lo mismo que el puesto de siempre desde enero de 2027. Un mes con otro monto cargado en su puesto lleva ése.">Mesa de Entrada, por mes: ' + tgPlata(mm.monto) + ' · ' + e(nota) + '</div>';
+}
 function renderContratos() {
   ctTabCounts();
   if (!ctArea) { renderCtHome(); return; }
@@ -33688,7 +33725,7 @@ function respDeConv(c) {
 // accion 'revisar'): manda el contrato de cada P que no lo tiene y dice por qué no salió lo que no pudo salir. Corre
 // sola una vez por día (cron), al abrir el panel y al abrir cada evento de Externos.
 let ctRevision = { problemas: [], ultimas: {} }, ctRevisando = false;
-const CT_MOTIVO = { sin_monto: 'sin monto en su puesto', sin_mail: 'sin mail', sin_plantilla: 'falta el modelo de contrato', sin_plantilla_leg: 'falta guardar el modelo de LEG', sin_turno: 'el turno ya no está' };
+const CT_MOTIVO = { sin_monto: 'sin monto en su puesto', sin_mail: 'sin mail', sin_plantilla: 'falta el modelo de contrato', sin_plantilla_leg: 'falta guardar el modelo de LEG', sin_turno: 'el turno ya no está', sin_tarifario: 'falta el tarifario del mes (Mesa de Entrada sube con él)' };
 function prepEvento(c, parte) {
   const gente = posts.filter(p => p.convId === c.id && p.estado !== 'rechazado' && p.confirmacion !== 'no' && esAprobado(p) && (!parte || parteDePost(c, p) === parte));
   const pu = id => (c.puestos || []).find(p => p.id === id);

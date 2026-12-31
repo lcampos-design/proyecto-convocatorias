@@ -189,6 +189,26 @@ export const TERCERA_PERIODO = 'Tercera: El trabajador percibirá por la totalid
 // 30-dic: la del mes de un servicio fijo del Arena (Mesa de Entrada): el monto es mensual y se liquida por los días trabajados.
 // Se cambia en contrato_plantilla.tercera_mensual (si la cargan); si no, ésta. La tienen que revisar Mercedes o el abogado.
 export const TERCERA_MENSUAL = 'Tercera: El trabajador percibirá una remuneración mensual neta de {{monto_letras}} (${{monto_numero}}) por todo concepto, que se liquidará en proporción a los días efectivamente trabajados en el período.';
+// 30-dic (Thomas: «actualiza el monto igual, o sea, se actualiza en base al tarifario»): el sueldo de Mesa de Entrada sube
+// como el tarifario del Arena (config «contratos_presentes»; cada mes todos sus puestos suben lo mismo): el de enero de 2027
+// ($1.400.000, el de la propuesta) por lo que subió el puesto de siempre (Orientador) desde enero. Un mes cuyo puesto tiene
+// otro monto, cargado a mano, lleva ése. Sin el tarifario de ese mes (o el de enero), falta: el contrato espera a que lo
+// carguen, como los del Arena. Igual que el panel (admin.html, mesaMontoMes).
+export const MESA_BASE = { monto: 1400000, mes: '2027-01' };
+export function mesaTarifa(tar, m) {
+  const pm = tar && tar.meses && tar.meses[m] && tar.meses[m].puestos; if (!pm || typeof pm !== 'object') return 0;
+  const cl = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const def = cl((tar && tar.porDefecto) || 'Orientador'), k = Object.keys(pm).find(x => cl(x) === def);
+  return k ? montoANumero(pm[k]) : 0;
+}
+export function mesaMontoMes(tar, mes, montoPuesto) {
+  const propio = montoANumero(montoPuesto);
+  if (propio > 0 && propio !== MESA_BASE.monto) return { monto: propio, falta: false, propio: true };
+  if (!mes || mes <= MESA_BASE.mes) return { monto: MESA_BASE.monto, falta: false, propio: false };
+  const t0 = mesaTarifa(tar, MESA_BASE.mes), tm = mesaTarifa(tar, mes);
+  if (t0 > 0 && tm > 0) return { monto: Math.round(MESA_BASE.monto * tm / t0), falta: false, propio: false };
+  return { monto: MESA_BASE.monto, falta: true, propio: false };
+}
 // La plantilla con la Tercera del período en lugar de la de la jornada. null si la plantilla no tiene "Tercera:".
 export function conTerceraPeriodo(plantilla, propia) {
   const re = /^[ \t]*tercera\s*:.*$/im, p = String(plantilla || '');
@@ -256,7 +276,7 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
   const [rconv, rc, rpp] = await Promise.all([
     sbJson(servicio, `convocatorias?select=id,nombre,area,venue,turnos,fecha,remuneracion&id=eq.${post.conv_id}`),
     sbJson(servicio, `contratos?select=id,estado,token,email,nombre,puesto&postulacion_id=eq.${postId}&turno_id=eq.${encodeURIComponent(turnoId)}&origen=eq.${ORIGEN_TURNO}&estado=neq.anulado`),
-    sbJson(servicio, 'config?select=key,value&key=in.(pago_periodo,montos_fijo)')
+    sbJson(servicio, 'config?select=key,value&key=in.(pago_periodo,montos_fijo,contratos_presentes)')
   ]);
   if (!rc.ok) return R({ error: 'Falta correr turnos-acreditaciones.sql en Supabase', detalle: (rc.data && rc.data.message) || '' }, 500);
   const conv = rconv.ok && Array.isArray(rconv.data) ? rconv.data[0] : null;
@@ -297,6 +317,11 @@ async function procesarTurno(servicio, resend, post, turnoId, marco) {
     const pus = rpm.ok && Array.isArray(rpm.data) ? rpm.data : [];
     const pDelMonto = ids.map(id => pus.find(p => p.id === id)).find(p => p && montoANumero(p.remuneracion) > 0) || null;
     periodo = mf ? null : periodoDe(conv, post, turno, pDelMonto, pagoPuestos);
+    // 30-dic: Mesa de Entrada (servicio fijo del Arena): el sueldo del mes, con el tarifario de ese mes.
+    if (periodo && conv && esFijoArena(conv.area)) {
+      const mes = String(periodo.dias[0] || turno.fecha || '').slice(0, 7), mm = mesaMontoMes(cfgDe('contratos_presentes'), mes, pDelMonto && pDelMonto.remuneracion);
+      periodo.monto = String(mm.monto); if (mm.falta) periodo.faltaTarifa = mes;
+    }
     if (mf) turno = Object.assign({}, turno, { monto: mf });
     else if (!propio) turno = Object.assign({}, turno, { monto: (pDelMonto && pDelMonto.remuneracion) || (conv && conv.remuneracion) || '' });
   }
@@ -372,6 +397,8 @@ async function procesarPeriodo(servicio, resend, post, conv, turno, per, marco) 
   if (!FECHA.test(String(desde || '')) || !FECHA.test(String(hasta || ''))) return R({ ok: false, error: 'sin_dias' });
   const ya = await yaTieneOtro(servicio, post, per.dias);
   if (ya) return R({ ok: true, ya, periodo: true });
+  // 30-dic: Mesa de Entrada sin el tarifario del mes: no se arma todavía (el que ya está armado se manda igual).
+  if (per.faltaTarifa && !plan.mandar) return R({ ok: false, error: 'sin_tarifario', mes: per.faltaTarifa, periodo: true });
   const r = await armarYMandar(servicio, resend, { post, conv, turno: Object.assign({}, turno, { monto: per.monto }), turnoId: per.clave, c: plan.mandar || null, desde, hasta, periodo: true, evento });
   if (r.body) r.body.periodo = true;
   return r;
